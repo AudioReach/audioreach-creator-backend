@@ -6814,11 +6814,14 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Request body parameter type: PropertySummaryDto",
+          "description": "Array of VCPM parameter-payload calibration data updates",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PropertySummaryDto"
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ParameterDto"
+                }
               }
             }
           }

@@ -80,8 +80,8 @@ export interface UnitOfWork {
   getSubgraphRepository(): SubgraphRepository;
   getSubsystemRepository(): SubsystemRepository;
   getUsecaseRepository(): UsecaseRepository;
-  getVcpmDefinitionRepository(): VcpmDefinitionRepository;
   getKeyValueDefinitionRepository(): KeyValueDefinitionRepository;
+  getVcpmDefinitionRepository(): VcpmDefinitionRepository;
   getTagDefinitionRepository(): TagDefinitionRepository;
 
   /** Reads the committed and committed-plus-STAGED states for a commit. */
