@@ -4,7 +4,13 @@
  */
 
 import type {DataSource, QueryRunner} from 'typeorm';
-import {CHANGE_STATUS, SOURCE, KvData} from '@arc/core';
+import {
+  asSystemId,
+  CHANGE_STATUS,
+  KvData,
+  ModuleParameterData,
+  SOURCE,
+} from '@arc/core';
 import {
   SESSION_MODE,
   SESSION_STATUS,
@@ -297,7 +303,7 @@ describe('TypeOrmModuleRepository — CKV cal data', () => {
     const repo = makeRepo(qr, sessionId);
     const results = await repo.getCkvPayloadEntries(MODULE_ID, CKV_ID);
     expect(results).toHaveLength(1);
-    expect(results[0]).toEqual({systemId: PARAM_DEF_ID});
+    expect(results[0]).toBe(PARAM_DEF_ID);
   });
 
   it('setCkvData writes edit_actions with aggregateId=spfModuleSystemId and correct base64 payload', async () => {
@@ -313,7 +319,7 @@ describe('TypeOrmModuleRepository — CKV cal data', () => {
     const repo = makeRepo(qr, sessionId);
     const payload = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
     await repo.setCkvData(MODULE_ID, CKV_ID, [
-      {parameterSystemId: PARAM_DEF_ID, payload},
+      new ModuleParameterData(asSystemId(PARAM_DEF_ID), payload),
     ]);
     const rows: Array<{
       target_table: string;
@@ -347,10 +353,10 @@ describe('TypeOrmModuleRepository — CKV cal data', () => {
     );
     const payload = new Uint8Array([2]);
     await repo.setCkvData(MODULE_ID, CKV_ID, [
-      {parameterSystemId: PARAM_DEF_ID, payload},
+      new ModuleParameterData(asSystemId(PARAM_DEF_ID), payload),
     ]);
     expect(await repo.getCkvPayloadEntries(MODULE_ID, CKV_ID)).toEqual([
-      {systemId: PARAM_DEF_ID},
+      PARAM_DEF_ID,
     ]);
     const editSvc = new EditActionsQueryService(qr.manager);
     const fetcher = new CkvOverlayFetcher(

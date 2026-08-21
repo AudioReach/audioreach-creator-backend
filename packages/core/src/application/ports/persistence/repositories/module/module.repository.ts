@@ -16,23 +16,15 @@ import type {ReadOptions} from '../shared/read-options.js';
 import type {IdentifiedEntityRef} from '../../../../../domain/identity/entity-identity.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
 import type {BatchRead} from '../../batch-read.js';
+import type {ModuleParameterData} from '../../../../../domain/entities/common/value-objects/module-parameter-data.js';
 import type {SpfModuleQueryService} from '../../query-services/spf-module/spf-module-query-service.js';
 import type {NodeQueryService} from '../../query-services/node/node-query-service.js';
 
 export type {SpfModuleBase} from '../../../../../domain/entities/usecase-data/module/spf-module.js';
 
-export interface PayloadEntry {
-  systemId: number; // Parameter-definition system ID.
-}
-
 export interface CkvPayloadEntry {
   ckvSystemId: number;
   parameterSystemId: number;
-}
-
-export interface PayloadUpdate {
-  parameterSystemId: number;
-  payload: Uint8Array;
 }
 
 export interface CkvSummary {
@@ -214,12 +206,12 @@ export interface ModuleRepository
   getCkvPayloadEntries(
     spfModuleSystemId: number,
     ckvSystemId: number,
-  ): Promise<PayloadEntry[]>;
+  ): Promise<number[]>;
 
   setCkvData(
     spfModuleSystemId: number,
     ckvSystemId: number,
-    payloadUpdates: PayloadUpdate[],
+    payloadUpdates: ModuleParameterData[],
     uiPersistence?: string,
   ): Promise<void>;
 
@@ -230,12 +222,12 @@ export interface ModuleRepository
   getTkvPayloadEntries(
     moduleTagIdMapSystemId: number,
     tkvSystemId: number,
-  ): Promise<PayloadEntry[]>;
+  ): Promise<number[]>;
 
   setTkvData(
     moduleTagIdMapSystemId: number,
     tkvSystemId: number,
-    payloadUpdates: PayloadUpdate[],
+    payloadUpdates: ModuleParameterData[],
     uiPersistence?: string,
   ): Promise<void>;
 

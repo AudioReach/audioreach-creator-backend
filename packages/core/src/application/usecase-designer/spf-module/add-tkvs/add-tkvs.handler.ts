@@ -11,8 +11,8 @@ import {KvData} from '../../../../domain/entities/common/entities/kv-data.js';
 import {ResourceNotFoundException} from '../../../shared/exceptions/index.js';
 import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {AddTkvsCommand} from './add-tkvs.command.js';
-import {buildDefaultPayloads} from '../shared/kv-seed-helpers.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
+import {buildDefaultPayloads} from '../../shared/build-default-payloads.js';
 
 export interface AddTkvsResult {
   groupId: string;

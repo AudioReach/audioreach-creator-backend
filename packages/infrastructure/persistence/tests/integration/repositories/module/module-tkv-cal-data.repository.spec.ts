@@ -4,7 +4,13 @@
  */
 
 import type {DataSource, QueryRunner} from 'typeorm';
-import {CHANGE_STATUS, SOURCE, KvData} from '@arc/core';
+import {
+  asSystemId,
+  CHANGE_STATUS,
+  KvData,
+  ModuleParameterData,
+  SOURCE,
+} from '@arc/core';
 import {
   SESSION_MODE,
   SESSION_STATUS,
@@ -289,7 +295,7 @@ describe('TypeOrmModuleRepository — TKV cal data methods', () => {
       const repo = makeRepo(qr, sessionId);
       const rows = await repo.getTkvPayloadEntries(TAG_MAP_ID, TKV_ID);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toEqual({systemId: PARAM_DEF_ID});
+      expect(rows[0]).toBe(PARAM_DEF_ID);
     });
 
     it('returns empty array when no payload rows exist', async () => {
@@ -330,7 +336,7 @@ describe('TypeOrmModuleRepository — TKV cal data methods', () => {
       const repo = makeRepo(qr, sessionId);
       const payload = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
       await repo.setTkvData(TAG_MAP_ID, TKV_ID, [
-        {parameterSystemId: PARAM_DEF_ID, payload},
+        new ModuleParameterData(asSystemId(PARAM_DEF_ID), payload),
       ]);
       const rows: Array<{
         target_table: string;
@@ -363,10 +369,10 @@ describe('TypeOrmModuleRepository — TKV cal data methods', () => {
         new Uint8Array([1]),
       );
       await repo.setTkvData(TAG_MAP_ID, TKV_ID, [
-        {parameterSystemId: PARAM_DEF_ID, payload: new Uint8Array([2])},
+        new ModuleParameterData(asSystemId(PARAM_DEF_ID), new Uint8Array([2])),
       ]);
       expect(await repo.getTkvPayloadEntries(TAG_MAP_ID, TKV_ID)).toEqual([
-        {systemId: PARAM_DEF_ID},
+        PARAM_DEF_ID,
       ]);
       const editSvc = new EditActionsQueryService(qr.manager);
       const fetcher = new TkvOverlayFetcher(

@@ -5,23 +5,12 @@
 
 import type {CommandHandler} from '../../../orchestration/cqrs/commands/command-handler.js';
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
-import {
-  ResourceNotFoundException,
-  InvalidInputException,
-  InvalidOperationException,
-} from '../../../shared/exceptions/index.js';
+import {ResourceNotFoundException} from '../../../shared/exceptions/index.js';
 import type {UpdateTkvCalDataCommand} from './update-tkv-cal-data.command.js';
 import type {UpdateTkvCalDataResult} from './update-tkv-cal-data-result.js';
-import {serializeParameterData} from '../../shared/serialize-elements.js';
-import {mapDtoToParameterCalibration} from '../get-cal-data/ckv-cal-data-dto.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import {Result} from '../../../shared/result/result.js';
-import type {
-  PayloadEntry,
-  PayloadUpdate,
-} from '../../../ports/persistence/repositories/module/module.repository.js';
-import type {ModuleParameterDefinition} from '../../../ports/persistence/repositories/module/module-definition.repository.js';
-import type {ParameterElementDto} from '../dto/element-dto.js';
+import {buildParameterPayloadUpdates} from '../../shared/build-parameter-payload-updates.js';
 
 export class UpdateTkvCalDataHandler implements CommandHandler<
   UpdateTkvCalDataCommand,
@@ -59,29 +48,27 @@ export class UpdateTkvCalDataHandler implements CommandHandler<
     if (!tkvFound) throw new ResourceNotFoundException('TKV not found');
 
     // Step 3: fetch existing payloads, then fetch definitions for those parameter IDs
-    const payloadEntries = await moduleRepo.getTkvPayloadEntries(
+    const parameterDefinitionSystemIds = await moduleRepo.getTkvPayloadEntries(
       command.tagSystemId,
       command.tkvSystemId,
     );
-    const relevantParamSystemIds = payloadEntries.map(p => p.systemId);
     const definitions = await this.uow
       .getModuleDefinitionRepository()
       .getParameterDefinitions(
         spfModule.definitionSystemId,
-        relevantParamSystemIds,
+        parameterDefinitionSystemIds,
       );
 
     // Step 4: per-parameter validation + serialization
-    const entryMap = new Map(payloadEntries.map(p => [p.systemId, p]));
-    const defMap = new Map(definitions.map(d => [d.systemId, d]));
-    const succeededParamSystemIds: number[] = [];
-    const writeBatch: PayloadUpdate[] = [];
-
-    for (const param of command.parameters) {
-      const processed = this.processParam(param, entryMap, defMap);
-      succeededParamSystemIds.push(processed.parameterSystemId);
-      writeBatch.push(processed);
-    }
+    const writeBatch = buildParameterPayloadUpdates(
+      command.parameters,
+      parameterDefinitionSystemIds,
+      definitions,
+      {logger: this.logger},
+    );
+    const succeededParamSystemIds = writeBatch.map(
+      update => update.paramDefintionSystemId,
+    );
 
     // Step 5: write
     await this.uow.startTransaction();
@@ -102,43 +89,5 @@ export class UpdateTkvCalDataHandler implements CommandHandler<
 
     const data: UpdateTkvCalDataResult = {groupId, succeededParamSystemIds};
     return Result.ok(data);
-  }
-
-  private processParam(
-    param: {systemId: number; elements: ParameterElementDto[]},
-    entryMap: Map<number, PayloadEntry>,
-    defMap: Map<number, ModuleParameterDefinition>,
-  ): PayloadUpdate {
-    const entry = entryMap.get(param.systemId);
-    if (!entry) {
-      throw new ResourceNotFoundException(
-        `Parameter payload not found: systemId=${param.systemId}`,
-      );
-    }
-    const def = defMap.get(entry.systemId);
-    if (!def) {
-      throw new Error(
-        `ParameterDefinition missing for parameterSystemId=${entry.systemId} — DB integrity violation`,
-      );
-    }
-    if (def.isReadOnly) {
-      throw new InvalidOperationException(
-        `Parameter ${param.systemId} is read-only`,
-      );
-    }
-    const serialized = serializeParameterData(
-      def,
-      mapDtoToParameterCalibration(param.elements),
-      this.logger,
-    );
-    if (!serialized.ok) {
-      throw new InvalidInputException(
-        `Parameter ${param.systemId} serialization failed: ${serialized.error}`,
-      );
-    }
-    return {
-      parameterSystemId: param.systemId,
-      payload: serialized.value,
-    };
   }
 }

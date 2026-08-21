@@ -186,9 +186,9 @@ describe('VCPM split fetchers (integration)', () => {
       newValue: {},
     });
     const context = await makeContext(ds, sessionId);
-    expect(
-      await instanceFetcher.fetchMany(SUBGRAPH_ID, FILE_ID, context),
-    ).toEqual([]);
+    await expect(
+      instanceFetcher.fetchOne(SUBGRAPH_ID, FILE_ID, context),
+    ).resolves.toBeNull();
 
     await ds.query(`DELETE FROM vcpm_instances WHERE system_id = ?`, [
       VCPM_INSTANCE_ID,
@@ -204,12 +204,35 @@ describe('VCPM split fetchers (integration)', () => {
       },
     });
     const contextAfterCreate = await makeContext(ds, sessionId);
-    const instances = await instanceFetcher.fetchMany(
+    const instance = await instanceFetcher.fetchOne(
       SUBGRAPH_ID,
       FILE_ID,
       contextAfterCreate,
     );
-    expect(instances[0].systemId).toBe(VCPM_INSTANCE_ID + 1);
+    expect(instance?.systemId).toBe(VCPM_INSTANCE_ID + 1);
+  });
+
+  it('throws when a subgraph has more than one effective VCPM instance', async () => {
+    await ds.query(
+      `INSERT INTO vcpm_module_definitions (system_id, module_definition_id, name, file_system_id)
+       VALUES (?, 2, 'second_vcpm_def', ?)`,
+      [VCPM_DEF_ID + 1, FILE_ID],
+    );
+    await ds.query(
+      `INSERT INTO vcpm_instances (system_id, subgraph_system_id, vcpm_definition_id)
+       VALUES (?, ?, ?)`,
+      [VCPM_INSTANCE_ID + 1, SUBGRAPH_ID, VCPM_DEF_ID + 1],
+    );
+
+    await expect(
+      instanceFetcher.fetchOne(
+        SUBGRAPH_ID,
+        FILE_ID,
+        await makeContext(ds, null),
+      ),
+    ).rejects.toThrow(
+      `Expected at most one VCPM instance for subgraph ${SUBGRAPH_ID}, found 2`,
+    );
   });
 
   it('projects payload associations without returning payload bytes', async () => {

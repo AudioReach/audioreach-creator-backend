@@ -44,18 +44,18 @@ export class RemoveTkvParametersHandler implements CommandHandler<
           continue;
         }
 
-        const existingPayloads = await moduleRepo.getTkvPayloadEntries(
-          tkv.moduleTagIdMapSystemId,
-          tkvSystemId,
+        const existingParameterIds = new Set(
+          await moduleRepo.getTkvPayloadEntries(
+            tkv.moduleTagIdMapSystemId,
+            tkvSystemId,
+          ),
         );
-        const payloadMap = new Map(existingPayloads.map(p => [p.systemId, p]));
 
         const removedParameterSystemIds: number[] = [];
         for (const parameterSystemId of new Set(parameterSystemIds)) {
-          const payloadRow = payloadMap.get(parameterSystemId);
-          if (!payloadRow) continue;
+          if (!existingParameterIds.has(parameterSystemId)) continue;
           await moduleRepo.deleteParameterFromTkv(
-            payloadRow.systemId,
+            parameterSystemId,
             tkvSystemId,
             tkv.moduleTagIdMapSystemId,
           );

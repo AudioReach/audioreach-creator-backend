@@ -7,16 +7,11 @@ import type {
   ModuleDefinitionRepository,
   ModuleParameterDefinition,
 } from '../../../ports/persistence/repositories/module/module-definition.repository.js';
-import type {
-  ModuleRepository,
-  PayloadEntry,
-} from '../../../ports/persistence/repositories/module/module.repository.js';
+import type {ModuleRepository} from '../../../ports/persistence/repositories/module/module.repository.js';
 import {KvData} from '../../../../domain/entities/common/entities/kv-data.js';
-import {ModuleParameterData} from '../../../../domain/entities/common/value-objects/module-parameter-data.js';
 import {TOOL_POLICY} from '../../../../domain/entities/definitions/common/types/tool-policy-type.js';
-import {asSystemId} from '../../../../shared/types/branded-ids.js';
-import {serializeDefaultParameterData} from '../../shared/serialize-elements.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
+import {buildDefaultPayloads} from '../../shared/build-default-payloads.js';
 
 /**
  * Determines which parameter definitions a new CKV/TKV should be seeded
@@ -28,7 +23,7 @@ export async function getParamDefinitionsForKv(
   definitionSystemId: number,
   inheritFromSystemId: number | undefined,
   defRepo: ModuleDefinitionRepository,
-  getPayloads: (systemId: number) => Promise<PayloadEntry[]>,
+  getParameterDefinitionSystemIds: (systemId: number) => Promise<number[]>,
   entityLabel: string,
 ): Promise<ModuleParameterDefinition[]> {
   if (inheritFromSystemId === undefined) {
@@ -36,8 +31,8 @@ export async function getParamDefinitionsForKv(
     return allDefs.filter(def => def.toolPolicy === TOOL_POLICY.Calibration);
   }
 
-  const payloads = await getPayloads(inheritFromSystemId);
-  const parameterSystemIds = payloads.map(payload => payload.systemId);
+  const parameterSystemIds =
+    await getParameterDefinitionSystemIds(inheritFromSystemId);
   if (parameterSystemIds.length === 0) return [];
 
   const definitions = await defRepo.getParameterDefinitions(
@@ -54,38 +49,6 @@ export async function getParamDefinitionsForKv(
     );
   }
   return definitions;
-}
-
-/**
- * Serializes default parameter data for each definition and attaches it to
- * the given CKV/TKV aggregate as a parameter payload.
- */
-export function buildDefaultPayloads(
-  kvData: KvData,
-  paramDefs: readonly ModuleParameterDefinition[],
-  logger?: Logger,
-): void {
-  for (const def of paramDefs) {
-    const serialized = serializeDefaultParameterData(def);
-    if (!serialized.ok) {
-      throw new Error(
-        `Failed to serialize default data for parameter ${def.systemId}: ${serialized.error}`,
-      );
-    }
-    for (const w of serialized.warnings) {
-      logger?.logWarn({
-        eventName: 'kv.build.defaultClamped',
-        description: `Parameter ${def.systemId}: ${w}`,
-        component: 'buildDefaultPayloads',
-        tag: 'calibration',
-      });
-    }
-    const paramData = new ModuleParameterData(
-      asSystemId(def.systemId),
-      serialized.value,
-    );
-    kvData.addParameterPayload(paramData);
-  }
 }
 
 /**

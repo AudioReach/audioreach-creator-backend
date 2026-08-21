@@ -17,14 +17,18 @@ import type {
   ConfigurationIncludes,
   VcpmAggregateOptions,
   VcpmAggregateReadModel,
+  ModuleParameterData,
+  VcpmCkvSummary,
   VcpmInstance,
 } from '@arc/core';
 import {
   ENTITY_TYPE,
   Sgkv,
+  KvData,
   Subgraph,
   SubgraphPropertyData,
   SubgraphPropertyDefinition,
+  ResourceNotFoundException,
 } from '@arc/core';
 import type {PendingChangeWriter} from '../../services/pending-change-writer.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
@@ -124,6 +128,32 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
       fileSystemId,
       subgraphSystemId,
       options,
+    );
+  }
+
+  findVcpmInstance(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmInstance | null> {
+    return this.queries.findVcpmInstance(fileSystemId, subgraphSystemId);
+  }
+
+  getAllVcpmCkvs(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmCkvSummary[]> {
+    return this.queries.getAllVcpmCkvs(fileSystemId, subgraphSystemId);
+  }
+
+  getVcpmPayloadEntries(
+    fileSystemId: number,
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<number[]> {
+    return this.queries.getVcpmPayloadEntries(
+      fileSystemId,
+      subgraphSystemId,
+      ckvSystemId,
     );
   }
 
@@ -424,57 +454,12 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
       this.manager,
     );
 
-    await this.writer.writeCreate(
-      {
-        targetTable: ENTITY_NAMES.VcpmCkv,
-        targetSystemId: ckv.systemId,
-        aggregateId: instance.subgraphSystemId,
-        payload: {vcpmInstanceSystemId: instance.systemId},
-      },
-      session.sessionId,
-      this.manager,
+    await this.writeVcpmCkvRows(
+      ckv,
+      instance.systemId,
+      instance.subgraphSystemId,
+      payloadSystemIdsByParameterSystemId,
     );
-
-    for (const valueDefSystemId of ckv.valueDefinitionSystemIds) {
-      const relationshipSystemId = await this.idGeneration.getNextId(
-        session.fileSystemId,
-      );
-      await this.writer.writeCreate(
-        {
-          targetTable: ENTITY_NAMES.VcpmCkvValues,
-          targetSystemId: relationshipSystemId,
-          aggregateId: instance.subgraphSystemId,
-          payload: {vcpmCkvSystemId: ckv.systemId, valueDefSystemId},
-        },
-        session.sessionId,
-        this.manager,
-      );
-    }
-
-    for (const parameter of ckv.parameterPayloads) {
-      const payloadSystemId = payloadSystemIdsByParameterSystemId.get(
-        parameter.paramDefintionSystemId,
-      );
-      if (payloadSystemId === undefined) {
-        throw new Error(
-          `Missing VCPM payload system ID for parameter ${parameter.paramDefintionSystemId}`,
-        );
-      }
-      await this.writer.writeCreate(
-        {
-          targetTable: ENTITY_NAMES.VcpmParameterPayload,
-          targetSystemId: payloadSystemId,
-          aggregateId: instance.subgraphSystemId,
-          payload: {
-            vcpmCkvSystemId: ckv.systemId,
-            vcpmParameterSystemId: parameter.paramDefintionSystemId,
-            payload: parameter.getPayloadCopy(),
-          },
-        },
-        session.sessionId,
-        this.manager,
-      );
-    }
   }
 
   async deleteAllVcpmData(subgraphSystemId: number): Promise<void> {
@@ -586,6 +571,195 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
             property.payload,
           ),
       ),
+    });
+  }
+
+  async createVcpmCkv(
+    ckv: KvData,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<void> {
+    await this.writeVcpmCkvRows(ckv, vcpmInstanceSystemId, subgraphSystemId);
+  }
+
+  async deleteVcpmCkv(
+    ckvSystemId: number,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+    const payloadSystemIdsByParameter =
+      await this.fetchVcpmPayloadSystemIdsByParameter(
+        subgraphSystemId,
+        vcpmInstanceSystemId,
+        ckvSystemId,
+      );
+
+    for (const payloadSystemId of payloadSystemIdsByParameter.values()) {
+      await this.writer.writeDelete(
+        {
+          targetTable: ENTITY_NAMES.VcpmParameterPayload,
+          targetSystemId: payloadSystemId,
+          aggregateId: subgraphSystemId,
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+
+    await this.writer.writeDelete(
+      {
+        targetTable: ENTITY_NAMES.VcpmCkv,
+        targetSystemId: ckvSystemId,
+        aggregateId: subgraphSystemId,
+      },
+      session.sessionId,
+      this.manager,
+    );
+  }
+
+  async setVcpmCalData(
+    ckvSystemId: number,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+    updates: ModuleParameterData[],
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+    if (updates.length === 0) return;
+
+    const payloadSystemIdsByParameter =
+      await this.fetchVcpmPayloadSystemIdsByParameter(
+        subgraphSystemId,
+        vcpmInstanceSystemId,
+        ckvSystemId,
+      );
+    const resolvedUpdates = this.resolvePayloadUpdates(
+      payloadSystemIdsByParameter,
+      updates,
+    );
+
+    await this.writer.writeDeltaBatch(
+      resolvedUpdates.map(update => ({
+        targetTable: ENTITY_NAMES.VcpmParameterPayload,
+        targetSystemId: update.payloadSystemId,
+        aggregateId: subgraphSystemId,
+        delta: {payload: update.payload},
+      })),
+      session.sessionId,
+      this.manager,
+    );
+  }
+
+  private async writeVcpmCkvRows(
+    ckv: KvData,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+    payloadSystemIdsByParameterSystemId?: ReadonlyMap<number, number>,
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+
+    await this.writer.writeCreate(
+      {
+        targetTable: ENTITY_NAMES.VcpmCkv,
+        targetSystemId: ckv.systemId,
+        aggregateId: subgraphSystemId,
+        payload: {vcpmInstanceSystemId},
+      },
+      session.sessionId,
+      this.manager,
+    );
+
+    for (const valueDefSystemId of ckv.valueDefinitionSystemIds) {
+      const relationshipSystemId = await this.idGeneration.getNextId(
+        session.fileSystemId,
+      );
+      await this.writer.writeCreate(
+        {
+          targetTable: ENTITY_NAMES.VcpmCkvValues,
+          targetSystemId: relationshipSystemId,
+          aggregateId: subgraphSystemId,
+          payload: {vcpmCkvSystemId: ckv.systemId, valueDefSystemId},
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+
+    for (const parameterData of ckv.parameterPayloads) {
+      let payloadSystemId = payloadSystemIdsByParameterSystemId?.get(
+        parameterData.paramDefintionSystemId,
+      );
+      if (payloadSystemId === undefined) {
+        if (payloadSystemIdsByParameterSystemId !== undefined) {
+          throw new Error(
+            `Missing VCPM payload system ID for parameter ${parameterData.paramDefintionSystemId}`,
+          );
+        }
+        payloadSystemId = await this.idGeneration.getNextId(
+          session.fileSystemId,
+        );
+      }
+      await this.writer.writeCreate(
+        {
+          targetTable: ENTITY_NAMES.VcpmParameterPayload,
+          targetSystemId: payloadSystemId,
+          aggregateId: subgraphSystemId,
+          payload: {
+            vcpmCkvSystemId: ckv.systemId,
+            vcpmParameterSystemId: parameterData.paramDefintionSystemId,
+            payload: parameterData.getPayloadCopy(),
+          },
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+  }
+
+  private async fetchVcpmPayloadSystemIdsByParameter(
+    subgraphSystemId: number,
+    vcpmInstanceSystemId: number,
+    ckvSystemId: number,
+  ): Promise<ReadonlyMap<number, number>> {
+    const {session} = this.uow.getWriteContext();
+    const vcpmData = await this.vcpmDataFetcher.fetchForSubgraph(
+      subgraphSystemId,
+      session.sessionId,
+    );
+    const ckv = vcpmData.ckvs.find(
+      candidate =>
+        candidate.systemId === ckvSystemId &&
+        candidate.vcpmInstanceSystemId === vcpmInstanceSystemId,
+    );
+    if (ckv === undefined) {
+      throw new ResourceNotFoundException(
+        `VCPM CKV ${ckvSystemId} not found for VCPM instance ${vcpmInstanceSystemId}`,
+      );
+    }
+    return new Map(
+      vcpmData.parameterPayloads
+        .filter(payload => payload.vcpmCkvSystemId === ckv.systemId)
+        .map(payload => [
+          Number(payload.vcpmParameterSystemId),
+          Number(payload.systemId),
+        ]),
+    );
+  }
+
+  private resolvePayloadUpdates(
+    payloadSystemIdsByParameter: ReadonlyMap<number, number>,
+    updates: readonly ModuleParameterData[],
+  ): Array<{payloadSystemId: number; payload: Uint8Array}> {
+    return updates.map(update => {
+      const parameterSystemId = update.paramDefintionSystemId;
+      const payloadSystemId =
+        payloadSystemIdsByParameter.get(parameterSystemId);
+      if (payloadSystemId === undefined) {
+        throw new ResourceNotFoundException(
+          `Parameter payload not found: parameterSystemId=${parameterSystemId}`,
+        );
+      }
+      return {payloadSystemId, payload: update.getPayloadCopy()};
     });
   }
 }

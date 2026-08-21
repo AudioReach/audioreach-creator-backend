@@ -13,11 +13,19 @@ import type {
 } from '../vcpm/vcpm-read-model.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
 import type {IdentifiedEntityRef} from '../../../../../domain/identity/entity-identity.js';
+import type {VcpmInstance} from '../../../../../domain/entities/usecase-data/subgraph/entities/vcpm-module-instance.js';
 
 /** The property payload rows of one subgraph. */
 export interface SubgraphPropertyPayloadsReadModel {
   readonly subgraphSystemId: number;
   readonly properties: PropertyPayloadReadModel[];
+}
+
+/** Effective CKV identity and values owned by a VCPM instance. */
+export interface VcpmCkvSummary {
+  systemId: number;
+  vcpmInstanceSystemId: number;
+  valueDefinitionSystemIds: number[];
 }
 
 /**
@@ -75,6 +83,25 @@ export interface SubgraphQueryService {
   ): Promise<
     BatchRead<SubgraphPropertyPayloadsReadModel, typeof ENTITY_TYPE.Subgraph>
   >;
+
+  /** Finds the effective VCPM instance for a subgraph. */
+  findVcpmInstance(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmInstance | null>;
+
+  /** Returns all effective VCPM CKVs for a subgraph. */
+  getAllVcpmCkvs(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmCkvSummary[]>;
+
+  /** Returns parameter-definition IDs with payload data under one VCPM CKV. */
+  getVcpmPayloadEntries(
+    fileSystemId: number,
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<number[]>;
 
   /**
    * The VCPM data of one subgraph. The caller checks that the subgraph

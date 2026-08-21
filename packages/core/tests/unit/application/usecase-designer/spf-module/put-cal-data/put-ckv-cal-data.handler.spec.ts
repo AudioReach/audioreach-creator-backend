@@ -33,7 +33,7 @@ function makeModuleRepo(
       containerSystemId: 4,
     }),
     ckvExists: jest.fn().mockResolvedValue(true),
-    getCkvPayloadEntries: jest.fn().mockResolvedValue([{systemId: 200}]),
+    getCkvPayloadEntries: jest.fn().mockResolvedValue([200]),
     setCkvData: jest.fn().mockResolvedValue(undefined),
     findModuleForPatch: jest.fn(),
     renameModule: jest.fn(),
@@ -185,7 +185,7 @@ describe('PutCkvCalDataHandler', () => {
       MODULE_ID,
       CKV_ID,
       expect.arrayContaining([
-        expect.objectContaining({parameterSystemId: 200}),
+        expect.objectContaining({paramDefintionSystemId: 200}),
       ]),
       undefined,
     );
