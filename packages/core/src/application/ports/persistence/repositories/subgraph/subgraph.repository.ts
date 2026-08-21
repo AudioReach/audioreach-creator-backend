@@ -11,6 +11,7 @@ import type {SubgraphPropertyDefinition} from '../../../../../domain/entities/de
 import type {SessionChanged} from '../shared/session-changed.js';
 import type {SubgraphQueryService} from '../../query-services/subgraph/subgraph-query-service.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
+import type {ModuleParameterPayload} from '../../../../shared/module-parameter-payload.js';
 
 /**
  * `Subgraph` writes, plus the reads that only commands need.
@@ -18,6 +19,20 @@ import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
  * Inherits every `SubgraphQueryService` read so commands run them inside
  * their own transaction and see their uncommitted writes.
  */
+export interface CreateVcpmCkvPayload extends ModuleParameterPayload {
+  payloadSystemId: number;
+}
+
+export interface UpdateVcpmCalDataPayload extends CreateVcpmCkvPayload {
+  vcpmCkvSystemId: number;
+}
+
+export interface VcpmInstanceData {
+  instance: VcpmInstance;
+  /** Effective payload mapping: payloadSystemId → parameterDefinitionSystemId. */
+  payloads: Map<number, number>;
+}
+
 export interface SubgraphRepository extends SubgraphQueryService {
   nameExists(
     name: string,
@@ -105,4 +120,28 @@ export interface SubgraphRepository extends SubgraphQueryService {
    * Consumer: routing engine graphEdits assembly (addedSgs / deletedSgs).
    */
   findChangedInSession(fileSystemId: number): Promise<SessionChanged<Subgraph>>;
+
+  /**
+   * Returns all effective VCPM data. When ckvSystemId is supplied,
+   * payloads are limited to that effective CKV.
+   */
+  getAllVcpmData(
+    subgraphSystemId: number,
+    ckvSystemId?: number,
+  ): Promise<VcpmInstanceData | null>;
+
+  createVcpmCkv(
+    subgraphSystemId: number,
+    newCkvSystemId: number,
+    vcpmInstanceSystemId: number,
+    valueSystemIds: number[],
+    payloads: CreateVcpmCkvPayload[],
+  ): Promise<void>;
+
+  deleteVcpmCkv(subgraphSystemId: number, ckvSystemId: number): Promise<void>;
+
+  updateVcpmCalData(
+    subgraphSystemId: number,
+    updates: UpdateVcpmCalDataPayload[],
+  ): Promise<void>;
 }
