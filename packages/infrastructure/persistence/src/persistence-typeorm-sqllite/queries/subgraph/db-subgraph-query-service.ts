@@ -8,6 +8,7 @@ import type {SubgraphOverlayFetcher} from '../../fetchers/subgraph-overlay-fetch
 import type {SubgraphBase} from '../../entity-schema/usecase-data/subgraph/subgraph.schema.js';
 import type {VcpmQueryContext} from '../../fetchers/vcpm-query-context.js';
 import type {VcpmCkvFetcher} from '../../fetchers/vcpm-ckv-fetcher.js';
+import type {VcpmInstanceFetcher} from '../../fetchers/vcpm-instance-fetcher.js';
 import type {VcpmParameterPayloadFetcher} from '../../fetchers/vcpm-parameter-payload-fetcher.js';
 import type {VcpmModuleParameterDefinitionFetcher} from '../../fetchers/definitions/vcpm-module-definitions/vcpm-module-parameter-definition-fetcher.js';
 import type {VcpmCkvBase} from '../../entity-schema/usecase-data/subgraph/subgraph-vcpm-data.js';
@@ -29,9 +30,11 @@ import {
   type VcpmAggregateOptions,
   type VcpmAggregateReadModel,
   type VcpmCkvReadModel,
+  type VcpmCkvSummary,
   CONFIGURATION_INCLUDES,
   FAILED_ENTITY_REASON,
   ENTITY_TYPE,
+  VcpmInstance,
 } from '@arc/core';
 
 type SubgraphBatch = BatchRead<SubgraphReadModel, typeof ENTITY_TYPE.Subgraph>;
@@ -48,6 +51,7 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
     private readonly subgraphFetcher: SubgraphOverlayFetcher,
     private readonly editActionsQuerySvc: EditActionsQueryService,
     private readonly vcpmCkvFetcher: VcpmCkvFetcher,
+    private readonly vcpmInstanceFetcher: VcpmInstanceFetcher,
     private readonly parameterPayloadFetcher: VcpmParameterPayloadFetcher,
     private readonly parameterDefinitionFetcher: VcpmModuleParameterDefinitionFetcher,
   ) {}
@@ -153,6 +157,63 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
     );
   }
 
+  async findVcpmInstance(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmInstance | null> {
+    const context = await this.createVcpmQueryContext(
+      fileSystemId,
+      subgraphSystemId,
+    );
+    const instance = await this.vcpmInstanceFetcher.fetchOne(
+      subgraphSystemId,
+      fileSystemId,
+      context,
+    );
+    if (instance === null) return null;
+
+    return new VcpmInstance({
+      systemId: instance.systemId,
+      subgraphSystemId,
+      vcpmModuleDefinitionSystemId: Number(instance.vcpmDefinitionId),
+    });
+  }
+
+  async getAllVcpmCkvs(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmCkvSummary[]> {
+    const context = await this.createVcpmQueryContext(
+      fileSystemId,
+      subgraphSystemId,
+    );
+    const ckvRows = await this.vcpmCkvFetcher.fetchMany(
+      subgraphSystemId,
+      fileSystemId,
+      context,
+    );
+    return ckvRows.map(row => toVcpmCkvSummary(row));
+  }
+
+  async getVcpmPayloadEntries(
+    fileSystemId: number,
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<number[]> {
+    const context = await this.createVcpmQueryContext(
+      fileSystemId,
+      subgraphSystemId,
+    );
+    const payloadRows = await this.parameterPayloadFetcher.fetchMany(
+      ckvSystemId,
+      subgraphSystemId,
+      fileSystemId,
+      context,
+      new Set([ckvSystemId]),
+    );
+    return payloadRows.map(row => Number(row.vcpmParameterSystemId));
+  }
+
   /**
    * `SUMMARY` maps the rows as they are. `FULL_DETAILS` resolves every SGKV
    * value with one key/value read; a subgraph with an unresolved value is
@@ -231,17 +292,10 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
     subgraphSystemId: number,
     options: VcpmAggregateOptions = {},
   ): Promise<VcpmAggregateReadModel> {
-    const sessionId = await resolveActiveSessionId(this.manager, fileSystemId);
-    const context: VcpmQueryContext = {
-      sessionId,
-      editActions:
-        sessionId === null
-          ? []
-          : await this.editActionsQuerySvc.getByAggregateId(
-              sessionId,
-              subgraphSystemId,
-            ),
-    };
+    const context = await this.createVcpmQueryContext(
+      fileSystemId,
+      subgraphSystemId,
+    );
 
     const selectedCkv =
       options.ckvSystemId === undefined
@@ -386,6 +440,40 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
       }),
     }));
   }
+
+  private async createVcpmQueryContext(
+    fileSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<VcpmQueryContext> {
+    const sessionId = await resolveActiveSessionId(this.manager, fileSystemId);
+    return {
+      sessionId,
+      editActions:
+        sessionId === null
+          ? []
+          : await this.editActionsQuerySvc.getByAggregateId(
+              sessionId,
+              subgraphSystemId,
+            ),
+    };
+  }
+}
+
+function toVcpmCkvSummary(row: {
+  systemId: number;
+  vcpmInstanceSystemId: number;
+  values?: Array<{valueDefSystemId: number}>;
+  valueDefSystemIds?: number[];
+}): VcpmCkvSummary {
+  const valueDefinitionSystemIds = Array.isArray(row.valueDefSystemIds)
+    ? row.valueDefSystemIds
+    : (row.values ?? []).map(value => value.valueDefSystemId);
+
+  return {
+    systemId: Number(row.systemId),
+    vcpmInstanceSystemId: Number(row.vcpmInstanceSystemId),
+    valueDefinitionSystemIds: valueDefinitionSystemIds.map(Number),
+  };
 }
 
 function toReadModel(

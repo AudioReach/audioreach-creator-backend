@@ -11,11 +11,9 @@ import {KvData} from '../../../../domain/entities/common/entities/kv-data.js';
 import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {AddCkvsCommand} from './add-ckvs.command.js';
 import type {AddCkvsResult} from './add-ckvs-result.js';
-import {
-  getParamDefinitionsForKv,
-  buildDefaultPayloads,
-} from '../shared/kv-seed-helpers.js';
+import {getParamDefinitionsForKv} from '../shared/kv-seed-helpers.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
+import {buildDefaultPayloads} from '../../shared/build-default-payloads.js';
 
 export class AddCkvsHandler implements CommandHandler<
   AddCkvsCommand,

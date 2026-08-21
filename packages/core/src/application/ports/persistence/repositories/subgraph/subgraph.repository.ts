@@ -12,6 +12,8 @@ import type {SubgraphPropertyDefinition} from '../../../../../domain/entities/de
 import type {SessionChanged} from '../shared/session-changed.js';
 import type {SubgraphQueryService} from '../../query-services/subgraph/subgraph-query-service.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
+import type {KvData} from '../../../../../domain/entities/common/entities/kv-data.js';
+import type {ModuleParameterData} from '../../../../../domain/entities/common/value-objects/module-parameter-data.js';
 
 /**
  * `Subgraph` writes, plus the reads that only commands need.
@@ -124,4 +126,23 @@ export interface SubgraphRepository extends SubgraphQueryService {
     subgraphSystemId: number,
     valueDefinitionSystemIds: readonly number[],
   ): Promise<number>;
+
+  createVcpmCkv(
+    ckv: KvData,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<void>;
+
+  deleteVcpmCkv(
+    ckvSystemId: number,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+  ): Promise<void>;
+
+  setVcpmCalData(
+    ckvSystemId: number,
+    vcpmInstanceSystemId: number,
+    subgraphSystemId: number,
+    updates: ModuleParameterData[],
+  ): Promise<void>;
 }

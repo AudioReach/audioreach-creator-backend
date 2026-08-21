@@ -29,7 +29,7 @@ function makeModuleRepo(
       moduleTagIdMapSystemId: 50,
       valueDefinitionSystemIds: [],
     }),
-    getTkvPayloadEntries: jest.fn().mockResolvedValue([{systemId: PARAM_ID}]),
+    getTkvPayloadEntries: jest.fn().mockResolvedValue([PARAM_ID]),
     deleteParameterFromTkv: jest.fn().mockResolvedValue(undefined),
     findModuleForPatch: jest.fn(),
     renameModule: jest.fn(),

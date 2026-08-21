@@ -130,7 +130,7 @@ describe('GetVcpmCalDataHandler', () => {
     expect(result.kind).toBe(RESULT_KIND.Ok);
     expect(result.data.systemId).toBe(String(CKV_ID));
     expect(result.data.Ckv).toEqual([MOCK_KV]);
-    expect(result.data.parameters[0].systemId).toBe(String(PAYLOAD_ID));
+    expect(result.data.parameters[0].systemId).toBe(String(PARAM_ID));
     expect(result.data.parameters[0].naturalId).toBe('1');
     expect(result.data.parameters[0].elements).toEqual([]);
 

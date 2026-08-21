@@ -39,14 +39,13 @@ export class VcpmCkvFetcher {
       )
       .getMany()) as unknown as VcpmCkvBase[];
 
-    if (context.sessionId === null) return baseRows;
-
-    const instances = await this.vcpmInstanceFetcher.fetchMany(
+    const instance = await this.vcpmInstanceFetcher.fetchOne(
       subgraphSystemId,
       fileSystemId,
       context,
     );
-    const instanceIds = new Set(instances.map(instance => instance.systemId));
+    if (context.sessionId === null) return baseRows;
+
     const ckvActions = context.editActions.filter(
       action => action.targetTable === ENTITY_NAMES.VcpmCkv,
     );
@@ -54,7 +53,8 @@ export class VcpmCkvFetcher {
     const effectiveCkvs = this.overlay
       .applyToCollection(baseRows, ckvActions, {
         matchesEffective: row =>
-          instanceIds.has(Number(row.vcpmInstanceSystemId)),
+          instance !== null &&
+          Number(row.vcpmInstanceSystemId) === instance.systemId,
       })
       .map(row => row.effective);
     return this.applyValueOverlay(effectiveCkvs, baseRows, context);
@@ -80,14 +80,13 @@ export class VcpmCkvFetcher {
       .where('ckv.systemId = :ckvSystemId', {ckvSystemId})
       .getOne()) as unknown as VcpmCkvBase | null;
 
-    if (context.sessionId === null) return baseRow;
-
-    const instances = await this.vcpmInstanceFetcher.fetchMany(
+    const instance = await this.vcpmInstanceFetcher.fetchOne(
       subgraphSystemId,
       fileSystemId,
       context,
     );
-    const instanceIds = new Set(instances.map(instance => instance.systemId));
+    if (context.sessionId === null) return baseRow;
+
     const ckvActions = context.editActions.filter(
       action =>
         action.targetTable === ENTITY_NAMES.VcpmCkv &&
@@ -95,7 +94,8 @@ export class VcpmCkvFetcher {
     );
     const effective = this.overlay.applyToSingle(baseRow, ckvActions, {
       matchesEffective: row =>
-        instanceIds.has(Number(row.vcpmInstanceSystemId)),
+        instance !== null &&
+        Number(row.vcpmInstanceSystemId) === instance.systemId,
     });
 
     if (effective === null) return null;

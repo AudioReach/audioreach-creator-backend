@@ -14,11 +14,11 @@ export class VcpmInstanceFetcher {
 
   constructor(private readonly manager: EntityManager) {}
 
-  async fetchMany(
+  async fetchOne(
     subgraphSystemId: number,
     fileSystemId: number,
     context: VcpmQueryContext,
-  ): Promise<VcpmInstanceBase[]> {
+  ): Promise<VcpmInstanceBase | null> {
     const baseRows = (await this.manager
       .getRepository(ENTITY_NAMES.VcpmInstance)
       .createQueryBuilder('instance')
@@ -30,17 +30,28 @@ export class VcpmInstanceFetcher {
       )
       .getMany()) as unknown as VcpmInstanceBase[];
 
-    if (context.sessionId === null) return baseRows;
+    const instances =
+      context.sessionId === null
+        ? baseRows
+        : this.overlay
+            .applyToCollection(
+              baseRows,
+              context.editActions.filter(
+                action => action.targetTable === ENTITY_NAMES.VcpmInstance,
+              ),
+              {
+                matchesEffective: row =>
+                  Number(row.subgraphSystemId) === subgraphSystemId,
+              },
+            )
+            .map(row => row.effective);
 
-    const instanceActions = context.editActions.filter(
-      action => action.targetTable === ENTITY_NAMES.VcpmInstance,
-    );
-
-    return this.overlay
-      .applyToCollection(baseRows, instanceActions, {
-        matchesEffective: row =>
-          Number(row.subgraphSystemId) === subgraphSystemId,
-      })
-      .map(row => row.effective);
+    if (instances.length === 0) return null;
+    if (instances.length > 1) {
+      throw new Error(
+        `Expected at most one VCPM instance for subgraph ${subgraphSystemId}, found ${instances.length}`,
+      );
+    }
+    return instances[0];
   }
 }

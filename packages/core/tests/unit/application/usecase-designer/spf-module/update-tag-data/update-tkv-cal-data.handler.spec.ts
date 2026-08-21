@@ -35,7 +35,7 @@ function makeModuleRepo(
     }),
     tagExists: jest.fn().mockResolvedValue(true),
     tkvExists: jest.fn().mockResolvedValue(true),
-    getTkvPayloadEntries: jest.fn().mockResolvedValue([{systemId: 200}]),
+    getTkvPayloadEntries: jest.fn().mockResolvedValue([200]),
     setTkvData: jest.fn().mockResolvedValue(undefined),
     ckvExists: jest.fn(),
     getCkvPayloadEntries: jest.fn(),
@@ -201,7 +201,7 @@ describe('UpdateTkvCalDataHandler', () => {
       TAG_MAP_ID,
       TKV_ID,
       expect.arrayContaining([
-        expect.objectContaining({parameterSystemId: 200}),
+        expect.objectContaining({paramDefintionSystemId: 200}),
       ]),
       undefined,
     );

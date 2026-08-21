@@ -77,12 +77,11 @@ export class AddTkvParametersHandler implements CommandHandler<
       parameterSystemIds,
     );
     const defMap = new Map(allDefs.map(d => [d.systemId, d]));
-    const existingPayloads = await moduleRepo.getTkvPayloadEntries(
-      tkv.moduleTagIdMapSystemId,
-      tkvSystemId,
-    );
     const existingParameterIds = new Set(
-      existingPayloads.map(payload => payload.systemId),
+      await moduleRepo.getTkvPayloadEntries(
+        tkv.moduleTagIdMapSystemId,
+        tkvSystemId,
+      ),
     );
     const issues: LegacyIssue[] = [];
     for (const parameterSystemId of new Set(parameterSystemIds)) {

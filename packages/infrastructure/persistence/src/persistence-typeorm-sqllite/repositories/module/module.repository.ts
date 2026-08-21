@@ -18,9 +18,7 @@ import {
   type UnitOfWork,
   type EditOptions,
   type SpfModuleBase,
-  type PayloadEntry,
   type CkvPayloadEntry,
-  type PayloadUpdate,
   type PortIoType,
   type CkvSummary,
   type TagSummary,
@@ -28,6 +26,7 @@ import {
   type KvData,
   type IdGenerationPort,
   type ReadOptions,
+  type ModuleParameterData,
 } from '@arc/core';
 import type {PendingChangeWriter} from '../../services/pending-change-writer.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
@@ -855,18 +854,18 @@ export class TypeOrmModuleRepository implements ModuleRepository {
   async getCkvPayloadEntries(
     spfModuleSystemId: number,
     ckvSystemId: number,
-  ): Promise<PayloadEntry[]> {
+  ): Promise<number[]> {
     const rows = await this.fetchCkvPayloadEntries(
       ckvSystemId,
       spfModuleSystemId,
     );
-    return rows.map(row => ({systemId: row.parameterSystemId}));
+    return rows.map(row => row.parameterSystemId);
   }
 
   async setCkvData(
     spfModuleSystemId: number,
     ckvSystemId: number,
-    payloadUpdates: PayloadUpdate[],
+    payloadUpdates: ModuleParameterData[],
     uiPersistence?: string,
   ): Promise<void> {
     const {session} = this.uow.getWriteContext();
@@ -926,9 +925,9 @@ export class TypeOrmModuleRepository implements ModuleRepository {
   async getTkvPayloadEntries(
     _moduleTagIdMapSystemId: number,
     tkvSystemId: number,
-  ): Promise<PayloadEntry[]> {
+  ): Promise<number[]> {
     const rows = await this.fetchTkvPayloadEntries(tkvSystemId);
-    return rows.map(row => ({systemId: row.parameterSystemId}));
+    return rows.map(row => row.parameterSystemId);
   }
 
   private async fetchTkvPayloadEntries(
@@ -948,7 +947,7 @@ export class TypeOrmModuleRepository implements ModuleRepository {
   async setTkvData(
     moduleTagIdMapSystemId: number,
     tkvSystemId: number,
-    payloadUpdates: PayloadUpdate[],
+    payloadUpdates: ModuleParameterData[],
     uiPersistence?: string,
   ): Promise<void> {
     const {session} = this.uow.getWriteContext();
@@ -1062,19 +1061,20 @@ export class TypeOrmModuleRepository implements ModuleRepository {
 
   private resolvePayloadUpdates(
     rows: ParameterPayloadRowIdentity[],
-    updates: PayloadUpdate[],
+    updates: ModuleParameterData[],
   ): Array<{payloadSystemId: number; payload: Uint8Array}> {
     const payloadIds = new Map(
       rows.map(row => [row.parameterSystemId, row.systemId]),
     );
     return updates.map(update => {
-      const payloadSystemId = payloadIds.get(update.parameterSystemId);
+      const parameterSystemId = update.paramDefintionSystemId;
+      const payloadSystemId = payloadIds.get(parameterSystemId);
       if (payloadSystemId === undefined) {
         throw new ResourceNotFoundException(
-          `Parameter payload not found: parameterSystemId=${update.parameterSystemId}`,
+          `Parameter payload not found: parameterSystemId=${parameterSystemId}`,
         );
       }
-      return {payloadSystemId, payload: update.payload};
+      return {payloadSystemId, payload: update.getPayloadCopy()};
     });
   }
 

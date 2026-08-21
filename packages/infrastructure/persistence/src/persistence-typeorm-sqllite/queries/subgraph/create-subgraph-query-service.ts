@@ -25,6 +25,7 @@ export function createSubgraphQueryService(
   manager: EntityManager,
 ): DbSubgraphQueryService {
   const editActions = new EditActionsQueryService(manager);
+  const vcpmInstanceFetcher = new VcpmInstanceFetcher(manager);
   return new DbSubgraphQueryService(
     manager,
     new DbKeyValueDefQueryService(manager, editActions),
@@ -35,7 +36,8 @@ export function createSubgraphQueryService(
       new SubgraphSgkvFetcher(manager, editActions),
     ),
     editActions,
-    new VcpmCkvFetcher(manager, new VcpmInstanceFetcher(manager)),
+    new VcpmCkvFetcher(manager, vcpmInstanceFetcher),
+    vcpmInstanceFetcher,
     new VcpmParameterPayloadFetcher(manager),
     new VcpmModuleParameterDefinitionFetcher(manager),
   );

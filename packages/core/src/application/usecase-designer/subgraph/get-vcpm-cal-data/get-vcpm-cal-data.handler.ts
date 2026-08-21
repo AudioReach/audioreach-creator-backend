@@ -7,14 +7,10 @@ import type {QueryHandler} from '../../../orchestration/cqrs/queries/query-handl
 import type {QueryServices} from '../../../ports/persistence/query-services/query-services.js';
 import type {GetVcpmCalDataQuery} from './get-vcpm-cal-data.query.js';
 import type {CkvCalDataDto} from '../../spf-module/get-cal-data/ckv-cal-data-dto.js';
-import type {ParameterDto} from '../../spf-module/dto/parameter-dto.js';
 import {Result} from '../../../shared/result/result.js';
 import {requireOne} from '../../../shared/result/require-one.js';
-import {ResourceNotFoundException} from '../../../shared/exceptions/resource-not-found.exception.js';
-import {ParameterDefinitionMissingError} from '../../../../shared/errors/parameter.errors.js';
-import {parseParameterData} from '../../shared/parse-elements.js';
-import {mapElements} from '../../spf-module/get-cal-data/ckv-cal-data-dto.js';
 import {CONFIGURATION_INCLUDES} from '../../../ports/persistence/query-services/configuration-includes.js';
+import {mapVcpmCkvCalData} from '../shared/map-vcpm-ckv-cal-data.js';
 
 export class GetVcpmCalDataHandler implements QueryHandler<
   GetVcpmCalDataQuery,
@@ -46,45 +42,6 @@ export class GetVcpmCalDataHandler implements QueryHandler<
           query.paramSystemIds.length > 0 ? query.paramSystemIds : undefined,
       },
     );
-    const ckv = aggregate.ckvs.find(
-      candidate => candidate.systemId === query.ckvSystemId,
-    );
-    if (ckv === undefined) {
-      throw new ResourceNotFoundException(`CKV ${query.ckvSystemId} not found`);
-    }
-
-    const definitionById = new Map(
-      aggregate.parameterDefinitions.map(definition => [
-        definition.systemId,
-        definition,
-      ]),
-    );
-
-    const parameters = aggregate.payloads.map(payload => {
-      const definition = definitionById.get(payload.vcpmParameterSystemId);
-      if (definition === undefined) {
-        throw new ParameterDefinitionMissingError(
-          payload.vcpmParameterSystemId,
-        );
-      }
-      const elements: ParameterDto['elements'] = payload.payload
-        ? mapElements(
-            parseParameterData(payload.payload, definition.elementsStructure),
-          )
-        : [];
-      return {
-        systemId: String(payload.systemId),
-        naturalId: String(definition.paramId),
-        name: definition.name,
-        isReadOnly: definition.isReadOnly,
-        elements,
-      };
-    });
-
-    return Result.ok({
-      systemId: String(ckv.systemId),
-      Ckv: ckv.values,
-      parameters,
-    });
+    return Result.ok(mapVcpmCkvCalData(aggregate, query.ckvSystemId));
   }
 }

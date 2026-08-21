@@ -125,6 +125,7 @@ function makeService(ds: DataSource): {
       ),
       editActionsSvc,
       new VcpmCkvFetcher(ds.manager, vcpmInstanceFetcher),
+      vcpmInstanceFetcher,
       new VcpmParameterPayloadFetcher(ds.manager),
       new VcpmModuleParameterDefinitionFetcher(ds.manager),
     ),
