@@ -182,7 +182,7 @@ describe('TypeOrmContainerRepository (integration)', () => {
     const sessionId = await seedSession(ds);
     await qr.startTransaction();
     const repo = makeRepo(qr, sessionId);
-    const container = new Container(50, 2, 7, FILE_ID);
+    const container = new Container(50, 2, FILE_ID);
     await repo.createContainer(container);
     await qr.commitTransaction();
     const rows: any[] = await ds.query(
@@ -197,9 +197,9 @@ describe('TypeOrmContainerRepository (integration)', () => {
     const sessionId = await seedSession(ds);
     await qr.startTransaction();
     const repo = makeRepo(qr, sessionId, makeIdGen(500));
-    const first = new Container(50, 2, 7, FILE_ID);
+    const first = new Container(50, 2, FILE_ID);
     first.properties.set(900, new ContainerPropertyValue(900, null));
-    const second = new Container(60, 3, 7, FILE_ID);
+    const second = new Container(60, 3, FILE_ID);
     second.properties.set(900, new ContainerPropertyValue(900, null));
 
     await repo.createContainer(first);
