@@ -5,6 +5,8 @@ on:
     branches: [main, 'feature/*', 'task/*']
   push:
     branches: [main, 'feature/*', 'task/*']
+  # Run CI on merge-queue batches (PR + latest base + PRs ahead in queue)
+  merge_group:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
