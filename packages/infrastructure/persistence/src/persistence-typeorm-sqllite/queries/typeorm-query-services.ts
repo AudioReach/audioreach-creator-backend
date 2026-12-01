@@ -23,6 +23,7 @@ import type {
   ControlLinkQueryService,
   SubsystemQueryService,
   NodeQueryService,
+  VcpmDefinitionQueryService,
   Logger,
 } from '@arc/core';
 import {DataSource} from 'typeorm';
@@ -46,6 +47,7 @@ import {createDataLinkQueryService} from './link/create-data-link-query-service.
 import {createControlLinkQueryService} from './link/create-control-link-query-service.js';
 import {DbSubsystemQueryService} from './subsystem/db-subsystem-query-service.js';
 import {DbNodeQueryService} from './node/db-node-query-service.js';
+import {DbVcpmDefinitionQueryService} from './vcpm-definition/db-vcpm-definition-query-service.js';
 import {LinkOverlayFetcher} from '../fetchers/link-overlay-fetcher.js';
 import {PortOverlayFetcher} from '../fetchers/port-overlay-fetcher.js';
 import {IntentFetcher} from '../fetchers/intent-fetcher.js';
@@ -82,6 +84,7 @@ export class DbQueryServices implements QueryServices {
   readonly controlLinkQueryService: ControlLinkQueryService;
   readonly subsystemQueryService: SubsystemQueryService;
   readonly nodeQueryService: NodeQueryService;
+  readonly vcpmDefinitionQueryService: VcpmDefinitionQueryService;
 
   constructor(dataSource: DataSource, logger?: Logger) {
     const editActionsQueryService = new EditActionsQueryService(
@@ -235,6 +238,10 @@ export class DbQueryServices implements QueryServices {
     this.nodeQueryService = new DbNodeQueryService(
       dataSource,
       editActionsQueryService,
+    );
+
+    this.vcpmDefinitionQueryService = new DbVcpmDefinitionQueryService(
+      dataSource,
     );
   }
 }
