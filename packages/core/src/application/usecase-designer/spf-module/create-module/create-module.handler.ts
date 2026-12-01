@@ -83,6 +83,7 @@ export class CreateModuleHandler implements CommandHandler<
       const subgraphSystemId = await this.resolveSubgraph(
         command,
         fileSystemId,
+        processorNaturalId,
       );
       const {containerSystemId, isNew} = await this.resolveContainer(
         command,
@@ -177,6 +178,7 @@ export class CreateModuleHandler implements CommandHandler<
   private async resolveSubgraph(
     command: CreateModuleCommand,
     fileSystemId: number,
+    processorNaturalId: number,
   ): Promise<number> {
     const subgraphRepo = this.uow.getSubgraphRepository();
     if (command.subgraphSystemId === null) {
@@ -193,6 +195,7 @@ export class CreateModuleHandler implements CommandHandler<
           subgraphNaturalId,
           name: `SG_${subgraphNaturalId.toString(16).toUpperCase()}`,
           fileSystemId,
+          procDomainNaturalId: processorNaturalId,
         },
         sgPropDefs,
         this.logger,

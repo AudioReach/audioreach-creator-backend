@@ -86,6 +86,30 @@ const FORMULA_ARRAY_DEF = {
 
 const BAD_DEF = {systemId: 6, elementsStructure: 'not-json'};
 
+function scenarioDef(defaultValue: string, withRangeList: boolean) {
+  return {
+    systemId: 7,
+    elementsStructure: JSON.stringify([
+      {
+        elementType: 'ConfigElement',
+        name: 'Scenario',
+        dataType: 'UInt32',
+        defaultValue,
+        min: '0x00000001',
+        max: '0x00000003',
+        ...(withRangeList && {
+          rangeList: [
+            {name: 'Dont_Care', value: '0xFFFFFFFF'},
+            {name: 'AudioPlayback', value: '0x1'},
+            {name: 'AudioRecord', value: '0x2'},
+            {name: 'VoiceCall', value: '0x3'},
+          ],
+        }),
+      },
+    ]),
+  };
+}
+
 describe('serializeDefaultParameterData', () => {
   it('serializes a single UInt32 ConfigElement using its defaultValue', () => {
     const result = serializeDefaultParameterData(UINT32_DEF);
@@ -127,6 +151,42 @@ describe('serializeDefaultParameterData', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect([...result.value.slice(0, 4)]).toEqual([3, 1, 1, 1]);
+  });
+
+  it('keeps a rangeList default that lies outside [min, max] (Dont_Care)', () => {
+    const result = serializeDefaultParameterData(
+      scenarioDef('4294967295', true),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect([...result.value.slice(0, 4)]).toEqual([0xff, 0xff, 0xff, 0xff]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('still clamps to max when no rangeList is present', () => {
+    const result = serializeDefaultParameterData(
+      scenarioDef('4294967295', false),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect([...result.value.slice(0, 4)]).toEqual([3, 0, 0, 0]);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it('falls back to clamping when default is not in rangeList (above max)', () => {
+    const result = serializeDefaultParameterData(scenarioDef('5', true));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect([...result.value.slice(0, 4)]).toEqual([3, 0, 0, 0]);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it('falls back to clamping when default is not in rangeList (below min)', () => {
+    const result = serializeDefaultParameterData(scenarioDef('0', true));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect([...result.value.slice(0, 4)]).toEqual([1, 0, 0, 0]);
+    expect(result.warnings).toHaveLength(1);
   });
 
   it('returns ok:false for malformed elementsStructure', () => {
