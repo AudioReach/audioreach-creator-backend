@@ -167,9 +167,10 @@ function serializeBigIntValue(
       error: `Cannot parse ${input.value} as bigint for ${dataType}`,
     };
   }
-  if (def.min !== undefined && v < BigInt(def.min))
+  const inRangeList = isInRangeList(def, v);
+  if (!inRangeList && def.min !== undefined && v < BigInt(def.min))
     return {ok: false, error: `Value ${v} below min ${def.min}`};
-  if (def.max !== undefined && v > BigInt(def.max))
+  if (!inRangeList && def.max !== undefined && v > BigInt(def.max))
     return {ok: false, error: `Value ${v} above max ${def.max}`};
   if (dataType === DATA_TYPE.Int64) writer.writeInt64(v);
   else writer.writeUInt64(v);
@@ -232,12 +233,14 @@ function serializeConfigElement(
   const boundsError = checkDataTypeBounds(dataType, v);
   if (boundsError) return {ok: false, error: boundsError};
 
-  const schemaMin = parseMinMax(def.min, dataType);
-  const schemaMax = parseMinMax(def.max, dataType);
-  if (schemaMin !== undefined && v < schemaMin)
-    return {ok: false, error: `Value ${v} below min ${def.min}`};
-  if (schemaMax !== undefined && v > schemaMax)
-    return {ok: false, error: `Value ${v} above max ${def.max}`};
+  if (!isInRangeList(def, v)) {
+    const schemaMin = parseMinMax(def.min, dataType);
+    const schemaMax = parseMinMax(def.max, dataType);
+    if (schemaMin !== undefined && v < schemaMin)
+      return {ok: false, error: `Value ${v} below min ${def.min}`};
+    if (schemaMax !== undefined && v > schemaMax)
+      return {ok: false, error: `Value ${v} above max ${def.max}`};
+  }
 
   const writeError = writeScalar(dataType, v, writer);
   if (writeError) return {ok: false, error: writeError};
@@ -475,22 +478,7 @@ function enforceElementBounds(
   warnings: string[],
 ): string {
   if (def.dataType === DATA_TYPE.Int64 || def.dataType === DATA_TYPE.UInt64) {
-    let v: bigint;
-    try {
-      v = BigInt(value);
-    } catch {
-      warnings.push(
-        `Element '${def.name}': value '${value}' is not a valid integer; bounds check skipped.`,
-      );
-      return value;
-    }
-    const min = parseBigIntBound(def.min);
-    const max = parseBigIntBound(def.max);
-    if (min !== undefined && v < min)
-      return addWarning(def, value, min, warnings);
-    if (max !== undefined && v > max)
-      return addWarning(def, value, max, warnings);
-    return value;
+    return enforceBigIntElementBounds(def, value, warnings);
   }
 
   const v = Number(value);
@@ -500,6 +488,7 @@ function enforceElementBounds(
     );
     return value;
   }
+  if (isInRangeList(def, v)) return value;
   const min = parseMinMax(def.min, def.dataType);
   const max = parseMinMax(def.max, def.dataType);
   if (min !== undefined && v < min)
@@ -507,6 +496,44 @@ function enforceElementBounds(
   if (max !== undefined && v > max)
     return addWarning(def, value, max, warnings);
   return value;
+}
+
+function enforceBigIntElementBounds(
+  def: ConfigElement,
+  value: string,
+  warnings: string[],
+): string {
+  let v: bigint;
+  try {
+    v = BigInt(value);
+  } catch {
+    warnings.push(
+      `Element '${def.name}': value '${value}' is not a valid integer; bounds check skipped.`,
+    );
+    return value;
+  }
+  if (isInRangeList(def, v)) return value;
+  const min = parseBigIntBound(def.min);
+  const max = parseBigIntBound(def.max);
+  if (min !== undefined && v < min)
+    return addWarning(def, value, min, warnings);
+  if (max !== undefined && v > max)
+    return addWarning(def, value, max, warnings);
+  return value;
+}
+
+/**
+ * True when `v` matches one of the element's enumerated `rangeList` values.
+ * `rangeList` entries (e.g. Dont_Care = 0xFFFFFFFF) are valid even when they
+ * fall outside `[min, max]`, so a matching default bypasses the clamp.
+ */
+function isInRangeList(def: ConfigElement, v: number | bigint): boolean {
+  if (!def.rangeList || def.rangeList.length === 0) return false;
+  return def.rangeList.some(entry =>
+    typeof v === 'bigint'
+      ? parseBigIntBound(entry.value) === v
+      : parseMinMax(entry.value, def.dataType) === v,
+  );
 }
 
 function addWarning(

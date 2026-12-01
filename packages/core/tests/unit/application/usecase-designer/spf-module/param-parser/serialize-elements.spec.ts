@@ -148,6 +148,48 @@ describe('serializeParameterData', () => {
     expect(result.ok).toBe(true);
   });
 
+  describe('rangeList takes precedence over min/max', () => {
+    const rangeListDef = makeDef(
+      JSON.stringify([
+        {
+          elementType: 'ConfigElement',
+          dataType: 'UInt32',
+          min: '0x00000001',
+          max: '0x00000003',
+          rangeList: [
+            {name: 'Dont_Care', value: '0xFFFFFFFF'},
+            {name: 'AudioPlayback', value: '0x1'},
+            {name: 'VoiceCall', value: '0x3'},
+          ],
+        },
+      ]),
+    );
+    const input = (value: string) => [
+      {
+        type: 'ConfigElement' as const,
+        name: 'Scenario',
+        isReadOnly: false,
+        dataType: 'UInt32',
+        value,
+        min: 1,
+        max: 3,
+      },
+    ];
+
+    it('accepts a rangeList value outside [min, max]', () => {
+      const result = serializeParameterData(rangeListDef, input('4294967295'));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const view = new DataView(result.value.buffer, result.value.byteOffset);
+      expect(view.getUint32(0, true)).toBe(0xffffffff);
+    });
+
+    it('still rejects a value above max that is not in rangeList', () => {
+      const result = serializeParameterData(rangeListDef, input('4'));
+      expect(result.ok).toBe(false);
+    });
+  });
+
   it('accepts UInt32 value 1 when max is 0xFFFFFFFF (unsigned)', () => {
     const def = makeDef(scalarDef('UInt32', '0x00000000', '0xFFFFFFFF'));
     const result = serializeParameterData(def, [
