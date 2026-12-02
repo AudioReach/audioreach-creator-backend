@@ -5,6 +5,9 @@ on:
     branches: [main, 'feature/*', 'task/*']
   push:
     branches: [main, 'feature/*', 'task/*']
+  # Report required preflight statuses for merge-queue batches
+  # (upstream checks are PR-gated and will report as skipped = passing)
+  merge_group:
   workflow_dispatch:
 
 permissions:
