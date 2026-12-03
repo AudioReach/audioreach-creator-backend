@@ -50,7 +50,15 @@ jobs:
       - name: 🔧 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .nvmrc
+
+      - name: 🔒 Verify .nvmrc matches engines.node
+        run: |
+          nvmrc="$(tr -d '[:space:]v' < .nvmrc)"
+          engines="$(node -p "require('./package.json').engines.node")"
+          if [ "$nvmrc" != "$engines" ]; then
+            echo "::error::.nvmrc ($nvmrc) != package.json engines.node ($engines)"; exit 1
+          fi
 
       - name: 🔧 Enable Corepack (for pnpm)
         run: corepack enable
