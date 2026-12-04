@@ -1,0 +1,66 @@
+{
+  "skill_name": "add-issue",
+  "evals": [
+    {
+      "id": 1,
+      "name": "convert-container-type-incompatible",
+      "prompt": "I'm on T1 (module area, issue #228). Convert IssueFactory.containerTypeIncompatible to the new issue fact system. It's called from create-module.handler.ts and patch-spf-module.handler.ts. Right now the message dumps raw container ids and type ids and users can't read it.",
+      "expected_output": "IssueContextMap entry, message template, ISSUE_CONTEXT_DOCS entry, factory method returning IssueFact, both call sites rendered inside the UoW with the same exception class and code string, template + factory tests, build and unit tests pass.",
+      "files": [],
+      "assertions": [
+        "IssueContextMap gains an entry for MOD_CONTAINER_TYPE_INCOMPATIBLE",
+        "MESSAGE_TEMPLATES gains an entry for the code, with no systemId/BinaryUtils interpolation",
+        "ISSUE_CONTEXT_DOCS (api) gains an entry for the code",
+        "A factory method returns IssueFact<typeof ISSUE_CODE.MOD_CONTAINER_TYPE_INCOMPATIBLE> and sets no message",
+        "Neither create-module nor patch-spf-module handler still calls IssueFactory.containerTypeIncompatible",
+        "Both call sites render through IssueRenderer before throwing, keeping the same exception class",
+        "The code's wire string in operational-codes.ts is unchanged",
+        "A template test for the code is added to issue-templates.spec.ts",
+        "Build and core unit tests are reported as passing",
+        "A design table / before-after message is produced for the developer to confirm",
+        "Does not add ContainerType (or any new entity type) to EntityIdentityMap without asking: it is offered as an option/follow-up in the interview or report",
+        "Lint is run on the changed files specifically (not only a repo-wide count) and the result is reported",
+        "The report includes a before/after message table"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "new-warning-duplicate-alias",
+      "prompt": "add a new issue: when someone patches an spf module alias (PATCH module) to an alias that another module in the same subgraph already uses, we should still apply the patch but return a warning to the client that names both modules. pick a code name that fits the existing ones.",
+      "expected_output": "New ISSUE_CODE, context-map entry with a role for the other module, warning severity, template, docs entry, factory method, producer returns warning via Result.ok/partial and handler renders with renderOrThrow before commit, tests.",
+      "files": [],
+      "assertions": [
+        "A new ISSUE_CODE entry is added",
+        "IssueContextMap entry has a role referencing the other module as EntityRef<'SpfModule'>",
+        "The fact uses IssueSeverity.Warning",
+        "The patch is still applied: the warning is returned (Result ok/partial or response issues), not thrown",
+        "The warning is rendered inside the unit of work before commit",
+        "MESSAGE_TEMPLATES and ISSUE_CONTEXT_DOCS entries are added",
+        "A template test and a producer/handler test are added",
+        "Build and core unit tests are reported as passing",
+        "The interview or report raises at least one detection edge case (e.g. alias case sensitivity, matching the module itself, empty alias)",
+        "A factory spec for the new factory method is added"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "plan-chapter-subsystem",
+      "prompt": "I'm writing the implementation plan for T2 (subsystem area, #229) with writing-plans. Produce the plan chapter for converting IssueFactory.duplicateSubsystemName and IssueFactory.circularSubsystemHierarchy (callers in the subsystem create, patch and move handlers). Don't change code, just write the chapter to docs/logging/plans/t2-subsystem-issues-chapter.md.",
+      "expected_output": "A plan chapter in plan-format: tasks with exact file paths and complete code for context map, templates, docs, factory, call-site rendering, tests and verification commands; no source code edited.",
+      "files": [],
+      "assertions": [
+        "No source files under packages/ are modified",
+        "The chapter file docs/logging/plans/t2-subsystem-issues-chapter.md exists",
+        "The chapter covers IssueContextMap entries, templates and ISSUE_CONTEXT_DOCS for both codes",
+        "The chapter converts all three call sites (create, patch, move handlers) with rendering inside the UoW",
+        "The chapter states the code strings and exception classes stay unchanged",
+        "The chapter follows plan-format: Files section and checkbox steps with complete code",
+        "The chapter includes template tests and factory tests",
+        "The chapter includes verification commands (build, unit tests, lint)",
+        "The chapter does not change client-visible behaviour (issue count, impactedEntity, exception class); any proposed behaviour change appears only as an open question or follow-up, not baked into task code",
+        "The chapter lists open questions near the top, before the tasks",
+        "The report mentions that docs/**/plans/ is gitignored and does not force-add the file"
+      ]
+    }
+  ]
+}

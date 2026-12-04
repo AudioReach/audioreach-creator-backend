@@ -17,6 +17,8 @@ const noRawPersistenceQueries = require('./no-raw-persistence-queries.cjs');
 const enforceResponseDtoNaming = require('./enforce-response-dto-naming.cjs');
 const noQueryServicesInCommandHandler = require('./no-query-services-in-command-handler.cjs');
 const handlerMustImplementInterface = require('./handler-must-implement-interface.cjs');
+const noSystemIdInLogDescription = require('./no-system-id-in-log-description.cjs');
+const issuesThroughRenderer = require('./issues-through-renderer.cjs');
 
 export default {
   rules: {
@@ -31,5 +33,7 @@ export default {
     'enforce-response-dto-naming': enforceResponseDtoNaming,
     'no-query-services-in-command-handler': noQueryServicesInCommandHandler,
     'handler-must-implement-interface': handlerMustImplementInterface,
+    'no-system-id-in-log-description': noSystemIdInLogDescription,
+    'issues-through-renderer': issuesThroughRenderer,
   },
 };

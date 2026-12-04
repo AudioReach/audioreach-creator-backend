@@ -280,6 +280,10 @@ Structured logging via the `Logger` port with `LogData`. Every log call includes
 `Container (${BinaryUtils.toHexString(container.containerId)})`
 ```
 
+## Issue Convention
+
+An issue is an error or warning returned to the client. Producers return an `IssueFact` with a code, entity references (`{entityType, systemId}`), and params, but no text. `IssueRenderer` writes the text from `issue-templates.ts`, once, inside the unit of work, before commit or rollback. Never write a `systemId` into an issue message, and do not add new `LegacyIssue` or `IssueFactory` producers. To add an issue, or to convert a legacy one, use the `add-issue` skill (`.ai/skills/add-issue/`).
+
 ## Swagger
 
 API docs auto-generated: `pnpm run generate:swagger` → `docs/swagger-api.json`

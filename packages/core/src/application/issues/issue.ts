@@ -9,23 +9,15 @@ import type {
   IssueFactCode,
 } from '../../domain/issues/issue-context-map.js';
 import type {FixOptionContext} from '../../domain/issues/issue-fact.js';
-import type {EntityType} from '../../shared/entity-type.js';
 import type {ClientInputSpec} from '../../shared/issues/fix-option.js';
 import type {
   IssueCategory,
   IssueSeverity,
 } from '../../shared/issues/severity.js';
 
-/**
- * An entity reference as shown to people: `systemId` for machines and one
- * display string, written by `IdentityFormatter` (the natural identity, or
- * the systemId fallback when the identity is unknown).
- */
-export interface RenderedEntityRef {
-  readonly entityType: EntityType;
-  readonly systemId: number;
-  readonly displayName: string;
-}
+import type {RenderedEntityRef} from '../identity/entity-namer.js';
+
+export type {RenderedEntityRef} from '../identity/entity-namer.js';
 
 /** `T` with every `EntityRef` in it replaced by a `RenderedEntityRef`. */
 export type Rendered<T> = T extends EntityRef
