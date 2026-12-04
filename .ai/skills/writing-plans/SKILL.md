@@ -65,6 +65,10 @@ Write each task using the format defined in `references/plan-format.md`. That fi
 
 Open `plan-format.md` and follow it directly when authoring tasks — do not paraphrase the rules from memory.
 
+**Specialized skills for common chapters.** When the spec includes one of these, use the skill to write that chapter's tasks and name the skill in each task, so that executing-plans invokes it:
+- A new write endpoint (POST/PATCH/PUT/DELETE): use the `add-write-api` skill.
+- A new client-facing error or warning (an issue), or converting a `LegacyIssue` / `IssueFactory` producer to an `IssueFact`: use the `add-issue` skill in plan-chapter mode.
+
 ## Self-Review
 
 After writing the complete plan, look at the spec with fresh eyes and check the plan against it. This is a checklist you run yourself — not a subagent dispatch.
