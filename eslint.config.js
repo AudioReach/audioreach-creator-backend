@@ -513,6 +513,29 @@ export default [
     },
   },
 
+  // Entity names in logs (logging entity-names design, R1): a description
+  // names an entity through EntityNamer, not by its systemId. A warning, so
+  // existing logs are reported but do not fail the build; each is converted
+  // with its area.
+  {
+    files: ['**/*.ts'],
+    rules: {
+      'custom/no-system-id-in-log-description': 'warn',
+    },
+  },
+
+  // Issues are IssueFacts rendered by IssueRenderer (human-readable logging
+  // and errors design). A warning, so existing legacy issues are reported but
+  // do not fail the build; each is converted with its area. The legacy
+  // factory itself is not reported; its callers are.
+  {
+    files: ['**/*.ts'],
+    ignores: ['packages/core/src/shared/issues/factories.ts'],
+    rules: {
+      'custom/issues-through-renderer': 'warn',
+    },
+  },
+
   // Layer boundaries inside core (design §5.7): domain and shared never
   // depend on the layers above them.
   {
