@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
-import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
+import {EntityNamer} from '../../../identity/entity-namer.js';
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
 import type {CommandHandler} from '../../../orchestration/cqrs/commands/command-handler.js';
 import {ModuleDeletionService} from './module-deletion.service.js';
@@ -31,6 +32,7 @@ export class DeleteSpfModuleHandler implements CommandHandler<
   async handle(
     command: DeleteSpfModuleCommand,
   ): Promise<DeleteSpfModuleInternalResult> {
+    const namer = EntityNamer.forUnitOfWork(this.uow, this.logger);
     await this.uow.startTransaction();
     try {
       const fileSystemId = this.uow.getWriteContext().session.fileSystemId;
@@ -39,10 +41,16 @@ export class DeleteSpfModuleHandler implements CommandHandler<
         fileSystemId,
         command.linkDeletionMode,
       );
+      // Name before commit: the read still sees the session, and names the
+      // deleted module from committed data.
+      const moduleName = await namer.name({
+        entityType: ENTITY_TYPE.SpfModule,
+        systemId: deletedModule.systemId,
+      });
       await this.uow.commit();
       this.logger?.logInfo({
-        eventName: `Deleted module '${deletedModule.alias ?? 'unknown'}' (${BinaryUtils.toHexString(deletedModule.systemId)})`,
-        description: 'SPF module delete committed.',
+        eventName: 'module.delete.committed',
+        description: `Deleted ${moduleName}.`,
         component: 'DeleteSpfModuleHandler',
         tag: 'module-delete',
       });
@@ -51,10 +59,16 @@ export class DeleteSpfModuleHandler implements CommandHandler<
         response,
       };
     } catch (error) {
+      // Name before the rollback. `name` never throws; when the read fails,
+      // the module is named by its systemId.
+      const moduleName = await namer.name({
+        entityType: ENTITY_TYPE.SpfModule,
+        systemId: command.spfModuleSystemId,
+      });
       if (this.uow.isInTransaction()) await this.uow.rollback();
       this.logger?.logError({
-        eventName: `Delete module failed (${BinaryUtils.toHexString(command.spfModuleSystemId)})`,
-        description: 'SPF module delete rolled back.',
+        eventName: 'module.delete.failed',
+        description: `Deleting ${moduleName} failed; rolled back.`,
         component: 'DeleteSpfModuleHandler',
         tag: 'module-delete',
         error: error instanceof Error ? error : new Error(String(error)),

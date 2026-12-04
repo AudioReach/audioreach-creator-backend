@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import {IdentityFormatter} from '../../../../src/application/issues/identity-formatter.js';
+import {IdentityFormatter} from '../../../../src/application/identity/identity-formatter.js';
 import type {
   EntityRef,
   LinkEndpoint,
