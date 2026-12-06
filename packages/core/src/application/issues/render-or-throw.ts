@@ -4,6 +4,7 @@
  */
 
 import type {IssueFact} from '../../domain/issues/issue-fact.js';
+import type {DomainException} from '../shared/exceptions/domain-exception.js';
 import {DomainRuleViolationException} from '../shared/exceptions/domain-rule-violation.exception.js';
 import {RESULT_KIND, type Result} from '../shared/result/result.js';
 import type {Issue} from './issue.js';
@@ -15,20 +16,27 @@ export type SucceededResult<T, I> = Exclude<
   {readonly kind: typeof RESULT_KIND.Fail}
 >;
 
+/** Builds the exception thrown for the rendered issues of a FAIL result. */
+export type RenderedIssuesException = (
+  issues: readonly Issue[],
+) => DomainException;
+
+const toDomainRuleViolation: RenderedIssuesException = issues =>
+  new DomainRuleViolationException(issues);
+
 /**
- * Renders the issues of a fact result. A FAIL result is thrown as a
- * `DomainRuleViolationException` with its rendered issues; any other result
- * is returned with its warnings rendered. Call it inside the unit of work,
- * so the identity reads see the session's changes.
+ * Renders the issues of a fact result. A FAIL result is thrown with its
+ * rendered issues, by default as a `DomainRuleViolationException`; any other
+ * result is returned with its warnings rendered. Call it inside the unit of
+ * work, so the identity reads see the session's changes.
  */
 export async function renderOrThrow<T>(
   result: Result<T, IssueFact>,
   renderer: IssueRenderer,
+  toException: RenderedIssuesException = toDomainRuleViolation,
 ): Promise<SucceededResult<T, Issue>> {
   if (result.kind === RESULT_KIND.Fail) {
-    throw new DomainRuleViolationException(
-      await renderer.render(result.issues),
-    );
+    throw toException(await renderer.render(result.issues));
   }
   const issues = await renderer.render(result.issues ?? []);
   if (result.kind === RESULT_KIND.Partial) {

@@ -20,6 +20,7 @@ import type {SubgraphRepository} from './repositories/subgraph/subgraph.reposito
 import type {SubsystemRepository} from './repositories/subsystem/subsystem.repository.js';
 import type {UsecaseRepository} from './repositories/usecase/usecase.repository.js';
 import type {VcpmDefinitionRepository} from './repositories/vcpm-definition/vcpm-definition.repository.js';
+import type {CommitProjectionQuery} from './commit-projection-query.js';
 
 /**
  * Unit of Work pattern for managing database transactions and repository access.
@@ -82,4 +83,7 @@ export interface UnitOfWork {
   getVcpmDefinitionRepository(): VcpmDefinitionRepository;
   getKeyValueDefinitionRepository(): KeyValueDefinitionRepository;
   getTagDefinitionRepository(): TagDefinitionRepository;
+
+  /** Reads the committed and committed-plus-STAGED states for a commit. */
+  getCommitProjectionQuery(): CommitProjectionQuery;
 }

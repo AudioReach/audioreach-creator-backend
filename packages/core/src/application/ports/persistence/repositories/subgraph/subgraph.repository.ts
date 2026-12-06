@@ -7,6 +7,7 @@ import type {EditOptions} from '../../edit-options.js';
 import type {BatchRead} from '../../batch-read.js';
 import type {Subgraph} from '../../../../../domain/entities/usecase-data/subgraph/subgraph.js';
 import type {VcpmInstance} from '../../../../../domain/entities/usecase-data/subgraph/entities/vcpm-module-instance.js';
+import type {Sgkv} from '../../../../../domain/entities/usecase-data/subgraph/entities/sgkv.js';
 import type {SubgraphPropertyDefinition} from '../../../../../domain/entities/definitions/subgraph/subgraph-property-definitions.js';
 import type {SessionChanged} from '../shared/session-changed.js';
 import type {SubgraphQueryService} from '../../query-services/subgraph/subgraph-query-service.js';
@@ -105,4 +106,22 @@ export interface SubgraphRepository extends SubgraphQueryService {
    * Consumer: routing engine graphEdits assembly (addedSgs / deletedSgs).
    */
   findChangedInSession(fileSystemId: number): Promise<SessionChanged<Subgraph>>;
+
+  /**
+   * The SGKVs of the given subgraphs, committed plus STAGED, keyed by
+   * subgraph system ID. A subgraph without SGKVs is absent from the map.
+   */
+  findSgkvs(
+    fileSystemId: number,
+    subgraphSystemIds: readonly number[],
+  ): Promise<ReadonlyMap<number, readonly Sgkv[]>>;
+
+  /**
+   * Stages a new SGKV with one value row per value definition on a subgraph.
+   * Returns the new SGKV system ID.
+   */
+  addSgkv(
+    subgraphSystemId: number,
+    valueDefinitionSystemIds: readonly number[],
+  ): Promise<number>;
 }

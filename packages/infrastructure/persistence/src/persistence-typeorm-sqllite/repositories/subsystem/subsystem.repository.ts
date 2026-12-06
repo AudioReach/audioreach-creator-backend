@@ -5,6 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import {
+  computeOrphanSubsystemSystemIds,
   ControlPort,
   DataPort,
   ENTITY_TYPE,
@@ -326,28 +327,12 @@ export class TypeOrmSubsystemRepository implements SubsystemRepository {
     const moduleNodeById = new Map(
       moduleNodes.map(node => [node.systemId, node]),
     );
-    const subsystemById = new Map(
-      subsystems.map(subsystem => [subsystem.systemId, subsystem]),
+    return computeOrphanSubsystemSystemIds(
+      subsystems,
+      modules.map(
+        module => moduleNodeById.get(module.systemId)?.parentSystemId,
+      ),
     );
-    const subsystemHasModule = new Set<number>();
-
-    for (const module of modules) {
-      let parentSystemId = moduleNodeById.get(module.systemId)?.parentSystemId;
-      const visited = new Set<number>();
-      while (parentSystemId != null) {
-        if (visited.has(parentSystemId)) break;
-        visited.add(parentSystemId);
-        const subsystem = subsystemById.get(parentSystemId);
-        if (subsystem === undefined) break;
-        subsystemHasModule.add(parentSystemId);
-        parentSystemId = subsystem.parentSystemId;
-      }
-    }
-
-    return subsystems
-      .map(subsystem => subsystem.systemId)
-      .filter(systemId => !subsystemHasModule.has(systemId))
-      .sort((left, right) => left - right);
   }
 
   async findControlPortsForLink(

@@ -23,6 +23,7 @@ import type {
   SubsystemRepository,
   VcpmDefinitionRepository,
   UsecaseRepository,
+  CommitProjectionQuery,
   Logger,
 } from '@arc/core';
 import type {QueryRunner, EntityManager} from 'typeorm';
@@ -48,6 +49,7 @@ import {
   ApplyEditActionReducer,
   TypeOrmApplyChangesService,
   TypeOrmDiscardChangesService,
+  TypeOrmCommitProjectionQuery,
 } from '@arc/persistence';
 import type {PendingChangeCache} from '@arc/persistence';
 
@@ -155,6 +157,13 @@ export class TypeOrmUnitOfWork implements UnitOfWork {
       new ApplyEditActionReducer(manager),
       new TypeOrmSessionRepository(manager),
     ).apply();
+  }
+
+  getCommitProjectionQuery(): CommitProjectionQuery {
+    return new TypeOrmCommitProjectionQuery(
+      this.queryRunner.manager,
+      this.getWriteContext(),
+    );
   }
 
   async discardChanges(): Promise<void> {

@@ -67,6 +67,18 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
   [ISSUE_CODE.ROUTING_ORPHAN_CONTROL_LINK]: '-',
   [ISSUE_CODE.ROUTING_STAGING_PAIR_ENDPOINT_MISSING]:
     'source: Subgraph, destination: Subgraph',
+  [ISSUE_CODE.COMMIT_UC_SUBGRAPH_MISSING]: 'subgraphs: Subgraph[]',
+  [ISSUE_CODE.COMMIT_UC_PAIR_UNSUPPORTED]:
+    'source: Subgraph, destination: Subgraph',
+  [ISSUE_CODE.COMMIT_ROUTING_REQUIRED]:
+    'subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]',
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBGRAPH]: '-',
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBSYSTEM]: '-',
+  [ISSUE_CODE.COMMIT_ORPHAN_DATA_LINK]: '-',
+  [ISSUE_CODE.COMMIT_ORPHAN_CONTROL_LINK]: '-',
+  [ISSUE_CODE.COMMIT_MANUAL_UC_BROKEN_DEPS]:
+    'subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; ' +
+    'fix options: DELETE_STALE_EDIT',
 };
 
 const CODE_LIST = Object.entries(ISSUE_CONTEXT_DOCS)
