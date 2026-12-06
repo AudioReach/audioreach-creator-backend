@@ -5,7 +5,7 @@
 
 import type {IssueSeverity} from '../../shared/issues/index.js';
 import type {EntityType} from '../../shared/entity-type.js';
-import type {ValidationIssue} from './issue.js';
+import type {IssueFact} from '../issues/issue-fact.js';
 import type {
   BaseValidationContext,
   FileValidationContext,
@@ -40,10 +40,16 @@ export type ValidationRuleGroup =
  * The engine always passes FileValidationContext (which extends all profiles),
  * so any profile-typed rule is safely callable by the engine.
  *
+ * A rule returns issue facts and never writes text (design §5.8): each
+ * fact's `severity` is the rule's `defaultSeverity`, and its `category`
+ * comes from `deriveCategoryFromSeverity()`. Whoever calls the rule renders
+ * the facts. A command handler that calls a rule directly renders with
+ * `IssueRenderer.forUnitOfWork(uow)` before it throws (design §2, Case 1).
+ *
  * @example
  * // Rule typed to LinkValidationContext — can only access link-related fields
- * class DuplicateDataLinkRule implements IValidationRule<LinkValidationContext> {
- *   validate(context: LinkValidationContext): ValidationIssue[] { ... }
+ * class DuplicateDataLinkRule implements ValidationRule<LinkValidationContext> {
+ *   validate(context: LinkValidationContext): IssueFact[] { ... }
  * }
  */
 export interface ValidationRule<
@@ -66,5 +72,5 @@ export interface ValidationRule<
    *   SpfModuleDefinition → definitions
    */
   readonly requiredEntityTypes: ReadonlyArray<EntityType>;
-  validate(context: TContext): ValidationIssue[];
+  validate(context: TContext): IssueFact[];
 }

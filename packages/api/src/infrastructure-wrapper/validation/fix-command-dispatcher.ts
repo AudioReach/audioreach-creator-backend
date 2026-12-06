@@ -6,6 +6,7 @@
 import {Injectable} from '@nestjs/common';
 import {
   DeleteStaleManualUsecaseEditCommand,
+  FIX_COMMAND_TYPE,
   InvalidInputException,
   RemoveCkvsCommand,
   ResolveSameGkvCollisionCommand,
@@ -51,7 +52,7 @@ export class FixCommandDispatcher {
     this.registry.set('ResolveSameGkvCollisionCommand', payload =>
       ResolveSameGkvCollisionCommand.fromPayload(payload),
     );
-    this.registry.set('RemoveCkvsCommand', payload =>
+    this.registry.set(FIX_COMMAND_TYPE.RemoveCkvs, payload =>
       RemoveCkvsCommand.fromPayload(payload),
     );
   }

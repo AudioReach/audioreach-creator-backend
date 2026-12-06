@@ -7,12 +7,14 @@ import {
   IssueSeverity,
   deriveCategoryFromSeverity,
 } from '../../../../shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {ValidationIssue} from '../../issue.js';
+import type {EntityRef} from '../../../identity/entity-identity.js';
+import type {IssueFact} from '../../../issues/issue-fact.js';
+import {FIX_COMMAND_TYPE} from '../../fix-command-types.js';
 import type {ValidationRule} from '../../validation-rule.js';
 import {VALIDATION_RULE_GROUP} from '../../validation-rule.js';
 import type {ModuleValidationContext} from '../../validation-context.js';
-import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 
 /**
  * ARC-MOD-005 — Zero-Key CKV Mixed With Non-Zero CKV Entries
@@ -22,68 +24,62 @@ import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
  * (valueDefinitionSystemIds.length === 0) is only valid when it is the sole
  * CKV entry for that module instance.
  *
+ * Returns issue facts (design §5.8); the module is named when the facts are
+ * rendered. impactedUsecases is empty until findUsecasesByFile() is built
+ * (design §8.1, §5.10).
+ *
  * Groups: SAVE_FILE
  */
 export class ZeroCkvMixRule implements ValidationRule<ModuleValidationContext> {
-  readonly code = 'ARC-MOD-005';
+  readonly code = ISSUE_CODE.MODULE_ZERO_CKV_MIX;
   readonly defaultSeverity = IssueSeverity.Error;
   readonly groups = [VALIDATION_RULE_GROUP.SaveFile];
   readonly requiredEntityTypes = [ENTITY_TYPE.SpfModule] as const;
 
-  validate(context: ModuleValidationContext): ValidationIssue[] {
-    const issues: ValidationIssue[] = [];
+  validate(
+    context: ModuleValidationContext,
+  ): IssueFact<typeof ISSUE_CODE.MODULE_ZERO_CKV_MIX>[] {
+    const facts: IssueFact<typeof ISSUE_CODE.MODULE_ZERO_CKV_MIX>[] = [];
 
     for (const module of context.modules) {
-      const hasZero = module.ckvs.some(
-        ckv => ckv.valueDefinitionSystemIds.length === 0,
-      );
-      const hasNonZero = module.ckvs.some(
-        ckv => ckv.valueDefinitionSystemIds.length > 0,
-      );
-
-      if (!hasZero || !hasNonZero) {
-        continue;
-      }
-
       const zeroCkv = module.ckvs.find(
         ckv => ckv.valueDefinitionSystemIds.length === 0,
-      )!;
+      );
       const nonZeroCount = module.ckvs.filter(
         ckv => ckv.valueDefinitionSystemIds.length > 0,
       ).length;
-      const alias = module.alias || BinaryUtils.toHexString(module.naturalId);
+      if (!zeroCkv || nonZeroCount === 0) continue;
 
-      issues.push({
+      const moduleRef: EntityRef<'SpfModule'> = {
+        entityType: ENTITY_TYPE.SpfModule,
+        systemId: module.systemId,
+      };
+      facts.push({
         code: this.code,
-        name: 'Zero-Key CKV Mixed With Non-Zero CKV',
-        message:
-          `Module '${alias}' (${BinaryUtils.toHexString(module.systemId)}) has a zero-key CKV entry ` +
-          `alongside ${nonZeroCount} non-zero CKV entries.`,
-        defaultSeverity: this.defaultSeverity,
         severity: this.defaultSeverity,
         category: deriveCategoryFromSeverity(this.defaultSeverity),
-        impactedEntity: {
-          entityType: ENTITY_TYPE.SpfModule,
-          systemId: module.systemId,
-          displayName: alias,
-        },
+        impactedEntity: moduleRef,
         impactedUsecases: [],
+        relatedEntities: {
+          zeroKeyCkv: {entityType: ENTITY_TYPE.Ckv, systemId: zeroCkv.systemId},
+        },
+        params: {nonZeroCount},
         fixOptions: [
           {
-            systemId: 'remove-zero-ckv',
-            description:
-              'Remove the zero-key CKV entry from the module instance',
-            commandType: 'RemoveCkvsCommand',
+            id: 'remove-zero-ckv',
+            kind: 'REMOVE_ZERO_CKV',
+            commandType: FIX_COMMAND_TYPE.RemoveCkvs,
             commandPayload: {
               spfModuleSystemId: String(module.systemId),
               ckvSystemIds: [String(zeroCkv.systemId)],
             },
             requiredClientInputs: [],
+            relatedEntities: {module: moduleRef},
           },
         ],
       });
     }
 
-    return issues;
+    return facts;
   }
 }

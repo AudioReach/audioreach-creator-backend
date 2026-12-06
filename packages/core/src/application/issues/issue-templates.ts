@@ -8,6 +8,7 @@ import type {
   IssueFactCode,
 } from '../../domain/issues/issue-context-map.js';
 import {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
+import {BinaryUtils} from '../../shared/utilities/binary-utils.js';
 import type {IssueOf, RenderedEntityRef, RenderedFixOptionOf} from './issue.js';
 
 /** A rendered issue without its text: what a message template reads. */
@@ -265,6 +266,17 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
         'run routing again.'
       : 'A manual use case edit refers to a use case that will not exist ' +
         'after the commit. Remove the edit and run routing again.',
+  [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: issue =>
+    `${impacted(issue, 'A module')} has a zero-key CKV entry alongside ` +
+    `${issue.params.nonZeroCount} non-zero CKV entries.`,
+
+  [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: issue =>
+    `${impacted(issue, 'A container')} is missing required property ` +
+    `'${issue.params.propertyName}' (${BinaryUtils.toHexString(issue.params.propertyId)}).`,
+
+  [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: issue =>
+    `${impacted(issue, 'A container')} property '${issue.params.propertyName}' ` +
+    `(${BinaryUtils.toHexString(issue.params.propertyId)}) payload fails to parse.`,
 };
 
 /** Description templates of the fix options. */
@@ -285,5 +297,9 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
       usecase
         ? `Update ${name(usecase)} by merging all candidates.`
         : 'Create one use case by merging all candidates.',
+  },
+  [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: {
+    REMOVE_ZERO_CKV: ({relatedEntities: {module}}) =>
+      `Remove the zero-key CKV entry from ${name(module)}.`,
   },
 };

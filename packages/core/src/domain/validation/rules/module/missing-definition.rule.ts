@@ -9,7 +9,6 @@ import {
 } from '../../../../shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {ValidationIssue} from '../../issue.js';
-import type {ValidationRule} from '../../validation-rule.js';
 import {VALIDATION_RULE_GROUP} from '../../validation-rule.js';
 import type {ModuleValidationContext} from '../../validation-context.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
@@ -21,9 +20,12 @@ import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
  * present in the loaded ACDB (definitions map). A module with a missing
  * definition cannot be configured or saved — this is a BLOCKING error.
  *
- * Groups: UPLOAD_FILE (run on file open)
+ * Not a `ValidationRule` and not run by the engine: ARC-MOD-001 is a type 1
+ * upload issue reported by the module builder (design §7.1). It still
+ * returns a legacy `ValidationIssue`; the upload orchestrator chapter
+ * deletes this stub and its spec.
  */
-export class MissingDefinitionRule implements ValidationRule<ModuleValidationContext> {
+export class MissingDefinitionRule {
   readonly code = 'ARC-MOD-001';
   readonly defaultSeverity = IssueSeverity.Error;
   readonly groups = [VALIDATION_RULE_GROUP.UploadFile];

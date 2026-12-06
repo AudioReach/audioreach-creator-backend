@@ -5,28 +5,44 @@
 
 import {IssueCategory} from '../../shared/issues/index.js';
 import type {IssueSeverity} from '../../shared/issues/index.js';
-import type {ValidationIssue} from './issue.js';
 
 export interface ValidationSummary {
+  /** Number of issues in the report. */
   total: number;
-  bySeverity: Record<IssueSeverity, number>; // counts by effective severity
+  /** Number of issues of each effective severity (after preferences). */
+  bySeverity: Record<IssueSeverity, number>;
+  /** Number of BLOCKING issues; any of them sets `blockedSave`. */
   blocking: number;
+  /** Number of issues that are neither BLOCKING nor DATA_LOSS. */
   nonBlocking: number;
-  dataLoss: number; // count of DATA_LOSS category issues
+  /** Number of DATA_LOSS issues: rows the upload could not insert. */
+  dataLoss: number;
 }
 
-export class ValidationReport {
-  readonly issues: ReadonlyArray<ValidationIssue>;
+/**
+ * The fields of an issue the report reads. Rendered issues (`Issue`, built
+ * by the handler, design §5.8) and stored upload issues both have them; the
+ * domain cannot name `Issue`, which is in the application layer.
+ */
+export interface ReportableIssue {
+  /** Effective severity after preferences; counted in `bySeverity`. */
+  readonly severity: IssueSeverity;
+  /** BLOCKING sets `blockedSave`; DATA_LOSS is counted apart from the rest. */
+  readonly category?: IssueCategory;
+}
+
+export class ValidationReport<I extends ReportableIssue = ReportableIssue> {
+  readonly issues: ReadonlyArray<I>;
   readonly blockedSave: boolean;
   readonly summary: ValidationSummary;
 
-  constructor(issues: ValidationIssue[]) {
+  constructor(issues: readonly I[]) {
     this.issues = issues;
     this.blockedSave = issues.some(i => i.category === IssueCategory.Blocking);
     this.summary = this.buildSummary(issues);
   }
 
-  private buildSummary(issues: ValidationIssue[]): ValidationSummary {
+  private buildSummary(issues: readonly I[]): ValidationSummary {
     const bySeverity: Record<IssueSeverity, number> = {
       FATAL: 0,
       ERROR: 0,

@@ -65,4 +65,39 @@ export interface NodeQueryService {
       typeof ENTITY_TYPE.ControlPort
     >
   >;
+
+  /**
+   * Reads the identities of the given modules, with the file's active
+   * session overlay applied. A systemId that is not a module of the file is
+   * `NOT_FOUND`; a module whose definition is missing is
+   * `UNRESOLVED_REFERENCE`, with the definition as `missingRef`.
+   * An entity deleted in the session is read from committed data, so it
+   * is named as the user last saw it; this is not an existence check.
+   */
+  findSpfModuleIdentities(
+    fileSystemId: number,
+    spfModuleSystemIds: readonly number[],
+  ): Promise<
+    BatchRead<
+      IdentifiedEntityRef<typeof ENTITY_TYPE.SpfModule>,
+      typeof ENTITY_TYPE.SpfModule
+    >
+  >;
+
+  /**
+   * Reads the identities of the given subsystems, with the file's active
+   * session overlay applied. A systemId that is not a subsystem of the file
+   * is `NOT_FOUND`.
+   * An entity deleted in the session is read from committed data, so it
+   * is named as the user last saw it; this is not an existence check.
+   */
+  findSubsystemIdentities(
+    fileSystemId: number,
+    subsystemSystemIds: readonly number[],
+  ): Promise<
+    BatchRead<
+      IdentifiedEntityRef<typeof ENTITY_TYPE.Subsystem>,
+      typeof ENTITY_TYPE.Subsystem
+    >
+  >;
 }

@@ -9,6 +9,7 @@ import {
   IssueSeverity,
   IssueCategory,
 } from '../../../../../src/shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../../src/shared/entity-type.js';
 import {VALIDATION_RULE_GROUP} from '../../../../../src/domain/validation/validation-rule.js';
 import {EMPTY_PREFERENCES} from '../../../../../src/domain/validation/validation-preferences.js';
@@ -118,7 +119,7 @@ describe('ContainerPropertyParseRule', () => {
     expect(rule.validate(context)).toHaveLength(0);
   });
 
-  it('should return an ERROR issue when the payload is too short to parse', () => {
+  it('should return an ARC-CON-002 fact, without message text, when the payload is too short to parse', () => {
     const container = makeContainer(
       1,
       new Map([
@@ -127,25 +128,16 @@ describe('ContainerPropertyParseRule', () => {
     );
     const context = makeContext([container], [makePropDef(10)]);
 
-    const issues = rule.validate(context);
-
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
-      code: 'ARC-CON-002',
-      name: 'Container Property Parse Failure',
-      message:
-        "Container (0x00000064) property 'prop-10' (0x00000064) payload fails to parse.",
-      severity: IssueSeverity.Error,
-      defaultSeverity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-      impactedEntity: {
-        entityType: ENTITY_TYPE.Container,
-        systemId: 1,
-        displayName: '0x00000064',
+    expect(rule.validate(context)).toEqual([
+      {
+        code: ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE,
+        severity: IssueSeverity.Error,
+        category: IssueCategory.Blocking,
+        impactedEntity: {entityType: ENTITY_TYPE.Container, systemId: 1},
+        impactedUsecases: [],
+        params: {propertyName: 'prop-10', propertyId: 100},
       },
-      impactedUsecases: [],
-      fixOptions: [],
-    });
+    ]);
   });
 
   it('should return an issue when the elements structure is malformed', () => {

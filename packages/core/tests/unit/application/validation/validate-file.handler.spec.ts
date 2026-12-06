@@ -19,6 +19,11 @@ import {KvData} from '../../../../src/domain/entities/common/entities/kv-data.js
 import {VALIDATION_RULE_GROUP} from '../../../../src/domain/validation/validation-rule.js';
 import {EMPTY_PREFERENCES} from '../../../../src/domain/validation/validation-preferences.js';
 import {ResourceNotFoundException} from '../../../../src/application/shared/exceptions/resource-not-found.exception.js';
+import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
+import {
+  IssueCategory,
+  IssueSeverity,
+} from '../../../../src/shared/issues/index.js';
 
 const FILE_SYSTEM_ID = 5;
 
@@ -55,11 +60,13 @@ function makeServices(
   options: {
     getFileId?: ReturnType<typeof jest.fn>;
     modules?: SpfModule[];
+    storedIssues?: ValidationIssue[];
   } = {},
 ) {
   const {
     getFileId = jest.fn().mockResolvedValue(FILE_SYSTEM_ID),
     modules = [makeMixedCkvModule()],
+    storedIssues = [],
   } = options;
   const services = {
     projectQueryService: {getFileIdByProjectId: getFileId},
@@ -73,7 +80,30 @@ function makeServices(
       findContainersByFile: jest.fn().mockResolvedValue([]),
       findContainerPropertyDefinitionsByFile: jest.fn().mockResolvedValue([]),
       getPreferences: jest.fn().mockResolvedValue(EMPTY_PREFERENCES),
-      findStoredDataLossIssues: jest.fn().mockResolvedValue([]),
+      findStoredDataLossIssues: jest.fn().mockResolvedValue(storedIssues),
+    },
+    nodeQueryService: {
+      findSpfModuleIdentities: jest.fn().mockResolvedValue({
+        entityType: 'SpfModule',
+        items: [
+          {
+            entityType: 'SpfModule',
+            systemId: 50,
+            identity: {alias: 'mod-a', definitionName: 'MFC', naturalId: 1},
+          },
+        ],
+        failed: [],
+      }),
+    },
+    spfModuleQueryService: {
+      findCkvIdentities: jest
+        .fn()
+        .mockResolvedValue({entityType: 'Ckv', items: [], failed: []}),
+    },
+    containerQueryService: {
+      findContainerIdentities: jest
+        .fn()
+        .mockResolvedValue({entityType: 'Container', items: [], failed: []}),
     },
   } as unknown as QueryServices;
   return {services, getFileId};
@@ -115,7 +145,30 @@ describe('ValidateFileQueryHandler', () => {
     expect(Number.isNaN(Date.parse(data.runAt))).toBe(false);
   });
 
-  it('uses an explicit group and does not run rules outside that group', async () => {
+  it('renders the ARC-MOD-005 message and fix option with the module name', async () => {
+    const {services} = makeServices();
+    const handler = new ValidateFileQueryHandler(services);
+
+    const result = await handler.handle(
+      new ValidateFileQuery('7', undefined, 'client-1'),
+    );
+
+    const issue = result.issues?.find(i => i.code === 'ARC-MOD-005');
+    expect(issue?.message).toBe(
+      "Module 'mod-a' (0x00000001) has a zero-key CKV entry alongside 1 " +
+        'non-zero CKV entries.',
+    );
+    expect(issue?.impactedEntity?.displayName).toBe(
+      "Module 'mod-a' (0x00000001)",
+    );
+    expect(issue?.fixOptions?.map(o => o.description)).toEqual([
+      "Remove the zero-key CKV entry from Module 'mod-a' (0x00000001).",
+    ]);
+  });
+
+  it('runs no rules for UPLOAD_FILE and returns only the stored issues', async () => {
+    // The module's definition (200) is not loaded, so the ARC-MOD-001 stub
+    // would report it if it still ran in the engine.
     const {services} = makeServices();
     const handler = new ValidateFileQueryHandler(services);
 
@@ -124,7 +177,8 @@ describe('ValidateFileQueryHandler', () => {
     );
 
     expect(dataOf(result).group).toBe(VALIDATION_RULE_GROUP.UploadFile);
-    expect((result.issues ?? []).map(i => i.code)).not.toContain('ARC-MOD-005');
+    expect(result.issues).toBeUndefined();
+    expect(dataOf(result).summary.total).toBe(0);
   });
 
   it('returns no issues and a zero summary for a clean file', async () => {
@@ -138,6 +192,30 @@ describe('ValidateFileQueryHandler', () => {
     expect(result.issues).toBeUndefined();
     expect(dataOf(result).blockedSave).toBe(false);
     expect(dataOf(result).summary.total).toBe(0);
+  });
+
+  it('adds the stored data-loss issues after the rule issues', async () => {
+    const stored: ValidationIssue = {
+      code: 'ARC-INSERT-MOD-001',
+      name: 'ARC-INSERT-MOD-001',
+      message: 'Module row was not inserted.',
+      defaultSeverity: IssueSeverity.Warning,
+      severity: IssueSeverity.Warning,
+      category: IssueCategory.DataLoss,
+      fixOptions: [],
+      impactedEntity: {entityType: 'SpfModule', systemId: 77},
+      impactedUsecases: [],
+    };
+    const {services} = makeServices({modules: [], storedIssues: [stored]});
+    const handler = new ValidateFileQueryHandler(services);
+
+    const result = await handler.handle(
+      new ValidateFileQuery('7', undefined, 'client-1'),
+    );
+
+    expect(result.issues).toEqual([stored]);
+    expect(dataOf(result).summary.dataLoss).toBe(1);
+    expect(dataOf(result).blockedSave).toBe(false);
   });
 
   it('propagates ResourceNotFoundException when the project has no file', async () => {

@@ -4,178 +4,147 @@
  */
 
 import {ValidationEngine} from '../../../../src/application/validation/validation-engine.js';
+import type {IssueFact} from '../../../../src/domain/issues/issue-fact.js';
+import type {FileValidationContext} from '../../../../src/domain/validation/validation-context.js';
+import {EMPTY_PREFERENCES} from '../../../../src/domain/validation/validation-preferences.js';
+import type {ValidationPreferences} from '../../../../src/domain/validation/validation-preferences.js';
 import {VALIDATION_RULE_GROUP} from '../../../../src/domain/validation/validation-rule.js';
+import type {
+  ValidationRule,
+  ValidationRuleGroup,
+} from '../../../../src/domain/validation/validation-rule.js';
+import {ENTITY_TYPE} from '../../../../src/shared/entity-type.js';
+import type {EntityType} from '../../../../src/shared/entity-type.js';
 import {
   IssueCategory,
   IssueSeverity,
+  deriveCategoryFromSeverity,
 } from '../../../../src/shared/issues/index.js';
-import {ENTITY_TYPE} from '../../../../src/shared/entity-type.js';
-import type {EntityType} from '../../../../src/shared/entity-type.js';
-import {EMPTY_PREFERENCES} from '../../../../src/domain/validation/validation-preferences.js';
-import type {ValidationRule} from '../../../../src/domain/validation/validation-rule.js';
-import type {FileValidationContext} from '../../../../src/domain/validation/validation-context.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
-import type {ValidationRuleGroup} from '../../../../src/domain/validation/validation-rule.js';
+import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
+
+const CODE = ISSUE_CODE.CONTAINER_MISSING_PROPERTY;
 
 function makeContext(
-  overrides: Partial<FileValidationContext> = {},
+  preferences: ValidationPreferences = EMPTY_PREFERENCES,
 ): FileValidationContext {
-  return {
-    fileSystemId: 1,
-    preferences: EMPTY_PREFERENCES,
-    dataLinks: [],
-    controlLinks: [],
-    modulesBySystemId: new Map(),
-    usecasesByModuleId: new Map(),
-    modules: [],
-    definitions: new Map(),
-    subgraphs: [],
-    subgraphsBySystemId: new Map(),
-    modulesBySubgraphId: new Map(),
-    usecases: [],
-    ...overrides,
-  };
+  return {fileSystemId: 1, preferences} as FileValidationContext;
 }
 
-function makeIssue(code: string): ValidationIssue {
+/** A fact about container `containerSystemId`; the ID tells facts apart. */
+function makeFact(
+  containerSystemId: number,
+  severity: IssueSeverity = IssueSeverity.Warning,
+): IssueFact {
   return {
-    code,
-    name: code,
-    message: code,
-    defaultSeverity: IssueSeverity.Warning,
-    severity: IssueSeverity.Warning,
-    category: IssueCategory.NonBlocking,
-    fixOptions: [],
-    impactedEntity: {entityType: ENTITY_TYPE.SpfModule, systemId: 1},
-    impactedUsecases: [],
+    code: CODE,
+    severity,
+    category: deriveCategoryFromSeverity(severity),
+    impactedEntity: {
+      entityType: ENTITY_TYPE.Container,
+      systemId: containerSystemId,
+    },
+    params: {propertyName: 'prop', propertyId: 0x10},
   };
 }
 
 function makeRule(
-  code: string,
   groups: ValidationRuleGroup[],
-  issues: ValidationIssue[],
-  requiredEntityTypes: EntityType[] = [],
+  facts: IssueFact[],
+  options: {
+    defaultSeverity?: IssueSeverity;
+    requiredEntityTypes?: EntityType[];
+  } = {},
 ): ValidationRule<FileValidationContext> {
   return {
-    code,
-    defaultSeverity: IssueSeverity.Warning,
+    code: CODE,
+    defaultSeverity: options.defaultSeverity ?? IssueSeverity.Warning,
     groups,
-    requiredEntityTypes,
-    validate: () => issues,
+    requiredEntityTypes: options.requiredEntityTypes ?? [],
+    validate: () => facts,
   };
 }
 
+const {UploadFile, SaveFile} = VALIDATION_RULE_GROUP;
+
 describe('ValidationEngine', () => {
-  it('should run all rules in UPLOAD_FILE group and return report', () => {
-    const rule1 = makeRule(
-      'R1',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R1')],
-    );
-    const rule2 = makeRule(
-      'R2',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R2')],
-    );
-    const engine = new ValidationEngine([rule1, rule2]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.UploadFile);
-    expect(report.issues).toHaveLength(2);
+  it('returns the facts of every rule in the group, in rule order', () => {
+    const engine = new ValidationEngine([
+      makeRule([SaveFile], [makeFact(1)]),
+      makeRule([SaveFile], [makeFact(2), makeFact(3)]),
+    ]);
+
+    const facts = engine.run(makeContext(), SaveFile);
+
+    expect(facts.map(f => f.impactedEntity?.systemId)).toEqual([1, 2, 3]);
   });
 
-  it('should only run rules in SAVE_FILE group when group=SAVE_FILE', () => {
-    const uploadRule = makeRule(
-      'UPLOAD',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('UPLOAD')],
-    );
-    const saveFileRule = makeRule(
-      'SAVE_FILE',
-      [VALIDATION_RULE_GROUP.SaveFile],
-      [makeIssue('SAVE_FILE')],
-    );
-    const engine = new ValidationEngine([uploadRule, saveFileRule]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.SaveFile);
-    expect(report.issues).toHaveLength(1);
-    expect(report.issues[0].code).toBe('SAVE_FILE');
+  it('runs only the rules of the requested group', () => {
+    const engine = new ValidationEngine([
+      makeRule([UploadFile], [makeFact(1)]),
+      makeRule([SaveFile], [makeFact(2)]),
+    ]);
+
+    const facts = engine.run(makeContext(), SaveFile);
+
+    expect(facts.map(f => f.impactedEntity?.systemId)).toEqual([2]);
   });
 
-  it('should run rules that belong to multiple groups', () => {
-    const multiGroupRule = makeRule(
-      'MULTI',
-      [VALIDATION_RULE_GROUP.UploadFile, VALIDATION_RULE_GROUP.SaveFile],
-      [makeIssue('MULTI')],
-    );
-    const engine = new ValidationEngine([multiGroupRule]);
-    expect(
-      engine.run(makeContext(), VALIDATION_RULE_GROUP.UploadFile).issues,
-    ).toHaveLength(1);
-    expect(
-      engine.run(makeContext(), VALIDATION_RULE_GROUP.SaveFile).issues,
-    ).toHaveLength(1);
+  it('runs a rule that belongs to more than one group in each of them', () => {
+    const engine = new ValidationEngine([
+      makeRule([UploadFile, SaveFile], [makeFact(1)]),
+    ]);
+
+    expect(engine.run(makeContext(), UploadFile)).toHaveLength(1);
+    expect(engine.run(makeContext(), SaveFile)).toHaveLength(1);
   });
 
-  it('should filter out disabled issues via preferences', () => {
-    const rule = makeRule(
-      'R1',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R1')],
-    );
+  it('drops a NON_BLOCKING fact whose code is disabled', () => {
+    const engine = new ValidationEngine([makeRule([SaveFile], [makeFact(1)])]);
     const context = makeContext({
-      preferences: {overrides: {R1: {disabled: true}}, suppressions: {}},
+      overrides: {[CODE]: {disabled: true}},
+      suppressions: {},
     });
-    const engine = new ValidationEngine([rule]);
-    const report = engine.run(context, VALIDATION_RULE_GROUP.UploadFile);
-    expect(report.issues).toHaveLength(0);
+
+    expect(engine.run(context, SaveFile)).toEqual([]);
   });
 
-  it('should return empty report when no rules registered', () => {
-    const engine = new ValidationEngine([]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.UploadFile);
-    expect(report.issues).toHaveLength(0);
-    expect(report.blockedSave).toBe(false);
+  it('compares a severity override with the rule default severity', () => {
+    const fact = makeFact(1, IssueSeverity.Error);
+    const engine = new ValidationEngine([
+      makeRule([SaveFile], [fact], {defaultSeverity: IssueSeverity.Error}),
+    ]);
+    const context = makeContext({
+      overrides: {[CODE]: {severityOverride: IssueSeverity.Warning}},
+      suppressions: {},
+    });
+
+    const [kept] = engine.run(context, SaveFile);
+
+    expect(kept.severity).toBe(IssueSeverity.Error);
+    expect(kept.category).toBe(IssueCategory.Blocking);
   });
 
-  it('should return empty report when no rules match the group', () => {
-    const rule = makeRule(
-      'R1',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R1')],
-    );
-    const engine = new ValidationEngine([rule]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.SaveFile);
-    expect(report.issues).toHaveLength(0);
+  it('returns no facts when there are no rules', () => {
+    expect(new ValidationEngine([]).run(makeContext(), SaveFile)).toEqual([]);
   });
 
-  it('should aggregate issues from multiple rules', () => {
-    const rule1 = makeRule(
-      'R1',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R1-a'), makeIssue('R1-b')],
-    );
-    const rule2 = makeRule(
-      'R2',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [makeIssue('R2')],
-    );
-    const engine = new ValidationEngine([rule1, rule2]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.UploadFile);
-    expect(report.issues).toHaveLength(3);
+  it('returns no facts when no rule is in the group', () => {
+    const engine = new ValidationEngine([
+      makeRule([UploadFile], [makeFact(1)]),
+    ]);
+
+    expect(engine.run(makeContext(), SaveFile)).toEqual([]);
   });
 
-  it('should set blockedSave=true when any BLOCKING issue exists', () => {
-    const blockingIssue: ValidationIssue = {
-      ...makeIssue('BLOCKING'),
-      severity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-    };
-    const rule = makeRule(
-      'BLOCKING',
-      [VALIDATION_RULE_GROUP.UploadFile],
-      [blockingIssue],
+  it('unions the required entity types of the rules in the group', () => {
+    const engine = new ValidationEngine([
+      makeRule([SaveFile], [], {requiredEntityTypes: [ENTITY_TYPE.Container]}),
+      makeRule([SaveFile], [], {requiredEntityTypes: [ENTITY_TYPE.SpfModule]}),
+      makeRule([UploadFile], [], {requiredEntityTypes: [ENTITY_TYPE.DataLink]}),
+    ]);
+
+    expect(engine.getRequiredEntityTypes(SaveFile)).toEqual(
+      new Set([ENTITY_TYPE.Container, ENTITY_TYPE.SpfModule]),
     );
-    const engine = new ValidationEngine([rule]);
-    const report = engine.run(makeContext(), VALIDATION_RULE_GROUP.UploadFile);
-    expect(report.blockedSave).toBe(true);
   });
 });

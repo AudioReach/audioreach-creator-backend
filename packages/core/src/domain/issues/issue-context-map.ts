@@ -110,6 +110,17 @@ type MissingComponents = CodeContext<{
   controlLinks: ControlLinks;
 }>;
 
+/** A container is missing a property row, or the row's payload does not parse. */
+type ContainerPropertyIssue = CodeContext<
+  NoContext,
+  {
+    /** Display name of the property definition. */
+    propertyName: string;
+    /** System ID of the property definition. */
+    propertyId: number;
+  }
+>;
+
 /**
  * The context of every issue code that is produced as a fact, keyed by the
  * code's wire value. A code is added here when its producer is converted.
@@ -282,6 +293,23 @@ export interface IssueContextMap {
     NoContext,
     {DELETE_STALE_EDIT: Context}
   >;
+
+  // Validation rules (validation-rules-design §5.8, §7, §8).
+  /**
+   * `impactedEntity`: the module. `zeroKeyCkv`: its zero-key CKV entry.
+   * `nonZeroCount`: how many non-zero CKV entries the module also has.
+   * The fix option names the module again in `module`, because a
+   * fix-option template does not see `impactedEntity`.
+   */
+  [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: CodeContext<
+    {zeroKeyCkv: EntityRef<'Ckv'>},
+    {nonZeroCount: number},
+    {REMOVE_ZERO_CKV: Context<{module: EntityRef<'SpfModule'>}>}
+  >;
+  /** The container has no data row for a required property definition. */
+  [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
+  /** The container's payload for the property does not parse. */
+  [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: ContainerPropertyIssue;
 }
 
 /** An issue code that is produced as a fact. */

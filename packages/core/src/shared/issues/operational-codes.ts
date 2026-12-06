@@ -85,6 +85,10 @@ export const ISSUE_CODE = {
   // Control-link write path
   CL_INVALID_INPUT: 'ARC-CL-INVALID-INPUT',
   CL_TOPOLOGY_VIOLATION: 'ARC-CL-TOPOLOGY-VIOLATION',
+  // Validation rules (validation-rules-design §7, §8)
+  MODULE_ZERO_CKV_MIX: 'ARC-MOD-005',
+  CONTAINER_MISSING_PROPERTY: 'ARC-CON-001',
+  CONTAINER_PROPERTY_PARSE_FAILURE: 'ARC-CON-002',
 } as const;
 
 export type IssueCode = (typeof ISSUE_CODE)[keyof typeof ISSUE_CODE];

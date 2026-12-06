@@ -3,166 +3,167 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {jest} from '@jest/globals';
 import {applyPreferences} from '../../../../src/application/validation/preference-enforcer.js';
-import {
-  IssueCategory,
-  IssueSeverity,
-} from '../../../../src/shared/issues/index.js';
-import {ENTITY_TYPE} from '../../../../src/shared/entity-type.js';
+import type {IssueFact} from '../../../../src/domain/issues/issue-fact.js';
 import {
   EMPTY_PREFERENCES,
   buildSuppressionKey,
 } from '../../../../src/domain/validation/validation-preferences.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
 import type {ValidationPreferences} from '../../../../src/domain/validation/validation-preferences.js';
+import {ENTITY_TYPE} from '../../../../src/shared/entity-type.js';
+import {
+  IssueCategory,
+  IssueSeverity,
+  deriveCategoryFromSeverity,
+} from '../../../../src/shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
 
-function makeIssue(overrides: Partial<ValidationIssue> = {}): ValidationIssue {
+const CODE = ISSUE_CODE.CONTAINER_MISSING_PROPERTY;
+const CONTAINER_SYSTEM_ID = 1;
+
+/** A fact as a rule returns it: `severity` is the rule's default. */
+function makeFact(
+  severity: IssueSeverity = IssueSeverity.Warning,
+  category: IssueCategory = deriveCategoryFromSeverity(severity),
+): IssueFact<typeof CODE> {
   return {
-    code: 'ARC-TEST-001',
-    name: 'Test',
-    message: 'Test',
-    defaultSeverity: IssueSeverity.Warning,
-    severity: IssueSeverity.Warning,
-    category: IssueCategory.NonBlocking,
-    fixOptions: [],
-    impactedEntity: {entityType: ENTITY_TYPE.SpfModule, systemId: 1},
-    impactedUsecases: [],
-    ...overrides,
+    code: CODE,
+    severity,
+    category,
+    impactedEntity: {
+      entityType: ENTITY_TYPE.Container,
+      systemId: CONTAINER_SYSTEM_ID,
+    },
+    params: {propertyName: 'prop', propertyId: 0x10},
   };
 }
 
+function prefs(p: Partial<ValidationPreferences>): ValidationPreferences {
+  return {overrides: {}, suppressions: {}, ...p};
+}
+
+const SUPPRESSION_KEY = buildSuppressionKey(
+  CODE,
+  ENTITY_TYPE.Container,
+  CONTAINER_SYSTEM_ID,
+);
+
 describe('applyPreferences', () => {
-  it('should return issue unchanged when no override exists (fast path)', () => {
-    const issue = makeIssue();
-    const result = applyPreferences(issue, EMPTY_PREFERENCES);
-    expect(result).toBe(issue); // same reference — not a copy
+  it('returns the same fact when no preference applies', () => {
+    const fact = makeFact();
+    expect(
+      applyPreferences(fact, IssueSeverity.Warning, EMPTY_PREFERENCES),
+    ).toBe(fact);
   });
 
-  it('should return DATA_LOSS issue unchanged regardless of preferences', () => {
-    const issue = makeIssue({category: IssueCategory.DataLoss});
-    const prefs: ValidationPreferences = {
-      overrides: {'ARC-TEST-001': {disabled: true}},
-      suppressions: {},
-    };
-    const result = applyPreferences(issue, prefs);
-    expect(result).toBe(issue); // DATA_LOSS always returned as-is
+  it('returns the same fact when only another code has a preference', () => {
+    const fact = makeFact();
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Warning,
+      prefs({overrides: {'OTHER-CODE': {disabled: true}}}),
+    );
+    expect(result).toBe(fact);
   });
 
-  it('should return null when NON_BLOCKING issue is disabled globally', () => {
-    const issue = makeIssue();
-    const prefs: ValidationPreferences = {
-      overrides: {'ARC-TEST-001': {disabled: true}},
-      suppressions: {},
-    };
-    expect(applyPreferences(issue, prefs)).toBeNull();
+  it('keeps a DATA_LOSS fact even when its code is disabled', () => {
+    const fact = makeFact(IssueSeverity.Warning, IssueCategory.DataLoss);
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Warning,
+      prefs({overrides: {[CODE]: {disabled: true}}}),
+    );
+    expect(result).toBe(fact);
   });
 
-  it('should NOT disable a BLOCKING issue', () => {
-    const issue = makeIssue({
-      defaultSeverity: IssueSeverity.Error,
-      severity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-    });
-    const prefs: ValidationPreferences = {
-      overrides: {'ARC-TEST-001': {disabled: true}},
-      suppressions: {},
-    };
-    expect(applyPreferences(issue, prefs)).not.toBeNull();
+  it('drops a NON_BLOCKING fact whose code is disabled', () => {
+    const result = applyPreferences(
+      makeFact(),
+      IssueSeverity.Warning,
+      prefs({overrides: {[CODE]: {disabled: true}}}),
+    );
+    expect(result).toBeNull();
   });
 
-  it('should escalate severity when override is strictly higher', () => {
-    const issue = makeIssue({
-      defaultSeverity: IssueSeverity.Warning,
-      severity: IssueSeverity.Warning,
-    });
-    const prefs: ValidationPreferences = {
-      overrides: {'ARC-TEST-001': {severityOverride: IssueSeverity.Error}},
-      suppressions: {},
-    };
-    const result = applyPreferences(issue, prefs);
+  it('keeps a BLOCKING fact whose code is disabled', () => {
+    const fact = makeFact(IssueSeverity.Error);
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Error,
+      prefs({overrides: {[CODE]: {disabled: true}}}),
+    );
+    expect(result).toBe(fact);
+  });
+
+  it('raises the severity when the override is above the rule default', () => {
+    const result = applyPreferences(
+      makeFact(),
+      IssueSeverity.Warning,
+      prefs({overrides: {[CODE]: {severityOverride: IssueSeverity.Error}}}),
+    );
     expect(result?.severity).toBe(IssueSeverity.Error);
     expect(result?.category).toBe(IssueCategory.Blocking);
   });
 
-  it('should silently ignore downgrade attempt', () => {
-    const issue = makeIssue({
-      defaultSeverity: IssueSeverity.Error,
-      severity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-    });
-    const prefs: ValidationPreferences = {
-      overrides: {'ARC-TEST-001': {severityOverride: IssueSeverity.Warning}},
-      suppressions: {},
-    };
-    const result = applyPreferences(issue, prefs);
-    expect(result?.severity).toBe(IssueSeverity.Error); // unchanged
+  it('ignores an override below the rule default severity', () => {
+    const fact = makeFact(IssueSeverity.Error);
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Error,
+      prefs({overrides: {[CODE]: {severityOverride: IssueSeverity.Warning}}}),
+    );
+    expect(result).toBe(fact);
+  });
+
+  it('drops a suppressed NON_BLOCKING fact (code:entityType:systemId)', () => {
+    const result = applyPreferences(
+      makeFact(),
+      IssueSeverity.Warning,
+      prefs({suppressions: {[SUPPRESSION_KEY]: {reason: 'expected'}}}),
+    );
+    expect(result).toBeNull();
+  });
+
+  it('keeps a suppressed BLOCKING fact', () => {
+    const fact = makeFact(IssueSeverity.Error);
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Error,
+      prefs({suppressions: {[SUPPRESSION_KEY]: {}}}),
+    );
+    expect(result).toBe(fact);
+  });
+
+  it('ignores suppression and disable once the override makes the fact BLOCKING', () => {
+    const result = applyPreferences(
+      makeFact(),
+      IssueSeverity.Warning,
+      prefs({
+        overrides: {
+          [CODE]: {severityOverride: IssueSeverity.Error, disabled: true},
+        },
+        suppressions: {[SUPPRESSION_KEY]: {}},
+      }),
+    );
+    expect(result?.severity).toBe(IssueSeverity.Error);
     expect(result?.category).toBe(IssueCategory.Blocking);
   });
 
-  it('should suppress a specific NON_BLOCKING issue instance', () => {
-    const issue = makeIssue({
-      impactedEntity: {
-        entityType: ENTITY_TYPE.DataLink,
-        systemId: 8388625,
-      },
-    });
-    const key = buildSuppressionKey(
-      'ARC-TEST-001',
-      ENTITY_TYPE.DataLink,
-      8388625,
-    );
-    const prefs: ValidationPreferences = {
-      overrides: {},
-      suppressions: {[key]: {reason: 'Expected for non-concurrent usecases'}},
-    };
-    expect(applyPreferences(issue, prefs)).toBeNull();
-  });
-
-  it('should NOT suppress a BLOCKING issue instance', () => {
-    const issue = makeIssue({
-      defaultSeverity: IssueSeverity.Error,
-      severity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-      impactedEntity: {
-        entityType: ENTITY_TYPE.SpfModule,
-        systemId: 1,
-      },
-    });
-    const key = buildSuppressionKey('ARC-TEST-001', ENTITY_TYPE.SpfModule, 1);
-    const prefs: ValidationPreferences = {
-      overrides: {},
-      suppressions: {[key]: {}},
-    };
-    expect(applyPreferences(issue, prefs)).not.toBeNull();
-  });
-
-  it('should return issue as-is when escalated to BLOCKING (cannot suppress/disable)', () => {
-    const issue = makeIssue({
-      defaultSeverity: IssueSeverity.Warning,
+  it('keeps a fact without an impactedEntity, which cannot be suppressed', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const fact: IssueFact<typeof CODE> = {
+      code: CODE,
       severity: IssueSeverity.Warning,
       category: IssueCategory.NonBlocking,
-    });
-    const key = buildSuppressionKey('ARC-TEST-001', ENTITY_TYPE.SpfModule, 1);
-    const prefs: ValidationPreferences = {
-      overrides: {
-        'ARC-TEST-001': {severityOverride: IssueSeverity.Error, disabled: true},
-      },
-      suppressions: {[key]: {}},
+      params: {propertyName: 'prop', propertyId: 0x10},
     };
-    // Escalated to ERROR → BLOCKING → suppression and disable are ignored
-    const result = applyPreferences(issue, prefs);
-    expect(result).not.toBeNull();
-    expect(result?.severity).toBe(IssueSeverity.Error);
-    expect(result?.category).toBe(IssueCategory.Blocking);
-  });
-
-  it('should return issue unchanged when no override and no suppression (fast path)', () => {
-    const issue = makeIssue();
-    const prefs: ValidationPreferences = {
-      overrides: {'OTHER-CODE': {disabled: true}}, // different code
-      suppressions: {},
-    };
-    const result = applyPreferences(issue, prefs);
-    expect(result).toBe(issue); // fast path — same reference
+    const result = applyPreferences(
+      fact,
+      IssueSeverity.Warning,
+      prefs({overrides: {[CODE]: {disabled: true}}}),
+    );
+    expect(result).toBe(fact);
+    warn.mockRestore();
   });
 });

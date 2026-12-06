@@ -8,6 +8,7 @@ import {
   IssueSeverity,
   IssueCategory,
 } from '../../../../../src/shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../../src/shared/entity-type.js';
 import {VALIDATION_RULE_GROUP} from '../../../../../src/domain/validation/validation-rule.js';
 import {EMPTY_PREFERENCES} from '../../../../../src/domain/validation/validation-preferences.js';
@@ -83,45 +84,35 @@ describe('MissingContainerPropertyRule', () => {
     expect(rule.validate(context)).toHaveLength(0);
   });
 
-  it('should return one issue for a container missing one property', () => {
+  it('should return one fact, without message text, for a container missing one property', () => {
     const context = makeContext(
       [makeContainer(1, [11])],
       [makePropDef(10), makePropDef(11)],
     );
 
-    const issues = rule.validate(context);
-
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
-      code: 'ARC-CON-001',
-      name: 'Missing Container Property',
-      message:
-        "Container (0x000003E8) is missing required property 'prop-10' (0x00000064).",
-      defaultSeverity: IssueSeverity.Error,
-      severity: IssueSeverity.Error,
-      category: IssueCategory.Blocking,
-      impactedEntity: {
-        entityType: ENTITY_TYPE.Container,
-        systemId: 1,
-        displayName: '0x000003E8',
+    expect(rule.validate(context)).toEqual([
+      {
+        code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
+        severity: IssueSeverity.Error,
+        category: IssueCategory.Blocking,
+        impactedEntity: {entityType: ENTITY_TYPE.Container, systemId: 1},
+        impactedUsecases: [],
+        params: {propertyName: 'prop-10', propertyId: 100},
       },
-      impactedUsecases: [],
-      fixOptions: [],
-    });
+    ]);
   });
 
-  it('should return one issue per missing property', () => {
+  it('should return one fact per missing property', () => {
     const context = makeContext(
       [makeContainer(1, [])],
       [makePropDef(10), makePropDef(11)],
     );
 
-    const issues = rule.validate(context);
+    const facts = rule.validate(context);
 
-    expect(issues).toHaveLength(2);
-    expect(issues.map(i => i.message)).toEqual([
-      "Container (0x000003E8) is missing required property 'prop-10' (0x00000064).",
-      "Container (0x000003E8) is missing required property 'prop-11' (0x0000006E).",
+    expect(facts.map(f => f.params)).toEqual([
+      {propertyName: 'prop-10', propertyId: 100},
+      {propertyName: 'prop-11', propertyId: 110},
     ]);
   });
 

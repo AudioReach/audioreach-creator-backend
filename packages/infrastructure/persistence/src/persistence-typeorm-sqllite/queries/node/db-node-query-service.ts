@@ -37,9 +37,10 @@ import {withCommittedFallback} from '../../utils/with-committed-fallback.js';
  *
  * Provides getDataPorts and getControlPorts for any node type
  * (SpfModule, Subsystem, etc.) in a single service — replaces the
- * separate DbDataPortQueryService and DbControlPortQueryService.
+ * separate DbDataPortQueryService and DbControlPortQueryService — and the
+ * batched identity reads of modules, subsystems and their ports.
  *
- * Both methods delegate overlay to PortOverlayFetcher (FR-3).
+ * Both port methods delegate overlay to PortOverlayFetcher (FR-3).
  * totalLinksAtPort is overlay-aware for both data and control ports.
  */
 export class DbNodeQueryService implements NodeQueryService {
@@ -62,7 +63,41 @@ export class DbNodeQueryService implements NodeQueryService {
     );
   }
 
-  // ── Port identities ────────────────────────────────────────────────────────
+  // ── Node and port identities ───────────────────────────────────────────────
+
+  async findSpfModuleIdentities(
+    fileSystemId: number,
+    spfModuleSystemIds: readonly number[],
+  ): Promise<
+    BatchRead<
+      IdentifiedEntityRef<typeof ENTITY_TYPE.SpfModule>,
+      typeof ENTITY_TYPE.SpfModule
+    >
+  > {
+    return withCommittedFallback(
+      await resolveActiveSessionId(this.dataSource.manager, fileSystemId),
+      spfModuleSystemIds,
+      (sessionId, ids) =>
+        this.nodeIdentities.readSpfModules(fileSystemId, sessionId, ids),
+    );
+  }
+
+  async findSubsystemIdentities(
+    fileSystemId: number,
+    subsystemSystemIds: readonly number[],
+  ): Promise<
+    BatchRead<
+      IdentifiedEntityRef<typeof ENTITY_TYPE.Subsystem>,
+      typeof ENTITY_TYPE.Subsystem
+    >
+  > {
+    return withCommittedFallback(
+      await resolveActiveSessionId(this.dataSource.manager, fileSystemId),
+      subsystemSystemIds,
+      (sessionId, ids) =>
+        this.nodeIdentities.readSubsystems(fileSystemId, sessionId, ids),
+    );
+  }
 
   async findDataPortIdentities(
     fileSystemId: number,

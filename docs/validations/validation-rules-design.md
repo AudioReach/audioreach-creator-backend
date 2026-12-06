@@ -5,9 +5,6 @@
 
 # Validation Rules — Low Level Design
 
-**Requirements:** [`requirements/validations-requirements.md`](requirements/validations-requirements.md)  
-**Decision Log:** [`requirements/decision-log.md`](requirements/decision-log.md)  
-**Implementation Handoff:** [`requirements/implementation-handoff.md`](requirements/implementation-handoff.md)  
 **Framework Design:** [`../validation-framework-design.md`](../validation-framework-design.md)
 
 ---
@@ -39,7 +36,7 @@ Define the low-level design for all validation rules in the ARC Creator validati
 
 ### 1.2 Already Implemented
 
-`ARC-MOD-001` (`MissingDefinitionRule`) has a stub implementation in `packages/core/src/domain/validation/rules/module/missing-definition.rule.ts`. The current code checks only that a definition with the matching `definitionSystemId` exists — it does not verify the definition belongs to the module's container's processor domain. The stub must be replaced with the full implementation described in §7.1.
+`ARC-MOD-001` (`MissingDefinitionRule`) has a stub implementation in `packages/core/src/domain/validation/rules/module/missing-definition.rule.ts`. It is deleted: ARC-MOD-001 becomes an upload issue reported by the module builder (§7.1).
 
 ### 1.3 Excluded
 
@@ -66,15 +63,15 @@ Each validation has two independent dimensions.
 
 | Group | When | Who decides what runs | Execution model |
 |---|---|---|---|
-| `UPLOAD_FILE` | During file upload, before DB insertion — entities are in memory | `ValidationEngine` — runs all rules declaring this group | Batch |
+| `UPLOAD_FILE` | During file upload, after the entities a rule checks are built and before they are inserted — entities are in memory | The upload orchestrator — calls the upload rules directly on the built entities (§5.9.5) | Batch |
 | `SESSION_UPDATE` | During a user edit, inside a command handler, before the handler persists | Each handler — calls only the rules relevant to its operation | Per-handler, selective |
 | `SAVE_FILE` | During save-file, after all edits, before final persistence | `ValidationEngine` — runs all rules declaring this group | Batch |
 
 > **`SESSION_UPDATE` is a conceptual label only** — it is not a `ValidationRuleGroup` enum value and is not processed by `ValidationEngine`. Handlers call rules directly with a minimal inline context; no group constant is needed.
 
-> **Upload-time validation is not yet wired.** The upload handler currently returns `validationReport = null`. The `fromEntities()` path in `ValidationContextBuilder` is the planned mechanism but is not yet connected. See §5.1 (OQ-003).
+> **Upload-time issues** are described in §5.9.
 
-> **`SAVE_FILE` vs DB constraint:** If a DB foreign-key constraint enforces the same invariant a rule checks, that rule does not need to be in the `SAVE_FILE` group — the DB constraint serves as the final gate at INSERT time. The Core rule is still required in other groups (`UPLOAD_FILE`, `SESSION_UPDATE`); only `SAVE_FILE` can be omitted.
+> **`SAVE_FILE` vs DB constraint:** If a DB foreign-key constraint enforces the same invariant a rule checks, that rule does not need to be in the `SAVE_FILE` group — the DB constraint serves as the final gate at INSERT time. The Core rule is still required for `SESSION_UPDATE`; only `SAVE_FILE` can be omitted. (Problems that a DB constraint rejects at upload are type 1 or type 3 upload issues, §5.9.1.)
 
 **Dimension 2 — WHERE the check lives**
 
@@ -87,14 +84,14 @@ Each validation has two independent dimensions.
 **How context is built — the caller decides:**
 
 - **`/validate` endpoint and Save File** → `ValidationContextBuilder.fromDb(fileSystemId, requiredEntityTypes)`
-- **Upload File** → `ValidationContextBuilder.fromEntities(entities)` (future — not yet wired)
+- **Upload File** → the upload orchestrator builds an `UploadValidationContext` from the built entities and calls the upload rules directly (§5.9.5). `fromEntities()` is not used.
 - **Handler** → constructs a minimal context inline, calls the rule directly — no `ValidationContextBuilder` needed
 
 ### Representative Examples
 
 | Validation | DB Constraint | Groups |
 |---|---|---|
-| **ARC-MOD-001** Missing Module Definition | FK on `definitionSystemId` | **UPLOAD_FILE:** Core rule via engine (`fromEntities`)<br>**SESSION_UPDATE:** Handler constructs minimal context, calls rule directly |
+| **ARC-MOD-001** Missing Module Definition | FK on `definitionSystemId` | **Upload (type 1):** reported by the module builder when the definition cannot be found (§7.1)<br>**SESSION_UPDATE:** the add-module handler checks the definition exists |
 | **Module–Container Compatibility** | None | **SESSION_UPDATE:** Handler constructs minimal context, calls rule directly<br>**SAVE_FILE:** Core rule via engine (`fromDb`) — no DB constraint, must run here |
 | **Replace Module compatibility** | None | **SESSION_UPDATE:** Handler-specific check only; throws domain exception |
 
@@ -111,30 +108,80 @@ const context: ModuleValidationContext = {
   modulesBySystemId: new Map([[newModule.systemId, newModule]]),
   usecasesByModuleSystemId: new Map(),
 };
-const issues = new MissingDefinitionRule().validate(context);
-if (issues.length > 0) throw new ValidationException(issues);
+const facts = new ZeroCkvMixRule().validate(context);   // issue facts (§5.8)
+if (facts.length > 0) {
+  const renderer = IssueRenderer.forUnitOfWork(this.uow);
+  throw new DomainRuleViolationException(await renderer.render(facts));
+}
 ```
 
+The rule returns issue facts, so the handler renders them before throwing. `renderOrThrow()` (`application/issues/render-or-throw.ts`) does the same for a handler that builds a `Result<T, IssueFact>`.
+
 **Case 2 — Rule and handler implemented separately.** Some validations cannot share implementation due to execution context. Example: in a batch set operation, validating one entry requires considering other entries in the same batch that are not yet in the DB. A Core rule using `fromDb()` would miss them. The handler must implement its own check aware of the full batch payload; the Core rule implements the DB-based check independently for save scenarios.
-
-### Upload Validation Error Behavior
-
-When an `UPLOAD_FILE` validation run detects errors: **continue file opening; do not abort.** Entities whose DB insertion fails (due to constraint violations) are not inserted — their data is lost. All failures and data-loss events are collected and presented in the validation report after upload. The user can acknowledge the data loss and continue, or cancel and fix the source externally.
-
-**AutoFix for upload data loss** (retrying failed insertions after the user supplies a fix) is deferred to future work.
-
-### UPLOAD_FILE: `fromEntities` only
-
-`UPLOAD_FILE` validations are entity-based only (`fromEntities`, pre-insert). There is no post-insert validation phase at file-open time.
-
-- `UPLOAD_FILE` → always `fromEntities` (pre-insert)
-- Rules that can only be checked against DB state → `SAVE_FILE` only (no `UPLOAD_FILE` entry)
 
 ---
 
 ## 3. Validation Framework — High-Level Workflow
 
-The diagram below shows a batch validation run for the `SAVE_FILE` group.
+There are two validation flows:
+- **Upload validation** (§3.1): problems are found while a file is uploaded, before its data is inserted. It happens only during the upload.
+- **On-demand validation** (§3.2, `POST /validate`): rules run on data loaded from the DB.
+
+In both flows, rules and builders describe each problem as an **issue fact** (data, no text). The facts are turned into **rendered issues** (with message text and entity names) once, at the end of the request (§5.8).
+
+### 3.1 Upload validation
+
+Upload validation happens only while a file is uploaded (`POST /upload-files`), inside that one request. Nothing else runs it: `POST /validate` does not run upload rules, because what they check (the file's own records, such as extra or missing copies of a link) exists only during the upload. After the upload, its result is kept as the stored upload issues.
+
+```
+Client
+  │
+  │  POST /upload-files  (.acdb + .awsp)
+  ▼
+UploadFileHandler → UploadFileOrchestrator
+  │
+  │  parse the files into records (in memory)
+  │
+  ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ For each entity type, in the upload's fixed order:                      │
+│                                                                         │
+│  1. Build entities from the records                                     │
+│       record cannot become an entity → type 1 issue fact                │
+│  2. Run the upload rules for these entities (if any)                    │
+│       rule finds a problem → type 2 issue fact; entity held back        │
+│  3. Insert the other entities into the DB                               │
+│       DB refuses a row → type 3 issue fact                              │
+│                                                                         │
+│  All issue facts go into one list. Each fact carries every name it      │
+│  needs, taken from the parsed records and in-memory entities.           │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Render all upload issue facts                                           │
+│                                                                         │
+│  IssueRenderer.renderWithoutReads(facts) → Issue[]                      │
+│  No DB reads: names come from the facts themselves.                     │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Store and return                                                        │
+│                                                                         │
+│  Write the rendered issues to files.upload_issues (§5.9.2).             │
+│  Status: PENDING_DATA_LOSS_ACK if any issue is DATA_LOSS, else READY.   │
+│  Return the rendered issues in the upload response.                     │
+└─────────────────────────────────────────────────────────────────────────┘
+
+Later requests:
+  POST /validate                   → adds the stored upload issues to its report
+  POST /apply-fix                  → a fix removes its one stored issue (§5.9.7)
+```
+
+When the upload request ends, the in-memory records and entities are gone. Valid data is in the DB tables; problems are kept only as the stored upload issues.
+
+### 3.2 On-demand validation (`POST /validate`, group `SAVE_FILE`)
 
 ```
 Client
@@ -143,7 +190,7 @@ Client
   ▼
 ValidateFileQueryHandler
   │
-  │  constructs ValidationEngine([MissingDefinitionRule, ...])
+  │  constructs ValidationEngine([ZeroCkvMixRule, ...])
   │  delegates to ValidationOrchestrator.validate(fileSystemId, SAVE_FILE)
   │
   ▼
@@ -171,39 +218,50 @@ ValidateFileQueryHandler
 │                                                                         │
 │  engine.run(context, SAVE_FILE)                                         │
 │  For each rule declaring SAVE_FILE:                                     │
-│    rule.validate(context) → ValidationIssue[]                           │
+│    rule.validate(context) → IssueFact[]   (no message text)             │
 │  Rules are synchronous and pure — no DB calls inside validate()         │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Step 4 — Apply user preferences to each issue                           │
+│ Step 4 — Apply user preferences to each fact                            │
 │                                                                         │
-│  preference-enforcer.applyPreferences(issue, context.preferences)       │
-│  ERROR/FATAL → BLOCKING → always shown                                  │
-│  WARNING     → NON_BLOCKING → check IssuePreference.disabled            │
+│  applyPreferences(fact, rule.defaultSeverity, context.preferences)      │
+│  ERROR/FATAL → BLOCKING → always kept                                   │
+│  WARNING     → NON_BLOCKING → may be disabled or suppressed             │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Step 5 — Merge with stored DATA_LOSS issues                             │
+│ Step 5 — Render the facts                                               │
 │                                                                         │
-│  Load files.data_loss_issues (persisted during upload when DB           │
-│  insertion failed for an entity).                                       │
-│  Merge: engine issues + stored DATA_LOSS issues → ValidationReport      │
+│  IssueRenderer.forQueryServices(queryServices, fileSystemId)            │
+│    .render(facts) → Issue[]                                             │
+│  Reads entity names from the DB in one batch per entity type,           │
+│  then writes each message and fix description from its template.        │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Step 6 — Add the stored upload issues                                   │
+│                                                                         │
+│  Load files.upload_issues (already rendered at upload — §5.9.2).        │
+│  rendered rule issues + stored upload issues → ValidationReport         │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │
                                     ▼
                            ValidationReport
-                             issues[]         ← effective severity
+                             issues[]          ← rendered issues
                              blockedSave       ← true if any BLOCKING
                              summary           ← counts by severity/category
 ```
 
+**`POST /validate` with group `UPLOAD_FILE`.** No rules run: steps 1–5 are skipped. The report holds only the stored upload issues from step 6, exactly as the upload stored them, with `blockedSave` and `summary` worked out from them. The upload rules are not run again, because the file's records they check exist only during the upload (§3.1). So this call shows what the last upload found and what is still unfixed (FR-REST-001).
+
 **Key design properties:**
 - Rules are **synchronous and pure** — all data pre-loaded; no DB calls inside `validate()`
-- Context is built **once** and shared across all rules in a single run
-- Only the **minimal set of DB tables** is queried, determined by `requiredEntityTypes` union
+- Rules and builders return **issue facts**; text is written in one place, the templates, when the facts are rendered (§5.8)
+- For on-demand validation, the context is built **once** and shared across all rules, and only the **minimal set of DB tables** is queried, determined by the `requiredEntityTypes` union
 - Each rule is **typed to a context profile** — TypeScript prevents accessing entity types outside its declared scope
 
 ---
@@ -216,19 +274,19 @@ The REST endpoints are defined in `validation-framework-design.md` §9. They are
 
 `POST /arc-api/v1/projects/:projectId/validate` — runs the validation engine and returns a `ValidationReport`.
 
-Accepts any `ValidationRuleGroup`. The engine builds context from DB (`fromDb()`) and runs only the rules declaring that group:
+Accepts any `ValidationRuleGroup`. Every report includes the stored upload issues from `files.upload_issues` (§5.9.2).
 
-- **`SAVE_FILE`** (primary use) — runs all SAVE_FILE rules against DB state.
+- **`SAVE_FILE`** (primary use) — builds the context from DB (`fromDb()`), runs all SAVE_FILE rules, and adds the stored upload issues.
 - **`SESSION_UPDATE`** — runs the Core rules that declare SESSION_UPDATE; handler-specific SESSION_UPDATE checks are invisible to the engine.
-- **`UPLOAD_FILE`** — technically valid but **practically useless** on this path. All current UPLOAD_FILE rules have DB constraints, so running them against DB state finds nothing new.
+- **`UPLOAD_FILE`** — **runs no rules**. Returns only the stored upload issues. Upload rules only work on the file's records during upload (§5.9.5, "Which rules run during upload"); run on DB data they would always find nothing.
 
 ### FR-REST-002: Apply Fix
 
-`POST /arc-api/v1/projects/:projectId/apply-fix` — dispatches a fix command by `commandType` and `commandPayload`; accepts an optional `dataLossIssueKey` to remove a resolved DATA_LOSS issue.
+`POST /arc-api/v1/projects/:projectId/apply-fix` — dispatches a fix command by `commandType` and `commandPayload`. It needs an open edit session for every fix, upload fixes included; what a fix changes is a pending edit until the session is committed. For every upload issue (types 1, 2 and 3), the fix command also removes its one stored issue from `files.upload_issues` when it is applied, using the `uploadIssueKey` in its payload (§5.9.7).
 
-### FR-REST-003: Acknowledge Data Loss
+### FR-REST-003: Acknowledge Data Loss — not built
 
-`POST /arc-api/v1/projects/:projectId/acknowledge-data-loss` — clears all stored DATA_LOSS issues and transitions the project to `READY`.
+No `POST /acknowledge-data-loss` endpoint is built. Every stored upload issue, `DATA_LOSS` included, is cleared through its own fix with `POST /apply-fix` (§5.9.7). The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
 
 ### FR-REST-004: Get Validation Preferences
 
@@ -242,7 +300,7 @@ Accepts any `ValidationRuleGroup`. The engine builds context from DB (`fromDb()`
 
 ## 5. Infrastructure Prerequisites
 
-These four gaps must be closed before the blocked P1 rules can run. They are ordered by dependency: step 1 is independent; steps 2–4 can be done in parallel after step 1.
+These gaps must be closed before the blocked P1 rules can run. §5.1–§5.4 are ordered by dependency: §5.1 is independent; §5.2–§5.4 can be done in parallel after it. §5.8 is the issue format used by every validation issue; §5.9 covers upload validation (its three issue types, storage, rule step and fixes); §5.10 is the DB loading for ARC-LINK-008.
 
 ### 5.1 Implement `findDefinitionsByFile()`
 
@@ -256,9 +314,9 @@ This follows the same loading pattern used by `findModulesByFile()` in the same 
 - Static control ports (`StaticControlPortDefinition[]`)
 - Dynamic intents (`DynamicIntentDefinition[]`)
 
-After this is implemented, add a `ValidationQueryRepository` integration test that verifies the definition load against a real SQLite DB fixture (see §10).
+After this is implemented, add a `ValidationQueryRepository` integration test that verifies the definition load against a real SQLite DB fixture (see §14).
 
-**Blocked rules that become unblocked:** ARC-MOD-001, ARC-MOD-002, ARC-LINK-005.
+**Blocked rules that become unblocked:** ARC-MOD-002, ARC-LINK-005.
 
 ---
 
@@ -313,7 +371,7 @@ const propDefBySystemId = new Map(containerPropertyDefinitions.map(d => [d.syste
 
 **Infrastructure:** add `TypeOrmValidationQueryRepository.findContainersByFile()` — loads Container rows filtered by `fileSystemId`, including their `properties` map.
 
-**Blocked rules that become unblocked:** ARC-MOD-001, ARC-MOD-007, ARC-MOD-008, ARC-MOD-009, ARC-CON-001, ARC-CON-002, ARC-CON-003, ARC-LINK-010.
+**Blocked rules that become unblocked:** ARC-MOD-007, ARC-MOD-008, ARC-MOD-009, ARC-CON-001, ARC-CON-002, ARC-CON-003, ARC-LINK-010.
 
 > **Status: done** — implemented with ARC-CON-002.
 
@@ -376,7 +434,7 @@ findSubgraphPropertyDefinitionsByFile(fileSystemId: number): Promise<SubgraphPro
 
 **File:** `packages/core/src/domain/validation/validation-rule.ts`
 
-The current code defines `VALIDATION_RULE_GROUP.Commit = 'COMMIT'`. Per DEC-003, this must be renamed to align with the requirements doc.
+The current code defines `VALIDATION_RULE_GROUP.Commit = 'COMMIT'`. It must be renamed to `SAVE_FILE`.
 
 ```typescript
 export const VALIDATION_RULE_GROUP = {
@@ -385,7 +443,7 @@ export const VALIDATION_RULE_GROUP = {
 } as const;
 ```
 
-**Impact:** Update `MissingDefinitionRule` (the only existing rule) to replace `VALIDATION_RULE_GROUP.Commit` with `VALIDATION_RULE_GROUP.SaveFile`. Update any other references to `VALIDATION_RULE_GROUP.Commit` in the codebase.
+**Impact:** Update the existing rules to replace `VALIDATION_RULE_GROUP.Commit` with `VALIDATION_RULE_GROUP.SaveFile`. Update any other references to `VALIDATION_RULE_GROUP.Commit` in the codebase.
 
 > **Status: done** — committed in feat(validations): implement ARC-MOD-005 ZeroCkvMixRule.
 
@@ -515,7 +573,7 @@ constructor(
 
 1. `fileId = await queryServices.projectQueryService.getFileIdByProjectId(query.projectId)`
 2. `group = query.group ?? VALIDATION_RULE_GROUP.SaveFile`
-3. `report = await orchestrator.validate(fileId, group)`
+3. `report = await orchestrator.validate(fileId, group)` — with the issue fact format this step also renders the rule facts and adds the stored upload issues, and with `UPLOAD_FILE` it runs no rules (§3.2, §5.8, §5.9.2)
 4. Return `Result.ok({fileSystemId: String(fileId), runAt, group, blockedSave: report.blockedSave, summary: report.summary}, report.issues)`
 
 ```typescript
@@ -562,9 +620,307 @@ class ValidateFileResponseDto {
 
 ---
 
+### 5.8 Issue format: issue facts and rendering
+
+All validation issues use the **issue fact** format that routing issues already use (logging design, `docs/logging/design/human-readable-logging-and-errors-phase-1-design.md` §8.3; step-by-step conversion guide in `docs/logging/design/human-readable-logging-and-errors-guide.md` §3). This covers rule issues, upload builder issues (type 1), upload rule issues (type 2) and DB refusal issues (type 3, `ARC-INSERT-*`).
+
+`ValidationIssue` (`packages/core/src/domain/validation/issue.ts`) is deleted, and validation no longer produces `LegacyIssue`.
+
+**Issue fact and rendered issue:**
+
+| | Issue fact (`IssueFact`) | Rendered issue (`Issue`) |
+|---|---|---|
+| Created by | A rule, a builder, or the upload's insert step | `IssueRenderer`, from an issue fact |
+| Message text | None | `message`, written from the code's template |
+| Entities | References `{entityType, systemId, identity?}` | The same references, each with a `displayName` |
+| Fix options | `id`, `kind`, `commandType`, `commandPayload`, `requiredClientInputs` | The same, plus `description` from the fix-option template |
+| Goes to | The renderer | The client, or `files.upload_issues` |
+
+**What a rule returns.** `ValidationRule.validate(context)` returns `IssueFact[]`. A rule keeps `code`, `defaultSeverity`, `groups` and `requiredEntityTypes`. Each fact's `severity` is the rule's `defaultSeverity`, and its `category` comes from `deriveCategoryFromSeverity()`. A rule never writes message or fix-option text.
+
+**Declaring a code.** Every validation code is declared the same way as a routing code:
+1. an `ISSUE_CODE` entry (`packages/core/src/shared/issues/operational-codes.ts`); the wire value does not change, for example `'ARC-MOD-005'`;
+2. an `IssueContextMap` row (`packages/core/src/domain/issues/issue-context-map.ts`): its `relatedEntities`, its `params`, and its fix-option kinds;
+3. a message template (`ISSUE_TEMPLATES`), and fix-option templates (`FIX_OPTION_TEMPLATES`) for a code with fixes (`packages/core/src/application/issues/issue-templates.ts`);
+4. an entry in the API's issue-context docs table (`packages/api/src/presentation/rest/common/dto/api-response/issue-context.docs.ts`); the build fails without it.
+
+An entity type with no identity type in `EntityIdentityMap` (for example a container property definition) cannot be named through a reference. It is named through `params` instead, such as its name and natural ID.
+
+**Fix options.** A fix option in a fact has an `id`, a `kind` declared in the code's context row, `commandType`, `commandPayload` and `requiredClientInputs`, plus its own `relatedEntities` / `params` when its description needs them. Rules are in the domain layer and cannot import command classes, so `commandType` is a plain string constant kept in the domain; the command registered in the application layer uses the same string. `POST /apply-fix` is unchanged: it only uses `commandType` and `commandPayload`.
+
+**Preferences.** `applyPreferences(fact, defaultSeverity, preferences)` keeps today's logic: a severity override can only raise the severity, and a suppression matches `code:entityType:systemId`. `defaultSeverity` is passed in from the rule, because a fact does not carry it. A fact with no `impactedEntity` cannot be suppressed, as today.
+
+**Engine and report.**
+- `ValidationEngine.run(context, group)` returns the rules' facts after preferences are applied.
+- `ValidationReport` is built from rendered issues. It reads only `severity` and `category`, so `blockedSave` and `summary` work as today.
+
+**Where facts are rendered:**
+
+| Flow | Who renders | How names are found |
+|---|---|---|
+| On-demand validation (§3.2) | `ValidateFileQueryHandler`, after the rules run | `IssueRenderer.forQueryServices(queryServices, fileSystemId)` reads names from the DB |
+| Upload (§3.1, §5.9) | The upload handler, at the end of the upload | `IssueRenderer.renderWithoutReads()` — no DB reads; every name is in the facts |
+| A handler calling a rule directly (§2, Case 1) | That command handler | `IssueRenderer.forUnitOfWork(uow)` with `renderOrThrow()` |
+
+**API.** No change to the wire format: the API mapper (`toApiIssueItem()`) already sends rendered issues with `relatedEntities`, `params`, fix option `kind` and named use cases, the same as routing issues. `params.uploadIssueKey` of a stored upload issue is therefore visible to clients.
+
+**Module and subsystem names in on-demand validation.** The query renderer has no `SpfModule` and no `Subsystem` identity read today, so those entities would show the "systemId 0x…" fallback. Both reads are added to the query services, reading committed data like the other query reads.
+
+**Naming entities during upload.** Upload issues are rendered before anything can be read back from the DB, so each fact carries every name it needs:
+- if the entity has an identity type and exists in memory, the fact refers to it with `identity` filled in from the in-memory entity;
+- if the entity has no identity type, or was never created, the fact names it through `params`, using the file's own values (natural IDs, names).
+
+**Tests:**
+- Rule and builder tests check the facts: code, severity, entity references (with `identity` where filled in), `params`, and fix-option `kind` and payload. They do not check message text.
+- One template test per code checks the rendered message and fix-option descriptions for a sample fact, including entity names.
+- E2E tests check one rendered message per flow: a `POST /validate` rule issue that shows a real module name, and a stored upload issue.
+
+---
+
+### 5.9 Upload File Validation
+
+Everything about the issues found while a file is uploaded. Upload validation happens only during the upload (§3.1). §5.9.1 gives an overview of the three types of upload issues; §5.9.2 and §5.9.3 cover what all three types share (storing, and the key that identifies each issue); §5.9.4–§5.9.6 describe each type; §5.9.7 covers the fix commands. Issues are issue facts until they are rendered (§5.8).
+
+#### 5.9.1 Overview: three types of upload issues
+
+Upload checks the file before it inserts the data. Every problem found during upload is one of three types:
+
+| Type | What happened | Found by | Inserted into DB? | Category / severity | Codes | Section |
+|---|---|---|---|---|---|---|
+| **1. Entity cannot be created** | The file's data refers to something that is not in the file, so the upload cannot create the entity.<br>*Example: a data link's source or destination module instance is not in the file.* | The builder, while creating the entity | No | `BLOCKING` / `ERROR` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004 | §5.9.4 |
+| **2. Entity created, but a rule finds a problem** | The entity can be created, but the file contains a mistake that can only be seen in the file.<br>*Example: the same data link is stored twice in one subgraph.* | An upload rule, just before the entities are inserted | No — held back until the user applies a fix | `BLOCKING` / `ERROR` | ARC-LINK-003, 006, 007, 013 | §5.9.5 |
+| **3. DB refuses the entity (safety net)** | The entity is created, but the DB refuses to insert it because it breaks a DB constraint that types 1 and 2 did not catch.<br>*Example: a row that breaks a unique index.* | The DB insert | No | `DATA_LOSS` / `FATAL` | `ARC-INSERT-*` | §5.9.6 |
+
+Rules that apply to all three types:
+- **Types 1 and 2 should catch every problem.** Type 3 is kept so that a refused row is recorded instead of silently missing.
+- **`DATA_LOSS` is used only for type 3.** Type 1 and 2 issues use the category that comes from their severity (`ERROR` → `BLOCKING`), like any other rule issue.
+- **Upload never aborts.** It records the issue and continues with the rest of the file.
+- **All are stored** in `files.upload_issues` (§5.9.2), returned in the upload response, and added to every `POST /validate` report until their fix is applied.
+- **Every upload issue has a fix,** and applying it is the only way to clear the issue (§5.9.7).
+- **Saving the file:** type 1 and 2 issues are `ERROR`, so `POST /validate` reports `blockedSave: true` until the user applies a fix for each one. The save-file (download) operation does not check validation yet; the client uses `blockedSave` to stop the save.
+
+#### 5.9.2 Storing upload issues: `files.upload_issues`
+
+**What this is.** The upload finds its issues in memory, while it reads the file. When the upload request ends, anything kept only in memory is gone. So the upload writes the issues, as a JSON list, into `files.upload_issues`.
+
+`files.upload_issues` is a column of the `files` table in the DB. The `files` table has one row per uploaded file, and that row holds information about the file, such as `open_status` and the header data. It does not hold the inserted entities. Later requests read the issues back from this column. In this document, **stored upload issues** means the issues in `files.upload_issues`.
+
+**Today:** only type 3 (`DATA_LOSS`) issues are stored, in the column `files.data_loss_issues`. Type 1 issues are shown once in the upload response and then lost, and type 2 issues do not exist yet.
+
+**New:** all three types are stored in one column, renamed to `files.upload_issues`. Each issue's `category` and `code` say what it is, so a new kind of upload issue later needs no new column.
+
+**Stored form.** Each stored upload issue is a rendered `Issue` (§5.8). The upload collects the issue facts of all three types in one list, `uploadIssueFacts`, renders them once at the end with `IssueRenderer.renderWithoutReads()`, and stores the result. Later requests read the issues back as they are, without rendering again. Data stored in the old `ValidationIssue` format is not read back; such a project must be uploaded again.
+
+**How a stored upload issue is used:**
+
+| Step | Request | What happens to the stored issues |
+|---|---|---|
+| 1 | Upload | The upload renders `uploadIssueFacts` and the upload handler writes the rendered issues into `files.upload_issues` |
+| 2 | `POST /validate` (any group) | Reads the list and adds it to the report, so the user keeps seeing the issues |
+| 3 | `POST /apply-fix` | The fix command removes its one issue from the list (§5.9.3, §5.9.7) |
+
+**Project status.** The project is `PENDING_DATA_LOSS_ACK` while at least one stored issue has category `DATA_LOSS` (type 3); otherwise it is `READY`. The upload handler sets it after storing the issues, and `removeUploadIssue()` (§5.9.3) sets it back to `READY` when the last `DATA_LOSS` issue is removed.
+
+**Upload handler** (`upload-file.handler.ts`):
+- Renders `uploadResult.uploadIssueFacts` with `IssueRenderer.renderWithoutReads()`, and stores the rendered issues with `updateFileStatus()`, setting the status as above.
+- The response `issues` list is the general build issues followed by the rendered upload issues.
+
+**Reading them back:**
+- `findStoredUploadIssues()` returns the stored rendered `Issue[]`, without rendering again.
+- They are added to every on-demand report after the rule facts are rendered (§3.2, step 6).
+- `ValidateFileQueryHandler`: when `group === UPLOAD_FILE`, it runs no rules and builds the report from the stored upload issues only (FR-REST-001).
+
+**Renames:**
+
+| Today | New |
+|---|---|
+| Column `files.data_loss_issues` | `files.upload_issues` (nullable text, JSON array of rendered `Issue`) |
+| `ArcDbFileRow.dataLossIssues`, `ArcDbFile.dataLossIssues` | `uploadIssues` |
+| `ProjectRepository.updateFileStatus(fileSystemId, status, dataLossIssues)` | `updateFileStatus(fileSystemId, status, uploadIssues)` |
+| `ValidationQueryRepository.findStoredDataLossIssues()` | `findStoredUploadIssues()` |
+| `UploadFileOrchestrator.dataLossIssues` and the result field of the same name | `uploadIssueFacts` — the issue facts of all three types, rendered by the upload handler |
+
+**Schema change:** the `files` table's column `data_loss_issues` is renamed to `upload_issues`. No other table changes.
+
+**Tests:**
+- Integration: `updateFileStatus` saves and `findStoredUploadIssues` reads back a mix of rendered `DATA_LOSS` and `ERROR` issues.
+- Core unit: the upload handler renders the facts and stores the rendered issues; it sets `PENDING_DATA_LOSS_ACK` only when a `DATA_LOSS` issue is present; `ValidateFileQueryHandler` with `UPLOAD_FILE` returns the stored issues and runs no rules.
+
+#### 5.9.3 Upload issue key
+
+Every upload issue carries a key, `uploadIssueKey`. It is built from the code and the file's own IDs for the record, for example `ARC-LINK-006:0x1001:0x2->0x1002:0x1` ("ARC-LINK-006 for the data link from module instance 0x1001 port 0x2 to module instance 0x1002 port 0x1"). The fix option's payload carries the same key.
+
+**Why the key is needed:**
+1. When the upload request ends, the entities and issues held in memory are gone. The issues survive only in the stored list (§5.9.2), so a later fix can only find its issue there. The list can hold many issues, and several can have the same code (for example, two ARC-LINK-006 issues for two different links).
+2. When the user applies the fix for one issue, that issue must be removed from the list and all others must stay.
+3. The fix command only receives its payload (`POST /apply-fix` sends `commandType` and `commandPayload`), so the payload must say which stored issue it belongs to.
+4. The key is that link: the same value is in the stored issue and in its fix payload, and the fix command removes the stored issue whose key matches.
+5. The code alone cannot do this, because several stored issues can share it. The key identifies one issue, not one rule.
+
+**Why other rule issues do not need a key.** A `SAVE_FILE` rule issue points at a DB row through `impactedEntity` (entity type + systemId) and is not stored: `POST /validate` works it out again from the DB data each time, so it stops appearing once a fix changes the data. An upload issue cannot use `impactedEntity` for this, because its entity is not in the DB (§5.9.4–§5.9.6 say why for each type).
+
+**Where the key is kept.** In the issue fact's `params`: every upload code has `uploadIssueKey: string` in the `params` of its `IssueContextMap` row. The renderer copies `params` into the rendered issue, so a stored issue has `params.uploadIssueKey`, and clients also see it in the API response.
+
+**Building keys.** `packages/core/src/domain/validation/upload/upload-issue-key.ts` holds:
+- `buildUploadIssueKey(code, recordKey)` → `${code}:${recordKey}`
+- `recordKeyOf(uploadIssueKey)` → the part after the first `:`
+- one record key function per kind of record, defined with the section that uses it (type 3: §5.9.6; modules: §7.1; data and control links: §9).
+
+**Removing a stored issue.** `ProjectRepository.removeUploadIssue(fileSystemId, uploadIssueKey): Promise<void>` reads `upload_issues`, removes the issue whose `params.uploadIssueKey` matches, writes the rest back (`null` when empty), and updates the project status as §5.9.2 says.
+
+**Tests:**
+- Integration: `removeUploadIssue` removes only the matching issue, writes `null` when the last one goes, and sets `READY` when the last `DATA_LOSS` issue goes.
+
+#### 5.9.4 Type 1: entity cannot be created
+
+**Where it is found.** In a builder, at the point where it cannot turn a record from the file into an entity, because something the record refers to cannot be found (for example a module definition, a module instance, a port, a subgraph). Today the builder drops such a record and only writes a log line, or adds a one-time general issue. Instead, it adds an issue fact to `uploadIssueFacts` and still skips the record.
+
+**How it names things.** The entity is never created, so it has no systemId and cannot be an entity reference: the fact has no `impactedEntity`. It names the record through `params`, using the file's own IDs (for example instance IDs, port IDs, a processor ID), and lists what is missing. A list is passed as a comma-separated list of fixed words that the template turns into text, because `params` values can only be strings or numbers (§5.8).
+
+**Key.** The code plus the record key of the record that could not be converted (§5.9.3).
+
+**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. Nothing can be inserted, because what the record refers to does not exist.
+
+**Codes:** ARC-MOD-001 (§7.1), ARC-LINK-002 (§9.1), ARC-LINK-004 (§9.3).
+
+#### 5.9.5 Type 2: upload rules
+
+**Which rules run during upload.** A rule runs during upload only when the upload must decide what to insert and the problem cannot be seen in the DB afterwards. These rules do not run on `POST /validate`: run on DB data they would always find nothing, because what they check exists only in the file (for example, the DB holds at most one copy of a link and does not record copies). A rule whose problem can still be seen in the DB is a `SAVE_FILE` rule, run from DB data — for example ARC-LINK-008 (§9.7).
+
+**Where.** An upload rule runs inside the upload, after the entities it checks are created and before they are inserted (§3.1). The upload orchestrator calls the rule step at that point in its fixed order. Today the only upload rules are link rules; where their step runs, and the link candidates they check, are described in §9, "Link candidates and the link rule step".
+
+**Context.** `UploadValidationContext` (`validation-context.ts`) is not part of `FileValidationContext`: it only exists during upload. It is one context for every upload rule, not only link rules. A later upload rule for another entity type adds a field here, and only when it needs data that is not there yet:
+- if the rule can check the created entities as they are, the field holds those entities (for example `modules: ReadonlyArray<SpfModule>`);
+- if the rule needs a fact that exists only in the file and the builder drops it, the builder keeps that fact on a small candidate type, as `copies` does for links (§9, "Link candidates and the link rule step").
+
+```typescript
+export interface UploadValidationContext extends BaseValidationContext {
+  /** Every data link candidate built from the file. */
+  dataLinkCandidates: ReadonlyArray<UploadDataLinkCandidate>;
+  /** Every control link candidate built from the file. */
+  controlLinkCandidates: ReadonlyArray<UploadControlLinkCandidate>;
+  /**
+   * Lookup: subgraph systemId → its identity (ID from the file + name), taken from the
+   * subgraphs built earlier in the upload. Lets a rule name a subgraph in an issue
+   * without a DB read (§5.8, "Naming entities during upload").
+   */
+  subgraphIdentities: ReadonlyMap<number, IdentityFor<'Subgraph'>>;
+}
+```
+
+**Running the upload rules.** The orchestrator builds the context (`preferences: EMPTY_PREFERENCES`; preferences are not in the DB yet during upload) and calls each rule in `UPLOAD_RULES` directly:
+
+```typescript
+// packages/core/src/application/file-operations/upload-file/services/upload-rules.ts
+export const UPLOAD_RULES: ReadonlyArray<ValidationRule<UploadValidationContext>> = [
+  new DanglingLinkDuplicatesSgPairRule(),  // ARC-LINK-003
+  new DuplicateDataLinkRule(),             // ARC-LINK-006
+  new DuplicateControlLinkRule(),          // ARC-LINK-007
+  new DanglingLinkMissingCopyRule(),       // ARC-LINK-013
+];
+```
+
+The rules are not run through `ValidationEngine`, which is typed to `FileValidationContext`, and they are not registered in `ValidateFileQueryHandler` (FR-REST-001).
+
+**How it names things.** The entity has the systemId the builder gave it, but it is never inserted, and a later fix creates it with a new systemId; so it cannot be named through a DB reference. Each rule names it as §5.8 "Naming entities during upload" says (links: by the file's IDs in `params`, §9).
+
+**Key.** The code plus the record key of the flagged entity (§5.9.3).
+
+**Holding back what the rules flag.**
+- An entity is held back when `recordKeyOf(params.uploadIssueKey)` of some rule fact equals its record key.
+- Held-back entities are not inserted. Anything else a held-back entity is kept out of depends on its entity type and is described in its rule section (links: §9).
+- The rules' issue facts are added to `uploadIssueFacts` (§5.9.2).
+
+**Fixes.** Insert the held-back entity, in the form the user picks, or leave it out with `ResolveUploadIssueCommand` (§5.9.7). Each rule section lists its fix options.
+
+**Tests:**
+- Core unit (orchestrator): an entity flagged by a rule is not inserted and its fact is in `uploadIssueFacts`; the other entities are inserted.
+- Each rule section lists its own rule and upload tests.
+
+**Codes:** ARC-LINK-003 (§9.2), ARC-LINK-006 (§9.5), ARC-LINK-007 (§9.6), ARC-LINK-013 (§9.8).
+
+#### 5.9.6 Type 3: DB refuses a row
+
+**Where it is found.** In the upload's insert step: when the DB refuses a row, the inserter reports the row's systemId and the DB's error text. The insert step creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
+
+**Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. They all share one context row type:
+- `params: {detail, uploadIssueKey}`, where `detail` is the DB's error text, plus the naming `params` below when needed;
+- one fix kind, `RESOLVE`;
+- category `DATA_LOSS`, severity `FATAL`.
+
+One template pattern covers all of them, for example "Module 'Decoder' (0x00004001) was not loaded: the database refused it (UNIQUE constraint failed: …)." The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
+
+**How it names things.** The DB refused the row, so no row has its systemId. The refused entity is found by that systemId in the batch that was just inserted, and named as §5.8 "Naming entities during upload" says: through a reference with `identity` when its entity type has an identity type, otherwise through `params` (for example `naturalId` and `name`).
+
+**Key.** The code plus the systemId the builder gave the refused row, which is unique in the file, for example `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`).
+
+**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. The row cannot be inserted.
+
+**Tests:**
+- Core unit: a refused row gives one `ARC-INSERT-*` fact, named as above, with its key and `RESOLVE` fix.
+
+#### 5.9.7 Fix commands for upload issues
+
+Upload fixes work like every other validation fix: the client sends a fix option's `commandType` and `commandPayload` to `POST /apply-fix`, which needs an open edit session. Each upload fix command does two things:
+1. **What the user picked.** If the fix inserts a held-back entity, that is recorded as a pending edit in the session, like any other edit, and written to the DB when the session is committed. If the user accepts that the entity stays out, nothing is recorded.
+2. **Removes its issue** from `files.upload_issues` with `ProjectRepository.removeUploadIssue()`, matching `params.uploadIssueKey` (§5.9.3), when the fix is applied. From then on the issue is not reported again.
+
+Every upload fix command's payload has `uploadIssueKey`. Commands are registered in `CommandHandlerRegistry` and in `FixCommandDispatcher`, under the same `commandType` string the rules and builders use (§5.8).
+
+**General command — used by every upload code that can leave an entity out (all type 1 and type 3 codes, and type 2 "leave it out" options):**
+
+| Command | Payload (IDs as strings) | What it does |
+|---|---|---|
+| `ResolveUploadIssueCommand` | `uploadIssueKey` | Resolves the issue without loading anything: the user accepts that the entity stays out of the project, and the stored issue is removed |
+
+**Commands that insert a held-back entity** (type 2) are specific to an entity type and are described in its rule section (links: §9, "Link fix commands"). They follow these rules:
+- **The create checks still apply.** They run the same steps as the existing create handler for that entity, so the same checks run. If a check fails, the fix fails and the issue is not removed; the user can pick another fix option.
+- **If the session is discarded** after a fix is applied, the pending insert is dropped with the session, while the issue has already been removed.
+
+**No acknowledge endpoint.** No `POST /acknowledge-data-loss` is built; every upload issue is cleared through its own fix. The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
+
+**Tests:**
+- Core unit, per command: the matching stored issue is removed; other stored issues stay; an unknown `uploadIssueKey` gives an error and changes nothing; for an insert command, the insert is recorded as a pending edit with the payload's values, and a failing create check leaves the issue in place.
+- E2E: see each rule section.
+
+---
+
+### 5.10 Implement `findDataLinksByFile()`, `findControlLinksByFile()` and `findUsecasesByFile()`
+
+Needed by ARC-LINK-008 (§9.7), the only link rule that runs on DB data. All three read committed tables only (no session, no overlay), like `findModulesByFile()` (§5.6).
+
+**`findDataLinksByFile(fileSystemId)`:**
+- One query on `data_links` filtered by `fileSystemId`.
+- Each row is mapped with the existing `toDataLink(row)` in `queries/link/link-entity-mappers.ts`.
+- Subsystem data link segments are not loaded; no rule uses them.
+
+**`findControlLinksByFile(fileSystemId)`:**
+- One query on `control_links` filtered by `fileSystemId`.
+- Each row is mapped with the existing `toControlLink(row)` in `queries/link/link-entity-mappers.ts`.
+- Subsystem control link segments are not loaded; no rule uses them.
+
+**`findUsecasesByFile(fileSystemId)`:**
+1. Load the `use_cases` rows for the file.
+2. Load, in chunks of at most 999 use case IDs (SQLite variable limit, same as §5.6):
+   - `UsecaseGkvValues` → `keyVector.valueSystemIds`
+   - `UseCaseSubgraph` → `subgraphSystemIds`
+   - `UseCaseSubgraphPair` → `subgraphPairs`
+3. Build each `UseCase` with `new UseCase({systemId, fileSystemId, keyVector, alias, aliasId, subgraphSystemIds, subgraphPairs, type})`. Categories and `orderedKeys` are not loaded; no rule uses them.
+
+`findSubgraphsByFile()` stays a stub: no rule designed so far reads subgraphs from DB data.
+
+**Integration tests** (`packages/infrastructure/persistence/tests/integration/repositories/validation/`), using the seed pattern of `find-modules-by-file.spec.ts`:
+- `find-data-links-by-file.spec.ts`: links of the file are returned with their link type and subgraphs; links of another file are not; a file with no links gives `[]`.
+- `find-control-links-by-file.spec.ts`: the same cases for control links.
+- `find-usecases-by-file.spec.ts`: a use case comes back with its key vector values, subgraphs and subgraph pairs; a use case with no pairs gives `subgraphPairs: []`; a file with no use cases gives `[]`.
+
+**Blocked rules that become unblocked:** ARC-LINK-008.
+
+---
+
 ## 6. Context Profile Changes
 
-After §1.2–1.4 are complete, the full `FileValidationContext` hierarchy is:
+After §5.1–§5.4 are complete, the full `FileValidationContext` hierarchy is:
 
 ```
 BaseValidationContext
@@ -582,6 +938,8 @@ FileValidationContext extends all of the above, plus:
 ```
 
 Each rule is typed to the minimal profile it needs. The engine always passes `FileValidationContext`, which satisfies every profile constraint.
+
+**Upload-only profile.** `UploadValidationContext` (§5.9.5) also extends `BaseValidationContext`, but it is not part of `FileValidationContext`. It holds what the type 2 upload rules need from the file; today that is the link candidates, with every copy found in the file. Only the upload rule step builds it, and later upload rules for other entity types add their fields to it.
 
 ### Updated `FileValidationContext` declaration
 
@@ -612,97 +970,100 @@ No additions needed; all required entity types are already in the enum.
 
 ## 7. Rule Designs — Module Rules
 
-### 7.1 ARC-MOD-001 — Missing Module Definition (Processor-Domain-Scoped)
+### 7.1 ARC-MOD-001 — Missing Module Definition
 
-**Replaces the existing stub** (`missing-definition.rule.ts`). The stub performs only a definition-existence check; the correct check also verifies the definition belongs to the container's processor domain.
-
-**Class:** `MissingDefinitionRule`  
-**File:** `packages/core/src/domain/validation/rules/module/missing-definition.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `UPLOAD_FILE` only — no `SAVE_FILE` because a DB FK constraint on `definitionSystemId` serves as the final gate (DEC-004)  
-**Required entity types:** `SpfModule`, `Container`, `SpfModuleDefinition`  
-**Context profile:** extends `ModuleValidationContext` + `ContainerValidationContext`  
-**QACT Code:** E104  
-**Description:** Module's `definitionSystemId` is not found in the definitions for the container's processor domain.  
-**Fix:** No  
+**Upload issue type:** 1 — entity cannot be created (§5.9.4)
+**Reported by:** `SpfModuleBuilder` during upload. This is not a `ValidationRule` class.
+**Issue fact factory:** `newModuleDefinitionNotFoundIssue()` (returns an `IssueFact`) in `packages/core/src/domain/validation/upload/upload-build-issue.factory.ts`
+**Severity:** `ERROR` (category `BLOCKING`, derived from severity)
+**Groups:** none. The issue is created during upload and stored in `files.upload_issues` (§5.9.2).
+**QACT Code:** E104
+**Description:** A module instance's module definition cannot be found for the processor of its container, so the module is not loaded.
+**Fix:** `ResolveUploadIssueCommand` — removes the stored issue (§5.9.7). Nothing can be inserted, because the definition does not exist.
 **DB Constraint:** Yes — FK on `definitionSystemId`
 
-> **Note:** A minimal combined profile type can be declared inline in the rule file (or added to `validation-context.ts`):
-> ```typescript
-> type ModuleContainerValidationContext = ModuleValidationContext & ContainerValidationContext;
-> ```
+**Replaces the stub rule.** The stub `MissingDefinitionRule` (`rules/module/missing-definition.rule.ts`) and its unit test are deleted, and it is removed from `ValidateFileQueryHandler`. It never ran during upload. Run through `POST /validate` with `UPLOAD_FILE`, it reported every module, because `findDefinitionsByFile()` still returns `[]`.
 
-**Algorithm:**
+**Why it is reported by the builder.** `SpfModuleBuilder.processModuleInfo()` builds one `SpfModule` per module instance. It cannot build the module when either lookup fails:
+
+| Lookup | Where | Today |
+|---|---|---|
+| The AWSP module definition with the instance's `moduleId` | `processModuleInfo()` | Throws "Module definition not found for ID" |
+| The definition systemId for (container's processor, `moduleId`) | `getDefinitionSystemId(procId, moduleId)` | Throws "No module definition systemId mapping found" |
+
+The error is caught, the module is skipped, and an `ERR_2004` (`INVALID_ENTITY_DATA`) issue is added to the general issue list. That issue is shown once in the upload response and not stored. The second lookup is keyed by the container's processor, so it already checks that the definition belongs to the right processor domain.
+
+**Algorithm** (in `SpfModuleBuilder.processModuleInfo`, before `convertSpfModuleInstance`):
 
 ```
-For each module in context.modules:
-  1. Look up container = context.containersBySystemId.get(module.containerSystemId)
-     If container not found:
-       → emit issue (separate case; see below)
-       continue
+moduleDefinition = AWSP definition with id === moduleInstance.moduleId
+processorId      = containerProcessorMap.get(moduleInfo.containerId)
+definitionSystemId = foreignKeyMapper.getModuleDefinitionSystemId(processorId, moduleInstance.moduleId)
 
-  2. Find procDomainPropDef:
-     Among containerPropertyDefinitionsByTypeId.get(container.containerTypeSystemId),
-     find the PropertyDefinition whose naturalId === CONTAINER_PROP_ID_PROC_DOMAIN
-     // OUTDATED: containerPropertyDefinitionsByTypeId was removed (see §5.3).
-     // Search context.propDefBySystemId values instead. Revise in the ARC-MOD-001 task.
-
-     If not found:
-       → skip (container has no proc-domain property — cannot validate)
-       continue
-
-  3. Get procDomainBlob:
-     const propValue = container.properties.get(procDomainPropDef.systemId)
-     If not found:
-       → skip (property not set on this container)
-       continue
-
-  4. Decode processorSystemId from procDomainBlob.data:
-     const view = new DataView(propValue.data.buffer, propValue.data.byteOffset)
-     const processorSystemId = view.getUint32(0, true)  // little-endian
-
-  5. Look up definition = context.definitions.get(module.definitionSystemId)
-     If not found OR definition.processorSystemId !== processorSystemId:
-       → emit issue
+if moduleDefinition is not found OR definitionSystemId is not found:
+  uploadIssueFacts.push(newModuleDefinitionNotFoundIssue(moduleInstance, processorId))
+  log spf_module_definition_not_found
+  skip this module instance
 ```
 
-**Issue structure:**
+- Other conversion errors (for example "No processor ID found for container") keep today's `ERR_2004` general issue.
+- **Knock-on:** the skipped module's data and control links cannot find it either, so each gives an ARC-LINK-002 or ARC-LINK-004 issue (§9.1, §9.3).
+
+**Returning the issues to the upload code:** the module build result gets an `uploadIssueFacts: IssueFact[]` field next to `issues`. `UploadFileOrchestrator` adds them to `this.uploadIssueFacts` (§5.9.2).
+
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.MOD_DEFINITION_NOT_FOUND = 'ARC-MOD-001'
+// IssueContextMap row:
+//   CodeContext<NoRelated,
+//     {instanceId: number; moduleId: number; processorId: number; uploadIssueKey: string},
+//     {RESOLVE: Context}>
 {
-  code: 'ARC-MOD-001',
-  name: 'Missing Module Definition',
-  message: `Module '${alias}' (${hex(module.systemId)}) references definition ` +
-           `${hex(module.definitionSystemId)} which is not present for ` +
-           `processor ${hex(processorSystemId)}.`,
+  code: ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
   severity: ERROR,
-  impactedEntity: { entityType: SpfModule, systemId: module.systemId, displayName: alias },
-  impactedUsecases: [...],
-  fixOptions: [],
+  category: BLOCKING,
+  params: {
+    instanceId, moduleId, processorId,
+    uploadIssueKey: buildUploadIssueKey('ARC-MOD-001', moduleRecordKey(instanceId)),
+  },
+  fixOptions: [{
+    id: 'resolve-upload-issue',
+    kind: 'RESOLVE',
+    commandType: 'ResolveUploadIssueCommand',
+    commandPayload: { uploadIssueKey },
+    requiredClientInputs: [],
+  }],
+  // no impactedEntity: the module is never created, so it has no systemId (§5.8, "Naming entities during upload")
 }
 ```
 
-**Open question (OQ from handoff):** When a module's container is not found in context, this document specifies emitting a separate issue rather than silently skipping. The message should say the container is missing, not the definition. Revisit if a dedicated container-not-found rule covers this case.
+**Templates:**
+- Message: `Module instance ${hex(instanceId)} (module ID ${hex(moduleId)}) was not loaded: its module definition cannot be found for processor ${hex(processorId)}.`
+- `RESOLVE`: `Accept that this module is not loaded and remove the issue.`
 
-**Unit tests:**
-- Module whose `definition.processorSystemId` matches → no issue
-- Module whose `definition.processorSystemId` does not match → issue emitted
-- Module with no matching definition at all → issue emitted
-- Module whose container is not in context → issue with distinct message
-- Module whose container's proc-domain property is absent → no issue (silent skip)
+**Record key** (in `upload-issue-key.ts`, §5.9.3): `moduleRecordKey(instanceId)` → `${hex(instanceId)}`.
+
+**Unit tests** (`SpfModuleBuilder`):
+- Definition found for the processor → module built, no issue
+- AWSP definition missing → no module; one ARC-MOD-001 issue with its `uploadIssueKey` and the resolve fix
+- AWSP definition exists but not for this processor → no module; one ARC-MOD-001 issue
+- Other conversion error → no module; `ERR_2004` general issue, no ARC-MOD-001
+
+**Upload test:** an upload with a module instance whose definition is missing returns one ARC-MOD-001 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
 
 ---
 
 ### 7.2 ARC-MOD-005 — Zero-Key CKV Alongside Non-Zero CKV Entries
 
-**Class:** `ZeroCkvMixRule`  
-**File:** `packages/core/src/domain/validation/rules/module/zero-ckv-mix.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `SpfModule`  
-**Context profile:** `ModuleValidationContext` (only `modules` needed)  
-**QACT Code:** E153  
-**Description:** A module instance must not have a zero-key CKV entry when it also has one or more non-zero CKV entries. A zero-key CKV entry is only valid when it is the sole CKV entry for that module instance.  
-**Fix:** Yes — remove zero-CKV entry from affected module instances  
+**Class:** `ZeroCkvMixRule`
+**File:** `packages/core/src/domain/validation/rules/module/zero-ckv-mix.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `SpfModule`
+**Context profile:** `ModuleValidationContext` (only `modules` needed)
+**QACT Code:** E153
+**Description:** A module instance must not have a zero-key CKV entry when it also has one or more non-zero CKV entries. A zero-key CKV entry is only valid when it is the sole CKV entry for that module instance.
+**Fix:** Yes — remove zero-CKV entry from affected module instances
 **DB Constraint:** No
 
 **Algorithm:**
@@ -716,28 +1077,33 @@ For each module in context.modules:
     → emit issue
 ```
 
-**Fix option:**
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.MODULE_ZERO_CKV_MIX = 'ARC-MOD-005'
+// IssueContextMap row:
+//   CodeContext<{zeroKeyCkv: EntityRef<'Ckv'>}, {nonZeroCount: number}, {REMOVE_ZERO_CKV: Context}>
 {
-  systemId: 'remove-zero-ckv',
-  commandType: 'RemoveCkvsCommand',
-  commandPayload: { spfModuleSystemId: String(module.systemId), ckvSystemIds: [String(zeroCkv.systemId)] },
-  requiredClientInputs: [],
+  code: ISSUE_CODE.MODULE_ZERO_CKV_MIX,
+  severity: ERROR,
+  category: BLOCKING,
+  impactedEntity: { entityType: 'SpfModule', systemId: module.systemId },
+  relatedEntities: { zeroKeyCkv: { entityType: 'Ckv', systemId: zeroCkv.systemId } },
+  params: { nonZeroCount },
+  fixOptions: [{
+    id: 'remove-zero-ckv',
+    kind: 'REMOVE_ZERO_CKV',
+    commandType: 'RemoveCkvsCommand',
+    commandPayload: { spfModuleSystemId: String(module.systemId), ckvSystemIds: [String(zeroCkv.systemId)] },
+    requiredClientInputs: [],
+  }],
 }
 ```
 
-**Issue structure:**
-```typescript
-{
-  code: 'ARC-MOD-005',
-  name: 'Zero-Key CKV Mixed With Non-Zero CKV',
-  message: `Module '${alias}' (${hex(module.systemId)}) has a zero-key CKV entry ` +
-           `alongside ${nonZeroCount} non-zero CKV entries.`,
-  severity: ERROR,
-  impactedEntity: { entityType: SpfModule, systemId: module.systemId },
-  fixOptions: [/* remove-zero-ckv option */],
-}
-```
+**Templates:**
+- Message: `${impactedEntity.displayName} has a zero-key CKV entry alongside ${nonZeroCount} non-zero CKV entries.`
+- `REMOVE_ZERO_CKV`: `Remove the zero-key CKV entry from ${impactedEntity.displayName}.`
+
+The module is in the DB, so its name is read when the facts are rendered (§3.2, step 5).
 
 **Unit tests:**
 - Module with only zero-key CKV → no issue
@@ -750,20 +1116,20 @@ For each module in context.modules:
 
 ### 8.1 ARC-CON-001 — Missing Required Container Property
 
-**Class:** `MissingContainerPropertyRule`  
-**File:** `packages/core/src/domain/validation/rules/container/missing-container-property.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Container`, `ContainerPropertyDefinition`  
-**Context profile:** `ContainerValidationContext`  
-**QACT Code:** E107  
-**Description:** A container is missing one or more property data entries that are required by its container property definitions.  
-**Fix:** No for now (detect only) — a fix that adds the missing property with default data is blocked, see "Fix" below  
+**Class:** `MissingContainerPropertyRule`
+**File:** `packages/core/src/domain/validation/rules/container/missing-container-property.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Container`, `ContainerPropertyDefinition`
+**Context profile:** `ContainerValidationContext`
+**QACT Code:** E107
+**Description:** A container is missing one or more property data entries that are required by its container property definitions.
+**Fix:** No for now (detect only) — a fix that adds the missing property with default data is blocked, see "Fix" below
 **DB Constraint:** No
 
 **Prerequisite:** the loaders in §5.2 and §5.3 (done).
 
-> **UPLOAD_FILE deferred:** the upload path does not yet pass containers or container property definitions to the rule (OQ-002, OQ-003), so the rule runs in `SAVE_FILE` only. `UPLOAD_FILE` is added when the upload path is wired.
+> **`SAVE_FILE` only, by design:** a missing container property can be seen in the DB, so this is not an upload rule (§5.9.5, "Which rules run during upload").
 
 **Algorithm:**
 
@@ -781,24 +1147,29 @@ Every definition in the file is required for every container: definitions are no
 - `AddContainerPropertyWithDefaultCommand` and its handler and registry entry — missing.
 - `serializeDefaultParameterData()` — missing (still a TODO in `buildContainerWithDefaults`). Without it the fix could only insert a null placeholder payload, not real default data.
 
-**Issue structure:**
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.CONTAINER_MISSING_PROPERTY = 'ARC-CON-001'
+// IssueContextMap row:
+//   CodeContext<NoRelated, {propertyName: string; propertyId: number}>
 {
-  code: 'ARC-CON-001',
-  name: 'Missing Container Property',
-  message: `Container (${hex(container.naturalId)}) is missing required property ` +
-           `'${propDef.name}' (${hex(propDef.naturalId)}).`,
+  code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
   severity: ERROR,
-  impactedEntity: { entityType: Container, systemId: container.systemId },
+  category: BLOCKING,
+  impactedEntity: { entityType: 'Container', systemId: container.systemId },
   impactedUsecases: [],
-  fixOptions: [],
+  params: { propertyName: propDef.name, propertyId: propDef.naturalId },
 }
 ```
 
+Container property definitions have no identity type, so the property is named through `params` (§5.8).
+
+**Template:** `${impactedEntity.displayName} is missing required property '${propertyName}' (${hex(propertyId)}).`
+
 > **impactedUsecases — BLOCKED (always `[]`).** Deriving it means container → modules (`module.containerSystemId`) → `usecasesByModuleSystemId`, which is built from the loaded use cases. This function is missing:
-> - `findUsecasesByFile()` in `TypeOrmValidationQueryRepository` — a stub that returns `[]`, so a derived list would always be empty at runtime.
+> - `findUsecasesByFile()` in `TypeOrmValidationQueryRepository` — a stub that returns `[]` today; §5.10 implements it.
 >
-> `ZeroCkvMixRule` (ARC-MOD-005) and ARC-CON-002 return `[]` for the same reason. Revisit all three together once `findUsecasesByFile()` is implemented.
+> `ZeroCkvMixRule` (ARC-MOD-005) and ARC-CON-002 return `[]` for the same reason. Revisit all three together once §5.10 is done.
 
 **Unit tests:**
 - Container with every definition → no issue
@@ -814,16 +1185,16 @@ Every definition in the file is required for every container: definitions are no
 
 ### 8.2 ARC-CON-002 — Container Property Payload Parse Failure
 
-**Class:** `ContainerPropertyParseRule`  
-**File:** `packages/core/src/domain/validation/rules/container/container-property-parse.rule.ts`  
-**Constructor:** `payloadParses: PayloadParses` — a function `(payload, elementsStructure) => boolean`, see "Parse failure detection"  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Container`, `ContainerPropertyDefinition`  
-**Context profile:** `ContainerValidationContext`  
-**QACT Code:** E108  
-**Description:** Container property payload fails to parse according to its definition.  
-**Fix:** No  
+**Class:** `ContainerPropertyParseRule`
+**File:** `packages/core/src/domain/validation/rules/container/container-property-parse.rule.ts`
+**Constructor:** `payloadParses: PayloadParses` — a function `(payload, elementsStructure) => boolean`, see "Parse failure detection"
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Container`, `ContainerPropertyDefinition`
+**Context profile:** `ContainerValidationContext`
+**QACT Code:** E108
+**Description:** Container property payload fails to parse according to its definition.
+**Fix:** No
 **DB Constraint:** No
 
 **Algorithm:**
@@ -847,158 +1218,436 @@ For each container in context.containers:
 
 > **Status: done** — rule, loaders and e2e tests implemented.
 
-**Issue structure:**
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE = 'ARC-CON-002'
+// IssueContextMap row:
+//   CodeContext<NoRelated, {propertyName: string; propertyId: number}>
 {
-  code: 'ARC-CON-002',
-  name: 'Container Property Parse Failure',
-  message: `Container (${hex(container.naturalId)}) property '${propDef.name}' ` +
-           `(${hex(propDef.naturalId)}) payload fails to parse.`,
+  code: ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE,
   severity: ERROR,
-  impactedEntity: { entityType: Container, systemId: container.systemId },
-  fixOptions: [],
+  category: BLOCKING,
+  impactedEntity: { entityType: 'Container', systemId: container.systemId },
+  params: { propertyName: propDef.name, propertyId: propDef.naturalId },
 }
 ```
+
+**Template:** `${impactedEntity.displayName} property '${propertyName}' (${hex(propertyId)}) payload fails to parse.`
 
 ---
 
 ## 9. Rule Designs — Link Rules
 
-### 9.1 ARC-LINK-002 — Data Link: Source or Destination Module Not Found
+**Link rules at a glance:**
 
-**Class:** `DataLinkModuleNotFoundRule`  
-**File:** `packages/core/src/domain/validation/rules/link/data-link-module-not-found.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `UPLOAD_FILE`  
-**Required entity types:** `SpfModule`, `DataLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext`  
-**QACT Code:** E100  
-**Description:** Data connection's source or destination module not found in any subgraph.  
-**Fix:** Yes — remove the invalid data connection  
-**DB Constraint:** Yes — FK on source/dest `nodeSystemId` → `nodes`
+| Code | What is wrong | Upload issue type (§5.9.1) / group | Severity | Section |
+|---|---|---|---|---|
+| ARC-LINK-002 | A data link's module, port or subgraph cannot be found | Type 1 — reported by the builder | `ERROR` | §9.1 |
+| ARC-LINK-003 | A link is stored both as a dangling link and as an SG-pair link | Type 2 — upload rule | `ERROR` | §9.2 |
+| ARC-LINK-004 | A control link's module, control port or subgraph cannot be found | Type 1 — reported by the builder | `ERROR` | §9.3 |
+| ARC-LINK-005 | A control link's intents are not valid for its modules | `SAVE_FILE` | `ERROR` | §9.4 |
+| ARC-LINK-006 | The same data link is stored twice in one subgraph or one SG-pair | Type 2 — upload rule | `ERROR` | §9.5 |
+| ARC-LINK-007 | The same control link is stored twice in one subgraph or one SG-pair | Type 2 — upload rule | `ERROR` | §9.6 |
+| ARC-LINK-008 | A dangling link's two subgraphs are in the same use case | `SAVE_FILE` | `ERROR` | §9.7 |
+| ARC-LINK-013 | A dangling link is stored in only one of its two subgraphs | Type 2 — upload rule | `ERROR` | §9.8 |
 
-> **Note:** No `SAVE_FILE` group because a DB FK constraint on `sourceNodeSystemId` / `destinationNodeSystemId` → `nodes` serves as the final gate (DEC-004). No SESSION_UPDATE group because the handler already prevents creating a link to a non-existent module.
+**Kinds of link.** Several rules depend on where the file stores a link:
 
-**Algorithm:**
+| Kind | Modules are in | Stored in the file | Stored in the DB |
+|---|---|---|---|
+| Subgraph-internal link | One subgraph | Once, in that subgraph's link property | One row; `sourceSubgraph == destSubgraph` |
+| SG-pair link (use-case level) | Two subgraphs | Once, in the SG-pair data | One row; `linkType` `NORMAL` or `EC` |
+| Dangling link (subgraph level) | Two subgraphs | Twice: once in the source subgraph's link property and once in the destination's | One row; `linkType` `INTER_USECASE` |
 
-```
-For each dataLink in context.dataLinks:
-  if !context.modulesBySystemId.has(dataLink.sourceNodeSystemId)
-     OR !context.modulesBySystemId.has(dataLink.destinationNodeSystemId):
-    → emit issue
-```
+The upload marks a copy from a subgraph's link property as dangling (`isInterGraph = true`) when one of its modules is outside that subgraph (`data-links-property.ts`, `control-links-property.ts`).
 
-**Fix option:**
+**Link candidates and the link rule step.** This applies the general upload rule step (§5.9.5) to links.
+
+**Where:** `UploadFileOrchestrator`, Phase 5, right after `buildDataLinks()` and `buildControlLinks()` and before `completeSubsystems()` and the link inserts. At this point the modules and subgraphs are built, so their system IDs are known. The orchestrator fills `subgraphIdentities` in the context from the subgraphs it built earlier in the upload.
+
+**Why the builders must change.** Today both link builders remove records with the same modules and ports before building, keep the first one and only log a count. The upload rules need every copy and where it came from in the file, so the builders keep all copies on one candidate instead.
+
+**Keeping where each record came from.** `EntityBuilderService.buildDataLinks()` / `buildControlLinks()` no longer flatten the records into one list. They pass each record with its origin:
+- a record from a subgraph's link property → origin `SUBGRAPH`, with that subgraph's ID;
+- a record from the SG-pair data → origin `SUBGRAPH_PAIR`, with the pair's source and destination subgraph IDs.
+
+**One candidate per link, with all its copies.** The builders group records by the duplicate key they use today. Each group gives one candidate: one built `DataLink` / `ControlLink` (system ID assigned, `linkType` from the first copy as today) plus every copy found. Records whose endpoints cannot be found are type 1 and never become candidates (§9.1, §9.3).
+
+**New domain types** (`packages/core/src/domain/validation/upload/upload-link-candidate.ts`):
+
 ```typescript
-{
-  systemId: 'delete-data-link',
-  commandType: 'DeleteDataLinkCommand',
-  commandPayload: { dataLinkSystemId: dataLink.systemId },
-  requiredClientInputs: [],
+export const LINK_RECORD_ORIGIN = {
+  Subgraph: 'SUBGRAPH',
+  SubgraphPair: 'SUBGRAPH_PAIR',
+} as const;
+export type LinkRecordOrigin =
+  (typeof LINK_RECORD_ORIGIN)[keyof typeof LINK_RECORD_ORIGIN];
+
+/** One copy of a link record as it appears in the uploaded file. */
+export interface LinkRecordCopy {
+  /** Where in the file this copy was stored. */
+  origin: LinkRecordOrigin;
+  /** For SUBGRAPH: systemId of the subgraph whose link property held this copy. Undefined for SUBGRAPH_PAIR. */
+  subgraphSystemId?: number;
+  /** For SUBGRAPH_PAIR: systemId of the pair's source subgraph. Undefined for SUBGRAPH. */
+  pairSourceSubgraphSystemId?: number;
+  /** For SUBGRAPH_PAIR: systemId of the pair's destination subgraph. Undefined for SUBGRAPH. */
+  pairDestSubgraphSystemId?: number;
+  /** True for a dangling copy: stored in a subgraph property with one endpoint outside that subgraph. Always false for SUBGRAPH_PAIR. */
+  isInterGraph: boolean;
+}
+
+/** A data link built from the file, with every copy of it the file contains. */
+export interface UploadDataLinkCandidate {
+  /** The built link. Inserted unless an upload rule flags it. */
+  link: DataLink;
+  /** Every copy of this link in the file, in file order. Never empty. */
+  copies: ReadonlyArray<LinkRecordCopy>;
+  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  fileIds: {
+    /** Source module instance ID from the file. */
+    sourceInstanceId: number;
+    /** Source port ID from the file. */
+    sourcePortId: number;
+    /** Destination module instance ID from the file. */
+    destinationInstanceId: number;
+    /** Destination port ID from the file. */
+    destinationPortId: number;
+  };
+}
+
+/** A control link built from the file, with every copy of it the file contains. */
+export interface UploadControlLinkCandidate {
+  /** The built link. Inserted unless an upload rule flags it. */
+  link: ControlLink;
+  /** Every copy of this link in the file, in file order. Never empty. */
+  copies: ReadonlyArray<LinkRecordCopy>;
+  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  fileIds: {
+    /** Peer 1 module instance ID from the file. */
+    peer1InstanceId: number;
+    /** Peer 1 control port ID from the file. */
+    peer1PortId: number;
+    /** Peer 2 module instance ID from the file. */
+    peer2InstanceId: number;
+    /** Peer 2 control port ID from the file. */
+    peer2PortId: number;
+  };
 }
 ```
 
-**Issue structure:**
+**What a held-back link is kept out of:**
+- Held-back links are not passed to `completeSubsystems()`, not inserted, and not passed to `buildAndInsertUsecases()`. Use cases get their SG-pairs from the file's use-case data, not from the links; the links only feed `computeUsecaseType()`.
+- The intents of a held-back control link stay on its two control ports. Intents belong to ports, so a later fix only has to create the link.
+
+**Tests:**
+- Core unit (`EntityBuilderService`, both link builders): records keep their origin; records with the same key become one candidate with all copies, in file order.
+
+**Link fix commands.** The link rules' insert fixes use two commands, following the rules for insert commands in §5.9.7:
+
+| Command | Payload (IDs as strings) | What it does | Used by |
+|---|---|---|---|
+| `InsertHeldBackDataLinkCommand` | `uploadIssueKey`, `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` | Creates the data link with the same steps as `CreateDataLinkHandler`, and removes the stored issue | ARC-LINK-003, 006, 013 |
+| `InsertHeldBackControlLinkCommand` | `uploadIssueKey`, `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` | Creates the control link with the same steps as the create-control-link handler, and removes the stored issue | ARC-LINK-003, 007, 013 |
+
+For example, `validateLinkType()` in `data-link-endpoint-validation.ts` rejects an `INTER_USECASE` data link whose two subgraphs are in the same use case; a "keep as dangling link" fix then fails and its issue stays.
+
+E2E: open an edit session, apply a "keep as SG-pair link" fix for an ARC-LINK-003 issue → the issue is gone from `POST /validate`; after commit, the link exists in `data_links` with `linkType NORMAL`.
+
+**Link upload issue facts.** Upload link issues (types 1 and 2) are rendered at upload without DB reads (§5.8), so they name a link by the file's own IDs, in `params`:
+- data link: `sourceInstanceId`, `sourcePortId`, `destinationInstanceId`, `destinationPortId`;
+- control link: `peer1InstanceId`, `peer1PortId`, `peer2InstanceId`, `peer2PortId`;
+- every type 1 and type 2 link code also has `uploadIssueKey` (§5.9.3), and codes that cover both kinds of link have `linkKind: 'DATA' | 'CONTROL'`.
+
+`params` values can only be strings or numbers, so a list of things is passed as a comma-separated list of fixed words (for example `missing: 'SOURCE_MODULE,DESTINATION_PORT'`), and the template turns each word into text. The producer still writes no text.
+
+The record keys for links are in `upload-issue-key.ts` (§5.9.3):
+- `dataLinkRecordKey(fileIds)` → `${hex(sourceInstanceId)}:${hex(sourcePortId)}->${hex(destinationInstanceId)}:${hex(destinationPortId)}`
+- `controlLinkRecordKey(fileIds)` → the same order-independent key the control-link builder uses to find duplicates today
+
+**How the type 2 rules share one decision.** A candidate (see "Link candidates and the link rule step" above) can look wrong in more than one way. So that it gets one issue, not several, the rules use one helper, `classifyLinkCopies(candidate)` in `packages/core/src/domain/validation/upload/link-copy-classifier.ts`. It returns the first result that matches, in this order:
+
+| Order | Result | When | Rule |
+|---|---|---|---|
+| 1 | `DANGLING_AND_SG_PAIR` | At least one dangling copy and at least one `SUBGRAPH_PAIR` copy (data or control link) | ARC-LINK-003 |
+| 2 | `REPEATED_IN_SAME_PLACE` | Two copies from the same place: the same subgraph, or the same SG-pair | ARC-LINK-006 (data) / ARC-LINK-007 (control) |
+| 3 | `DANGLING_MISSING_COPY` | Every copy is dangling, and the copies are not in both the source module's subgraph and the destination module's subgraph | ARC-LINK-013 |
+| 4 | `OK` | Anything else, including the normal dangling case (one copy in each of its two subgraphs) | — |
+
+---
+
+### 9.1 ARC-LINK-002 — Data Link: Endpoint Not Found
+
+**Upload issue type:** 1 — entity cannot be created (§5.9.4)
+**Reported by:** `DataLinkBuilder` during upload. This is not a `ValidationRule` class.
+**Issue fact factory:** `newDataLinkEndpointNotFoundIssue()` (returns an `IssueFact`) in `packages/core/src/domain/validation/upload/upload-build-issue.factory.ts`
+**Severity:** `ERROR` (category `BLOCKING`, derived from severity)
+**Groups:** none. The issue is created during upload and stored in `files.upload_issues` (§5.9.2).
+**QACT Code:** E100
+**Description:** A data link's source or destination module instance, port, or subgraph cannot be found, so the link is not loaded.
+**Fix:** `ResolveUploadIssueCommand` — removes the stored issue (§5.9.7). The user can add the link again by hand with the add-link API.
+**DB Constraint:** Yes — FKs on the source/destination node and port columns of `data_links`
+
+**Why it is reported by the builder.** `DataLinkBuilder.convertDataLinkProperty()` cannot build a `DataLink` without system IDs for both modules, both ports and both subgraphs. Today it drops the link, and only writes a log line, in six places:
+
+| What cannot be found | Log event today |
+|---|---|
+| Source module instance | `source_module_mapping_failed` |
+| Destination module instance | `destination_module_mapping_failed` |
+| Source port on the source module | `source_port_mapping_failed` |
+| Destination port on the destination module | `destination_port_mapping_failed` |
+| Subgraph of the source module instance | `source_subgraph_mapping_failed` |
+| Subgraph of the destination module instance | `dest_subgraph_mapping_failed` |
+
+No issue reaches the user today. A rule would never see the link, because no entity exists, so the builder creates the issue where it drops the link.
+
+**Not needed at save time.** The add-link API does not create a link to a module or port that does not exist, and the foreign keys on `data_links` do not let one be stored.
+
+**Algorithm** (in `DataLinkBuilder.convertDataLinkProperty`, replacing the six `logWarn` + `return null` branches above):
+
+```
+missing = []   // fixed words naming what cannot be found; the template turns them into text
+
+// Step 1: modules
+if source module instance not found:      missing.push('SOURCE_MODULE')
+if destination module instance not found: missing.push('DESTINATION_MODULE')
+
+// Step 2: ports — only for a module that was found (a port is looked up on its module)
+if source module found and source port not found:           missing.push('SOURCE_PORT')
+if destination module found and destination port not found: missing.push('DESTINATION_PORT')
+
+// Step 3: subgraphs — only for a module that was found
+if source module found and its subgraph not found:      missing.push('SOURCE_SUBGRAPH')
+if destination module found and its subgraph not found: missing.push('DESTINATION_SUBGRAPH')
+
+if missing is not empty:
+  uploadIssueFacts.push(newDataLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  keep the existing logWarn for each case
+  return null   // no candidate is built
+```
+
+- All checks run before returning, so one issue lists everything that is missing for that link.
+- The builder groups records with the same modules and ports into one candidate (see "Link candidates and the link rule step" in the §9 intro) before converting, so a dangling link stored twice gives one issue.
+- An unexpected error caught by the `catch` in `convertDataLinkProperty` (`data_link_conversion_error`) is not an endpoint that cannot be found. It stays log-only.
+
+**Returning the issues to the upload code:** `DataLinkBuilder.buildDataLinks()` returns `{candidates, uploadIssueFacts}`. `EntityBuilderService.buildDataLinks()` passes both through, and `UploadFileOrchestrator` adds them to `this.uploadIssueFacts` (§5.9.2).
+
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND = 'ARC-LINK-002'
+// IssueContextMap row:
+//   CodeContext<NoRelated,
+//     {sourceInstanceId: number; sourcePortId: number; destinationInstanceId: number;
+//      destinationPortId: number; missing: string; uploadIssueKey: string},
+//     {RESOLVE: Context}>
+// missing: comma-separated words from SOURCE_MODULE, DESTINATION_MODULE, SOURCE_PORT,
+//   DESTINATION_PORT, SOURCE_SUBGRAPH, DESTINATION_SUBGRAPH
 {
-  code: 'ARC-LINK-002',
-  name: 'Data Link: Module Not Found',
-  message: `Data link (${hex(dataLink.systemId)}) references a module that does not exist.`,
+  code: ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND,
   severity: ERROR,
-  impactedEntity: { entityType: DataLink, systemId: dataLink.systemId },
-  fixOptions: [/* delete-data-link */],
+  category: BLOCKING,
+  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-002', dataLinkRecordKey(fileIds)) },
+  fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
+                 commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
+  // no impactedEntity: the link is never created, so it has no systemId
 }
 ```
 
+**Templates:**
+- Message: `Data link from module instance ${hex(sourceInstanceId)} port ${hex(sourcePortId)} to module instance ${hex(destinationInstanceId)} port ${hex(destinationPortId)} was not loaded: ${describeMissing(missing)} cannot be found.` — `describeMissing` turns each word into text, for example `SOURCE_PORT` → "port 0x… on module instance 0x…".
+- `RESOLVE`: `Accept that this data link is not loaded and remove the issue.`
+
+**Unit tests** (`DataLinkBuilder`):
+- Modules, ports and subgraphs all found → candidate built, no issue
+- Source module missing → no candidate, one issue naming the source module instance
+- Destination module missing → no candidate, one issue naming the destination module instance
+- Both modules missing → one issue naming both module instances; no port or subgraph entries
+- Source port missing (module found) → no candidate, one issue naming the port and its module instance
+- Destination port missing (module found) → no candidate, one issue naming the port and its module instance
+- Source module's subgraph missing → no candidate, one issue naming the subgraph of the source module instance
+- Source module missing and destination port missing → one issue naming both
+- Same link record twice in the input, endpoint missing → one issue
+
+**Upload test:** an upload with a data link whose module instance is not in the file returns one ARC-LINK-002 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
+
 ---
 
-### 9.2 ARC-LINK-003 — Dangling Data Link Duplicates SG-Pair Connection
+### 9.2 ARC-LINK-003 — Link Stored as Both a Dangling Link and an SG-Pair Link
 
-**Class:** `DanglingLinkDuplicatesSgPairRule`  
-**File:** `packages/core/src/domain/validation/rules/link/dangling-link-duplicates-sg-pair.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `SpfModule`, `DataLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext` + subgraph fields from `FileValidationContext`  
-**QACT Code:** E100  
-**Description:** A dangling data link duplicates an SG-pair connection.  
-**Fix:** Yes — remove the duplicate data connection  
-**DB Constraint:** No
+**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Class:** `DanglingLinkDuplicatesSgPairRule`
+**File:** `packages/core/src/domain/validation/rules/link/dangling-link-duplicates-sg-pair.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
+**Context profile:** `UploadValidationContext`
+**QACT Code:** E100
+**Description:** The file stores the same data or control link (same modules and ports) both as a dangling link in a subgraph and as an SG-pair link. The link must be one or the other.
+**Fix:** Yes — the user picks which one to keep
+**DB Constraint:** Yes — the unique port index allows only one copy: (`sourcePortSystemId`, `destinationPortSystemId`) on `data_links`, (`nodeAPortSystemId`, `nodeBPortSystemId`) on `control_links`
 
-**Background:** A "dangling" data link is a link whose `sourceSubgraphSystemId != destSubgraphSystemId`. An SG-pair connection is a use-case-level connection between subgraph pairs (stored on `UseCase.subgraphPairs`). A dangling link that exactly matches an existing SG-pair connection is redundant and invalid.
+**Today:** the builder keeps the first copy (the dangling one, because subgraph link properties are read before the SG-pair data) and drops the SG-pair copy, only logging a count. The user gets no issue.
+
+**New behavior:** neither copy is inserted. The link is held back until the user applies one of the two fixes.
 
 **Algorithm:**
 
 ```
-Build sgPairSet: Set<string> from all UseCase.subgraphPairs:
-  key = `${pair.sourceSubgraphSystemId}:${pair.destSubgraphSystemId}`
-
-For each dataLink in context.dataLinks:
-  if dataLink.sourceSubgraphSystemId === dataLink.destSubgraphSystemId: skip (intra-subgraph)
-  key = `${dataLink.sourceSubgraphSystemId}:${dataLink.destSubgraphSystemId}`
-  if sgPairSet.has(key):
-    → emit issue (this dangling link duplicates an SG-pair connection)
-```
-
-**Fix option:**
-```typescript
-{
-  systemId: 'delete-duplicate-dangling-link',
-  commandType: 'DeleteDataLinkCommand',
-  commandPayload: { dataLinkSystemId: dataLink.systemId },
-  requiredClientInputs: [],
-}
-```
-
----
-
-### 9.3 ARC-LINK-004 — Control Link: Peer Node Not Found
-
-**Class:** `ControlLinkPeerNotFoundRule`  
-**File:** `packages/core/src/domain/validation/rules/link/control-link-peer-not-found.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `UPLOAD_FILE`  
-**Required entity types:** `SpfModule`, `ControlLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext`  
-**QACT Code:** — (OQ-001: code not yet confirmed)  
-**Description:** Control link's peer node A or peer node B not found.  
-**Fix:** Yes — remove the invalid control link  
-**DB Constraint:** Yes — FK on `peerNodeASystemId` / `peerNodeBSystemId` → `nodes`
-
-> **Note:** No `SAVE_FILE` because DB FK constraints on `peerNodeASystemId` / `peerNodeBSystemId` → `nodes` serve as the final gate. QACT code is currently unknown (OQ-001 in handoff).
-
-**Algorithm:**
-
-```
-For each controlLink in context.controlLinks:
-  if !context.modulesBySystemId.has(controlLink.peerNodeASystemId)
-     OR !context.modulesBySystemId.has(controlLink.peerNodeBSystemId):
+For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
+  if classifyLinkCopies(candidate) === DANGLING_AND_SG_PAIR:
     → emit issue
 ```
 
-**Fix option:**
+**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `InsertHeldBackControlLinkCommand` with its peers, ports and `heapId`):
 ```typescript
+// ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR = 'ARC-LINK-003'
+// IssueContextMap row:
+//   CodeContext<NoRelated,
+//     {linkKind: string; <the link's file IDs>; uploadIssueKey: string},
+//     {KEEP_AS_DANGLING: Context; KEEP_AS_SG_PAIR: Context}>
 {
-  systemId: 'delete-control-link',
-  commandType: 'DeleteControlLinkCommand',
-  commandPayload: { controlLinkSystemId: controlLink.systemId },
-  requiredClientInputs: [],
+  code: ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
+  severity: ERROR,
+  category: BLOCKING,
+  params: { linkKind: 'DATA', ...fileIds, uploadIssueKey },
+  fixOptions: [
+    { id: 'keep-as-dangling-link', kind: 'KEEP_AS_DANGLING', commandType: 'InsertHeldBackDataLinkCommand',
+      commandPayload: { uploadIssueKey, linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'keep-as-sg-pair-link', kind: 'KEEP_AS_SG_PAIR', commandType: 'InsertHeldBackDataLinkCommand',
+      commandPayload: { uploadIssueKey, linkType: sgPairLinkType, ...linkEndpoints }, requiredClientInputs: [] },
+  ],
+}
+// linkEndpoints: the link's modules and ports from candidate.link, as strings
+// sgPairLinkType: data link — 'EC' when candidate.link.linkType is EC, otherwise 'NORMAL';
+//   control link — always 'NORMAL' (control links have no EC type)
+// uploadIssueKey: buildUploadIssueKey('ARC-LINK-003', recordKey), with the data or control record key
+```
+
+**Templates:**
+- Message: `${Data|Control} link ${the link, named by its file IDs} was not loaded: the file stores it both as a dangling link and as an SG-pair link. Choose which one to keep.`
+- `KEEP_AS_DANGLING`: `Keep it as a dangling link (subgraph level).`
+- `KEEP_AS_SG_PAIR`: `Keep it as an SG-pair link (use-case level).`
+
+"Keep as dangling link" can be rejected by the create check `validateLinkType()` (`data-link-endpoint-validation.ts`; the control-link create handler has the same check) when both subgraphs are in the same use case. The fix then fails and the issue stays; the user picks the SG-pair option (§5.9.7).
+
+**Unit tests:**
+- Normal dangling link (one copy in each of its two subgraphs) → no issue
+- SG-pair link only → no issue
+- Dangling data link copies plus an SG-pair copy → one issue with both fix options, linkTypes `INTER_USECASE` and `NORMAL`
+- Same, with an EC data link → the SG-pair fix uses `EC`
+- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `InsertHeldBackControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`
+
+**Upload test:** an upload with a dangling data link that is also in the SG-pair data returns one ARC-LINK-003 issue; the link is not in `data_links`. In an edit session, applying "keep as SG-pair link" removes the issue; after commit, the link exists with `linkType NORMAL`.
+
+---
+
+### 9.3 ARC-LINK-004 — Control Link: Endpoint Not Found
+
+**Upload issue type:** 1 — entity cannot be created (§5.9.4)
+**Reported by:** `ControlLinkBuilder` during upload. This is not a `ValidationRule` class.
+**Issue fact factory:** `newControlLinkEndpointNotFoundIssue()` (returns an `IssueFact`) in `packages/core/src/domain/validation/upload/upload-build-issue.factory.ts`
+**Severity:** `ERROR` (category `BLOCKING`, derived from severity)
+**Groups:** none. The issue is created during upload and stored in `files.upload_issues` (§5.9.2).
+**QACT Code:** — (not yet confirmed)
+**Description:** A control link's peer module instance, control port, or subgraph cannot be found, so the link is not loaded.
+**Fix:** `ResolveUploadIssueCommand` — removes the stored issue (§5.9.7). The user can add the link again by hand with the add-link API.
+**DB Constraint:** Yes — FKs on the peer node and port columns of `control_links`
+
+**Why it is reported by the builder.** `ControlLinkBuilder.convertControlLinkProperty()` cannot build a `ControlLink` without system IDs for both modules, both control ports and both subgraphs. Today it drops the link, and only writes a log line, when:
+
+| What cannot be found | What happens today |
+|---|---|
+| Peer 1 or peer 2 module instance | `getSpfModuleSystemId()` throws; `processControlLinkProperty()` catches it and logs `control_link_conversion_failed` |
+| Peer 1 or peer 2 control port | `getControlPortSystemId()` throws; caught and logged the same way |
+| Subgraph of peer 1's module instance | logs `source_subgraph_mapping_failed` |
+| Subgraph of peer 2's module instance | logs `dest_subgraph_mapping_failed` |
+
+No issue reaches the user today. A rule would never see the link, because no entity exists, so the builder creates the issue where it drops the link.
+
+**Not needed at save time.** The add-link API does not create a link to a module or port that does not exist, and the foreign keys on `control_links` do not let one be stored.
+
+**Algorithm** (at the start of `ControlLinkBuilder.convertControlLinkProperty`, before the link is created):
+
+```
+missing = []   // fixed words naming what cannot be found; the template turns them into text
+
+// Step 1: modules
+if peer1 module instance not found: missing.push('PEER1_MODULE')
+if peer2 module instance not found: missing.push('PEER2_MODULE')
+
+// Step 2: control ports — only for a module that was found (a port is looked up on its module)
+if peer1 module found and peer1 control port not found: missing.push('PEER1_PORT')
+if peer2 module found and peer2 control port not found: missing.push('PEER2_PORT')
+
+// Step 3: subgraphs — only for a module that was found
+if peer1 module found and its subgraph not found: missing.push('PEER1_SUBGRAPH')
+if peer2 module found and its subgraph not found: missing.push('PEER2_SUBGRAPH')
+
+if missing is not empty:
+  uploadIssueFacts.push(newControlLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  logWarn control_link_endpoint_not_found
+  return null   // no candidate is built
+```
+
+- The module and port checks call `foreignKeyMapper.getSpfModuleSystemId()` and `foreignKeyMapper.getControlPortSystemId()` directly instead of the throwing helpers, so a missing endpoint is told apart from other errors. Other errors caught by the `catch` in `processControlLinkProperty()` stay log-only.
+- All checks run before returning, so one issue lists everything that is missing for that link.
+- The builder groups records with the same peers and ports into one candidate (see "Link candidates and the link rule step" in the §9 intro) before converting, so a link stored twice gives one issue.
+
+**Returning the issues to the upload code:** `ControlLinkBuilder.buildControlLinks()` returns `{candidates, controlPortIntents, uploadIssueFacts}`. `EntityBuilderService.buildControlLinks()` passes all three through, and `UploadFileOrchestrator` adds them to `this.uploadIssueFacts` (§5.9.2).
+
+**Issue fact** (§5.8):
+```typescript
+// ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND = 'ARC-LINK-004'
+// IssueContextMap row:
+//   CodeContext<NoRelated,
+//     {peer1InstanceId: number; peer1PortId: number; peer2InstanceId: number;
+//      peer2PortId: number; missing: string; uploadIssueKey: string},
+//     {RESOLVE: Context}>
+// missing: comma-separated words from PEER1_MODULE, PEER2_MODULE, PEER1_PORT,
+//   PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH
+{
+  code: ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND,
+  severity: ERROR,
+  category: BLOCKING,
+  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-004', controlLinkRecordKey(fileIds)) },
+  fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
+                 commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
+  // no impactedEntity: the link is never created, so it has no systemId
 }
 ```
+
+**Templates:**
+- Message: `Control link between module instance ${hex(peer1InstanceId)} port ${hex(peer1PortId)} and module instance ${hex(peer2InstanceId)} port ${hex(peer2PortId)} was not loaded: ${describeMissing(missing)} cannot be found.`
+- `RESOLVE`: `Accept that this control link is not loaded and remove the issue.`
+
+**Unit tests** (`ControlLinkBuilder`):
+- Modules, control ports and subgraphs all found → candidate built, no issue
+- Peer 1 module missing → no candidate, one issue naming peer 1's module instance
+- Peer 2 module missing → no candidate, one issue naming peer 2's module instance
+- Both modules missing → one issue naming both module instances; no port or subgraph entries
+- Peer 1 control port missing (module found) → no candidate, one issue naming the port and its module instance
+- Peer 2 module's subgraph missing → no candidate, one issue naming the subgraph of peer 2's module instance
+- Peer 1 module missing and peer 2 control port missing → one issue naming both
+- Same link record twice in the input, endpoint missing → one issue
+
+**Upload test:** an upload with a control link whose peer module instance is not in the file returns one ARC-LINK-004 issue in the response and stores it in `files.upload_issues`. The status stays `READY`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
 
 ---
 
 ### 9.4 ARC-LINK-005 — Control Link Intent Validity
 
-**Class:** `ControlLinkIntentValidityRule`  
-**File:** `packages/core/src/domain/validation/rules/link/control-link-intent-validity.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `SpfModule`, `ControlLink`, `SpfModuleDefinition`  
-**Context profile:** `LinkValidationContext & ModuleValidationContext` (needs definitions)  
-**QACT Code:** E101  
-**Description:** Control link has zero intents, uses an unsupported intent on a static port, or references a dynamic intent not defined for the module.  
-**Fix:** Yes — remove the invalid control link  
+> **Issue format:** like every validation issue, this rule returns issue facts (§5.8). Its `ISSUE_CODE` entry, context row and templates are written when the rule is implemented; the fix option below becomes a fix-option fact with an `id` and a `kind`.
+
+> **Status: blocked, not in this round.** It needs the module definitions (§5.1), the modules' control ports with their intents (`findModulesByFile()` loads none, §5.6), and `findControlLinksByFile()` (§5.10).
+
+**Class:** `ControlLinkIntentValidityRule`
+**File:** `packages/core/src/domain/validation/rules/link/control-link-intent-validity.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `SpfModule`, `ControlLink`, `SpfModuleDefinition`
+**Context profile:** `LinkValidationContext & ModuleValidationContext` (needs definitions)
+**QACT Code:** E101
+**Description:** Control link has zero intents, uses an unsupported intent on a static port, or references a dynamic intent not defined for the module.
+**Fix:** Yes — remove the invalid control link
 **DB Constraint:** No
 
 **Algorithm:**
@@ -1007,7 +1656,7 @@ For each controlLink in context.controlLinks:
 For each controlLink in context.controlLinks:
   moduleA = context.modulesBySystemId.get(controlLink.peerNodeASystemId)
   moduleB = context.modulesBySystemId.get(controlLink.peerNodeBSystemId)
-  if moduleA is undefined OR moduleB is undefined: skip (ARC-LINK-004 covers this)
+  if moduleA is undefined OR moduleB is undefined: skip (cannot happen for DB data — FKs)
 
   defA = context.definitions.get(moduleA.definitionSystemId)
   defB = context.definitions.get(moduleB.definitionSystemId)
@@ -1027,138 +1676,258 @@ For each controlLink in context.controlLinks:
 {
   systemId: 'delete-invalid-control-link',
   commandType: 'DeleteControlLinkCommand',
-  commandPayload: { controlLinkSystemId: controlLink.systemId },
+  commandPayload: { controlLinkSystemId: String(controlLink.systemId) },
   requiredClientInputs: [],
 }
 ```
 
 ---
 
-### 9.5 ARC-LINK-006 — Duplicate Data Connection
+### 9.5 ARC-LINK-006 — Same Data Link Stored Twice
 
-**Class:** `DuplicateDataLinkRule`  
-**File:** `packages/core/src/domain/validation/rules/link/duplicate-data-link.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `DataLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext`  
-**QACT Code:** E119  
-**Description:** Same data connection appears more than once in a subgraph or SG-pair.  
-**Fix:** Yes — remove the duplicate data connection  
-**DB Constraint:** No
+**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Class:** `DuplicateDataLinkRule`
+**File:** `packages/core/src/domain/validation/rules/link/duplicate-data-link.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
+**Context profile:** `UploadValidationContext`
+**QACT Code:** E119
+**Description:** The same data link (same modules and ports) is stored more than once in one subgraph's link property or in one SG-pair.
+**Fix:** Yes — insert the link once
+**DB Constraint:** Yes — the unique index on (`sourcePortSystemId`, `destinationPortSystemId`) allows only one copy
+
+**Today:** the builder keeps the first copy and drops the rest, only logging a count. The user gets no issue.
+
+**New behavior:** the link is held back until the user applies the fix. The copies are identical, so there is nothing to choose between.
 
 **Algorithm:**
 
 ```
-seen = Map<string, DataLink>  // key → first occurrence
-For each dataLink in context.dataLinks:
-  key = `${dataLink.sourceNodeSystemId}:${dataLink.sourcePortSystemId}:` +
-        `${dataLink.destinationNodeSystemId}:${dataLink.destinationPortSystemId}:` +
-        `${dataLink.sourceSubgraphSystemId}:${dataLink.destSubgraphSystemId}`
-  if seen.has(key):
-    → emit issue for dataLink (the duplicate)
-  else:
-    seen.set(key, dataLink)
+For each candidate in context.dataLinkCandidates:
+  if classifyLinkCopies(candidate) === REPEATED_IN_SAME_PLACE:
+    → emit issue
 ```
 
-**Fix option:**
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.LINK_DATA_DUPLICATE = 'ARC-LINK-006'
+// IssueContextMap row:
+//   CodeContext<{placeSubgraphs: EntityRef<'Subgraph'>[]},
+//     {<the data link's file IDs>; copyCount: number; placeKind: string; uploadIssueKey: string},
+//     {INSERT_ONCE: Context}>
+// placeKind: 'SUBGRAPH' — placeSubgraphs is that one subgraph;
+//            'SUBGRAPH_PAIR' — placeSubgraphs is the pair's source and destination subgraphs.
+// Each subgraph reference has its identity filled in from context.subgraphIdentities (§5.9.5).
 {
-  systemId: 'delete-duplicate-data-link',
-  commandType: 'DeleteDataLinkCommand',
-  commandPayload: { dataLinkSystemId: dataLink.systemId },
-  requiredClientInputs: [],
+  code: ISSUE_CODE.LINK_DATA_DUPLICATE,
+  severity: ERROR,
+  category: BLOCKING,
+  relatedEntities: { placeSubgraphs },
+  params: { ...fileIds, copyCount, placeKind,
+            uploadIssueKey: buildUploadIssueKey('ARC-LINK-006', dataLinkRecordKey(fileIds)) },
+  fixOptions: [{ id: 'insert-link-once', kind: 'INSERT_ONCE', commandType: 'InsertHeldBackDataLinkCommand',
+                 commandPayload: { uploadIssueKey, linkType: candidate.link.linkType, ...linkEndpoints },
+                 requiredClientInputs: [] }],
 }
 ```
 
----
+**Templates:**
+- Message: `Data link from module instance … port … to module instance … port … was not loaded: it is stored ${copyCount} times in ${placeKind === 'SUBGRAPH' ? `the link list of ${placeSubgraphs[0].displayName}` : `the SG-pair from ${placeSubgraphs[0].displayName} to ${placeSubgraphs[1].displayName}`}.` — for example "…stored 2 times in the link list of subgraph 'Playback' (0x00010001)."
+- `INSERT_ONCE`: `Load this data link once.`
 
-### 9.6 ARC-LINK-007 — Duplicate Control Link
+**Unit tests:**
+- One copy → no issue
+- Normal dangling link (one copy in each of its two subgraphs) → no issue
+- Two copies in the same subgraph → one issue with the insert-once fix
+- Two copies in the same SG-pair → one issue
+- Two copies in the same subgraph plus an SG-pair copy → ARC-LINK-003 only, no ARC-LINK-006 (classifier order)
 
-**Class:** `DuplicateControlLinkRule`  
-**File:** `packages/core/src/domain/validation/rules/link/duplicate-control-link.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `ControlLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext`  
-**QACT Code:** E120  
-**Description:** Same control link appears more than once in a subgraph or SG-pair.  
-**Fix:** Yes — remove the duplicate control link  
-**DB Constraint:** No
-
-**Algorithm:** Same pattern as ARC-LINK-006 but for control links. Key:
-```
-`${link.peerNodeASystemId}:${link.nodeAPortSystemId}:` +
-`${link.peerNodeBSystemId}:${link.nodeBPortSystemId}:` +
-`${link.sourceSubgraphSystemId}:${link.destSubgraphSystemId}`
-```
-
-**Fix option:** `DeleteControlLinkCommand` with `{ controlLinkSystemId }`.
+**Upload test:** an upload with the same data link twice in one subgraph returns one ARC-LINK-006 issue; the link is not in `data_links`. In an edit session, applying the fix removes the issue; after commit, the link exists once in `data_links`.
 
 ---
 
-### 9.7 ARC-LINK-008 — Dangling Link's Endpoints Are in the Same GKV
+### 9.6 ARC-LINK-007 — Same Control Link Stored Twice
 
-**Class:** `DanglingLinkSameGkvRule`  
-**File:** `packages/core/src/domain/validation/rules/link/dangling-link-same-gkv.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `DataLink`, `Subgraph`  
-**Context profile:** `LinkValidationContext` + subgraph fields  
-**QACT Code:** E121  
-**Description:** Dangling link's source and destination are in the same GKV and should be an SG-pair connection.  
-**Fix:** Yes — remove from both subgraphs and re-add as a proper SG-pair connection  
-**DB Constraint:** No
+**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Class:** `DuplicateControlLinkRule`
+**File:** `packages/core/src/domain/validation/rules/link/duplicate-control-link.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
+**Context profile:** `UploadValidationContext`
+**QACT Code:** E120
+**Description:** The same control link (same peers and ports, in either order) is stored more than once in one subgraph's link property or in one SG-pair.
+**Fix:** Yes — insert the link once
+**DB Constraint:** Yes — the unique index on (`nodeAPortSystemId`, `nodeBPortSystemId`) allows only one copy
 
-**Background:** If a dangling link's source and destination subgraphs both belong to the same GKV (use case), that connection should be a proper SG-pair link, not a dangling link.
+**Today and new behavior:** the same as ARC-LINK-006 (§9.5), for control links.
 
 **Algorithm:**
 
 ```
-Build subgraphToGkvs: Map<subgraphSystemId, Set<usecaseSystemId>>
-  (derived from context.usecases: for each uc, for each sgId → record uc.systemId)
-
-For each dataLink in context.dataLinks:
-  if dataLink.sourceSubgraphSystemId === dataLink.destSubgraphSystemId: skip
-  srcGkvs = subgraphToGkvs.get(dataLink.sourceSubgraphSystemId) ?? empty set
-  dstGkvs = subgraphToGkvs.get(dataLink.destSubgraphSystemId) ?? empty set
-  sharedGkvs = intersection of srcGkvs and dstGkvs
-  if sharedGkvs is not empty:
-    → emit issue (dangling link in same GKV — should be SG-pair)
+For each candidate in context.controlLinkCandidates:
+  if classifyLinkCopies(candidate) === REPEATED_IN_SAME_PLACE:
+    → emit issue
 ```
 
-**Fix option:**
+**Issue fact** (§5.8): as ARC-LINK-006, with
+- `code: ISSUE_CODE.LINK_CONTROL_DUPLICATE` (`'ARC-LINK-007'`);
+- the control link's file IDs in `params`, and `controlLinkRecordKey(fileIds)` in the `uploadIssueKey`;
+- fix kind `INSERT_ONCE` with `InsertHeldBackControlLinkCommand` and payload `{uploadIssueKey, linkType: candidate.link.linkType, peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId, heapId}` (from `candidate.link`, IDs as strings).
+
+**Templates:** as ARC-LINK-006, with the control link message form of §9.3 and `INSERT_ONCE`: `Load this control link once.`
+
+**Unit tests:** as ARC-LINK-006, for control links; also two copies with the peers in the opposite order → one issue.
+
+**Upload test:** as ARC-LINK-006, for a control link.
+
+---
+
+### 9.7 ARC-LINK-008 — Dangling Link Whose Two Subgraphs Are in the Same Use Case
+
+**Class:** `DanglingLinkSameGkvRule`
+**File:** `packages/core/src/domain/validation/rules/link/dangling-link-same-gkv.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE` — runs on DB data. The problem can be seen in the DB, and it can also appear after upload through edits that change use-case membership (§5.9.5, "Which rules run during upload").
+**Required entity types:** `DataLink`, `ControlLink`, `UseCase`
+**Context profile:** `FileValidationContext` (needs `dataLinks`, `controlLinks` and `usecases`)
+**Prerequisite:** §5.10 (`findDataLinksByFile()`, `findControlLinksByFile()`, `findUsecasesByFile()`)
+**QACT Code:** E121
+**Description:** A dangling data or control link's two subgraphs are both in the same use case (GKV), so it should be an SG-pair link.
+**Fix:** None yet — the convert-to-SG-pair command is not designed (see the fix note below)
+**DB Constraint:** No
+
+**Background:** a dangling link is a data or control link with `linkType === INTER_USECASE` (see "Kinds of link" above). When both of its subgraphs belong to one use case, the connection belongs to that use case and should be an SG-pair link. The create handlers already reject such a link when it is added (`data-link-endpoint-validation.ts` for data links, `create-control-link-base.handler.ts` for control links); this rule catches files that contain one, and use-case edits made later.
+
+**Algorithm:**
+
+```
+Build subgraphToUsecases: Map<subgraphSystemId, Set<usecaseSystemId>>
+  from context.usecases: for each uc, for each sgId in uc.subgraphSystemIds → add uc.systemId
+
+For each link in context.dataLinks, then each link in context.controlLinks:
+  if link.linkType !== INTER_USECASE: skip
+  srcUcs = subgraphToUsecases.get(link.sourceSubgraphSystemId) ?? empty set
+  dstUcs = subgraphToUsecases.get(link.destSubgraphSystemId) ?? empty set
+  if srcUcs and dstUcs share at least one use case:
+    → emit issue; impactedUsecases = the shared use case systemIds
+```
+
+**Issue fact** (§5.8):
 ```typescript
+// ISSUE_CODE.LINK_DANGLING_SAME_USECASE = 'ARC-LINK-008'
+// IssueContextMap row:
+//   CodeContext<{sharedUsecases: EntityRef<'UseCase'>[]}, NoParams>
 {
-  systemId: 'convert-to-sg-pair',
-  commandType: 'ConvertDanglingLinkToSgPairCommand',
-  commandPayload: {
-    dataLinkSystemId: dataLink.systemId,
-    sourceSubgraphSystemId: dataLink.sourceSubgraphSystemId,
-    destSubgraphSystemId: dataLink.destSubgraphSystemId,
-  },
-  requiredClientInputs: [],
+  code: ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
+  severity: ERROR,
+  category: BLOCKING,
+  impactedEntity: { entityType: 'DataLink' | 'ControlLink', systemId: link.systemId },
+  impactedUsecases: sharedUsecaseRefs,
+  relatedEntities: { sharedUsecases: sharedUsecaseRefs },
+  // no fixOptions yet
 }
 ```
+
+**Template:** `${impactedEntity.displayName} is a dangling link, but both of its subgraphs are in ${describe(sharedUsecases)}. It should be an SG-pair link.`
+
+The link and the use cases are in the DB, so their names are read when the facts are rendered (§3.2, step 5). The same code and template cover both kinds of link; the link's display name says whether it is a data or a control link.
+
+> **Fix:** convert it to an SG-pair link with `ConvertDanglingLinkToSgPairCommand` (payload `dataLinkSystemId`, `sourceSubgraphSystemId`, `destSubgraphSystemId`, as strings). The command does not exist yet (§12), and it covers data links only; control links would need their own convert command. Until they are designed, the rule emits no fix option; adding it later means a `CONVERT_TO_SG_PAIR` fix kind in the context row and its template.
+
+**Unit tests:**
+- `NORMAL` cross-subgraph link whose subgraphs share a use case → no issue (it is an SG-pair link)
+- `INTER_USECASE` link whose subgraphs are in different use cases → no issue
+- `INTER_USECASE` data link whose subgraphs share one use case → one issue, `impactedUsecases` = that use case
+- `INTER_USECASE` control link whose subgraphs share one use case → one issue on the control link
+- `NORMAL` cross-subgraph control link whose subgraphs share a use case → no issue
+- Subgraph-internal link → no issue
+
+**E2E:** seed an `INTER_USECASE` data link and an `INTER_USECASE` control link whose two subgraphs are in the same use case. `POST /validate` with `SAVE_FILE` returns one ARC-LINK-008 issue for each and `blockedSave: true`.
+
+---
+
+### 9.8 ARC-LINK-013 — Dangling Link Missing a Copy
+
+**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Class:** `DanglingLinkMissingCopyRule`
+**File:** `packages/core/src/domain/validation/rules/link/dangling-link-missing-copy.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
+**Context profile:** `UploadValidationContext`
+**QACT Code:** none
+**Description:** A dangling data or control link is stored in only one of its two subgraphs. A dangling link must be stored in both its source and its destination subgraph.
+**Fix:** Yes — insert the link, or don't load it
+**DB Constraint:** No — the DB stores one row per link and does not record copies
+
+**Today:** the builder loads the link normally. The user gets no issue.
+
+**New behavior:** the link is held back until the user applies a fix. If the user inserts it, the next save writes a data link into both subgraphs. For a control link this depends on the separate fix to the save code, which today does not write dangling control links at all.
+
+**Algorithm:**
+
+```
+For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
+  if classifyLinkCopies(candidate) === DANGLING_MISSING_COPY:
+    → emit issue naming the module instance whose subgraph has no copy
+```
+
+**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `InsertHeldBackControlLinkCommand`):
+```typescript
+// ISSUE_CODE.LINK_DANGLING_MISSING_COPY = 'ARC-LINK-013'
+// IssueContextMap row:
+//   CodeContext<NoRelated,
+//     {linkKind: string; <the link's file IDs>; missingCopies: string; uploadIssueKey: string},
+//     {INSERT_LINK: Context; DONT_LOAD: Context}>
+// missingCopies: comma-separated words from SOURCE, DESTINATION (data) or PEER1, PEER2 (control):
+//   the side whose module's subgraph has no copy
+{
+  code: ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
+  severity: ERROR,
+  category: BLOCKING,
+  params: { linkKind: 'DATA', ...fileIds, missingCopies, uploadIssueKey },
+  fixOptions: [
+    { id: 'insert-dangling-link', kind: 'INSERT_LINK', commandType: 'InsertHeldBackDataLinkCommand',
+      commandPayload: { uploadIssueKey, linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'dont-load-dangling-link', kind: 'DONT_LOAD', commandType: 'ResolveUploadIssueCommand',
+      commandPayload: { uploadIssueKey }, requiredClientInputs: [] },
+  ],
+}
+```
+
+**Templates:**
+- Message: `Dangling ${data|control} link ${the link, named by its file IDs} was not loaded: its copy in the subgraph of module instance ${…} is missing.` — one phrase per word in `missingCopies`.
+- `INSERT_LINK`: `Load the link.`
+- `DONT_LOAD`: `Don't load the link.`
+
+**Unit tests:**
+- Dangling link with a copy in each of its two subgraphs → no issue
+- Dangling data link with a copy only in the source subgraph → one issue naming the destination module instance as missing
+- Dangling control link with a copy only in peer 2's subgraph → one issue
+- Subgraph-internal link (one copy) → no issue
+- SG-pair link (one copy) → no issue
+
+**Upload test:** an upload with a dangling data link stored only in its source subgraph returns one ARC-LINK-013 issue; the link is not in `data_links`; in an edit session, applying "insert" removes the issue and, after commit, the link exists with `linkType INTER_USECASE`; applying "don't load" removes the issue only.
 
 ---
 
 ## 10. Rule Designs — Subgraph Rules
 
+> **Issue format:** like every validation issue, the rules in this section return issue facts (§5.8), not issues with a written `message`. Their `ISSUE_CODE` entries, context rows and templates are written when each rule is implemented. Each fix option shown below becomes a fix-option fact: its `systemId` field is the fact's `id`, and it gets a `kind`. The issue structure in §10.5 shows the intended text, which becomes that code's template.
+
 ### 10.1 ARC-SG-001 — Missing Required Subgraph Property
 
-**Class:** `MissingSubgraphPropertyRule`  
-**File:** `packages/core/src/domain/validation/rules/subgraph/missing-subgraph-property.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Subgraph`, `SubgraphPropertyDefinition`  
-**Context profile:** `SubgraphPropertyValidationContext` + subgraph fields from `FileValidationContext`  
-**QACT Code:** E113  
-**Description:** Required subgraph property is absent; voice-only properties are only required for voice subgraphs.  
-**Fix:** Yes — add missing subgraph property with default data  
+**Class:** `MissingSubgraphPropertyRule`
+**File:** `packages/core/src/domain/validation/rules/subgraph/missing-subgraph-property.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Subgraph`, `SubgraphPropertyDefinition`
+**Context profile:** `SubgraphPropertyValidationContext` + subgraph fields from `FileValidationContext`
+**QACT Code:** E113
+**Description:** Required subgraph property is absent; voice-only properties are only required for voice subgraphs.
+**Fix:** Yes — add missing subgraph property with default data
 **DB Constraint:** No
 
-**Prerequisite:** §1.4 must be complete.
+**Prerequisite:** §5.4 must be complete.
 
 **Algorithm:**
 
@@ -1192,15 +1961,15 @@ For each subgraph in context.subgraphs:
 
 ### 10.2 ARC-SG-002 — Subgraph Property Payload Parse Failure
 
-**Class:** `SubgraphPropertyParseRule`  
-**File:** `packages/core/src/domain/validation/rules/subgraph/subgraph-property-parse.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Subgraph`, `SubgraphPropertyDefinition`  
-**Context profile:** `SubgraphPropertyValidationContext` + subgraph fields  
-**QACT Code:** E114  
-**Description:** Subgraph property payload fails to parse.  
-**Fix:** Yes — overwrite corrupt subgraph property with default data  
+**Class:** `SubgraphPropertyParseRule`
+**File:** `packages/core/src/domain/validation/rules/subgraph/subgraph-property-parse.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Subgraph`, `SubgraphPropertyDefinition`
+**Context profile:** `SubgraphPropertyValidationContext` + subgraph fields
+**QACT Code:** E114
+**Description:** Subgraph property payload fails to parse.
+**Fix:** Yes — overwrite corrupt subgraph property with default data
 **DB Constraint:** No
 
 **Algorithm:**
@@ -1236,15 +2005,15 @@ For each subgraph in context.subgraphs:
 
 ### 10.3 ARC-SG-005 — Duplicate KV Entry in Subgraph
 
-**Class:** `DuplicateSgkvRule`  
-**File:** `packages/core/src/domain/validation/rules/subgraph/duplicate-sgkv.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Subgraph`  
-**Context profile:** subgraph fields from `FileValidationContext`  
-**QACT Code:** E183  
-**Description:** Subgraph has the same KV entry assigned more than once.  
-**Fix:** Yes — remove all duplicate KV occurrences, restoring exactly one  
+**Class:** `DuplicateSgkvRule`
+**File:** `packages/core/src/domain/validation/rules/subgraph/duplicate-sgkv.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Subgraph`
+**Context profile:** subgraph fields from `FileValidationContext`
+**QACT Code:** E183
+**Description:** Subgraph has the same KV entry assigned more than once.
+**Fix:** Yes — remove all duplicate KV occurrences, restoring exactly one
 **DB Constraint:** No
 
 **Algorithm:**
@@ -1277,15 +2046,15 @@ For each subgraph in context.subgraphs:
 
 ### 10.4 ARC-SG-006 — Use Case GKV Does Not Match Any Subgraph KV Combination
 
-**Class:** `UsecaseGkvMismatchRule`  
-**File:** `packages/core/src/domain/validation/rules/subgraph/usecase-gkv-mismatch.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Subgraph`, `UseCase`  
-**Context profile:** subgraph fields + `usecases` from `FileValidationContext`  
-**QACT Code:** E184  
-**Description:** Usecase GKV does not match any combination of subgraph KVs.  
-**Fix:** Yes — add missing KV entries to the best-matching subgraph  
+**Class:** `UsecaseGkvMismatchRule`
+**File:** `packages/core/src/domain/validation/rules/subgraph/usecase-gkv-mismatch.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Subgraph`, `UseCase`
+**Context profile:** subgraph fields + `usecases` from `FileValidationContext`
+**QACT Code:** E184
+**Description:** Usecase GKV does not match any combination of subgraph KVs.
+**Fix:** Yes — add missing KV entries to the best-matching subgraph
 **DB Constraint:** No
 
 **Background:** Each `UseCase` has a `keyVector.valueSystemIds` — the GKV (Graph Key-Value combination) that uniquely identifies the use case. Each `Subgraph` has `sgkvs` — sets of key-value IDs that the subgraph participates in. The union of all subgraph KVs across subgraphs in the use case must be able to form the use-case GKV. If a KV in the GKV is not covered by any subgraph KV, the GKV is unresolvable.
@@ -1332,15 +2101,15 @@ For each useCase in context.usecases:
 
 ### 10.5 ARC-SG-007 — Connected Subgraphs Cannot Generate Use Case GKV
 
-**Class:** `SgConnectivityGkvRule`  
-**File:** `packages/core/src/domain/validation/rules/subgraph/sg-connectivity-gkv.rule.ts`  
-**Severity:** `ERROR`  
-**Groups:** `SAVE_FILE`  
-**Required entity types:** `Subgraph`, `UseCase`, `DataLink`  
-**Context profile:** subgraph fields + `usecases` + `dataLinks` from `FileValidationContext`  
-**QACT Code:** E185  
-**Description:** Connected subgraphs cannot generate the usecase GKV via active SG-pair connections; not reported when ARC-SG-006 is already present for the same GKV.  
-**Fix:** No  
+**Class:** `SgConnectivityGkvRule`
+**File:** `packages/core/src/domain/validation/rules/subgraph/sg-connectivity-gkv.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `SAVE_FILE`
+**Required entity types:** `Subgraph`, `UseCase`, `DataLink`
+**Context profile:** subgraph fields + `usecases` + `dataLinks` from `FileValidationContext`
+**QACT Code:** E185
+**Description:** Connected subgraphs cannot generate the usecase GKV via active SG-pair connections; not reported when ARC-SG-006 is already present for the same GKV.
+**Fix:** No
 **DB Constraint:** No
 
 **Background:** Even if all KV entries exist across subgraphs (ARC-SG-006 not triggered), the subgraphs carrying those KVs must be connected via SG-pair connections to produce the GKV at runtime. This rule checks connectivity. It is suppressed (not emitted) when ARC-SG-006 is already present for the same use case.
@@ -1386,7 +2155,7 @@ For each useCase in context.usecases:
 
 ## 11. P2/P3 Rule Catalog
 
-> **TODO — future phase.** The P2 and P3 rules below are listed for completeness. Detailed algorithm designs, context profiles, and fix-option schemas will be added before P2/P3 implementation begins (see OQ-005 in the handoff doc). Groups columns for P2/P3 rules must also be expanded to the detailed format used for P1 rules.
+> **TODO — future phase.** The P2 and P3 rules below are listed for completeness. Detailed algorithm designs, context profiles, and fix-option schemas will be added before P2/P3 implementation begins. Groups columns for P2/P3 rules must also be expanded to the detailed format used for P1 rules.
 
 ### 11.1 Module Rules (P2/P3)
 
@@ -1469,42 +2238,38 @@ For each useCase in context.usecases:
 
 ## 12. Fix Command Catalog
 
-All fix commands emitted by P1 rules. Each is dispatched by `POST /apply-fix` with `commandType` and `commandPayload`.
+All fix commands emitted by P1 rules. Each is dispatched by `POST /apply-fix` with `commandType` and `commandPayload`. In an issue fact, each fix option also has an `id` and a `kind`, and its description comes from the fix-option template of that kind (§5.8); the fix-option kinds are listed in each rule section.
 
 | Command Type | Emitted By | Payload Fields | Description |
 |---|---|---|---|
-| `DeleteDataLinkCommand` | ARC-LINK-002, ARC-LINK-003, ARC-LINK-006, ARC-LINK-008 | `dataLinkSystemId: number` | Remove a data link by systemId |
-| `DeleteControlLinkCommand` | ARC-LINK-004, ARC-LINK-005, ARC-LINK-007 | `controlLinkSystemId: number` | Remove a control link by systemId |
+| `ResolveUploadIssueCommand` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004, ARC-LINK-013 ("don't load the link"), every `ARC-INSERT-*` code | `uploadIssueKey: string` | Remove one stored upload issue (§5.9.7) |
+| `InsertHeldBackDataLinkCommand` | ARC-LINK-003, ARC-LINK-006, ARC-LINK-013 | `uploadIssueKey`, `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` (strings) | Create a data link held back during upload, then remove its stored issue (§5.9.7) |
+| `InsertHeldBackControlLinkCommand` | ARC-LINK-003, ARC-LINK-007, ARC-LINK-013 | `uploadIssueKey`, `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` (strings) | Create a control link held back during upload, then remove its stored issue (§5.9.7) |
+| `DeleteControlLinkCommand` | ARC-LINK-005 | `controlLinkSystemId: string` | Remove a control link by systemId |
 | `RemoveCkvsCommand` | ARC-MOD-005 | `spfModuleSystemId: string`, `ckvSystemIds: string[]` | Remove CKV entries from a module |
-| `AddContainerPropertyWithDefaultCommand` | ARC-CON-001 | `containerSystemId`, `propertyDefinitionSystemId` | Add a missing container property with its default value |
+| `AddContainerPropertyWithDefaultCommand` | ARC-CON-001 (not emitted yet: blocked, §8.1) | `containerSystemId`, `propertyDefinitionSystemId` | Add a missing container property with its default value |
 | `AddSubgraphPropertyWithDefaultCommand` | ARC-SG-001 | `subgraphSystemId`, `propertyDefinitionSystemId` | Add a missing subgraph property with its default value |
 | `OverwriteSubgraphPropertyWithDefaultCommand` | ARC-SG-002 | `subgraphSystemId`, `propertyDefinitionSystemId` | Overwrite a corrupt subgraph property with the definition default |
 | `RemoveSgkvCommand` | ARC-SG-005 | `subgraphSystemId`, `sgkvSystemId` | Remove a duplicate SGKV entry from a subgraph |
 | `AddKvToSubgraphCommand` | ARC-SG-006 | `usecaseSystemId`, `missingValueDefinitionSystemIds[]`, `targetSubgraphSystemId` (client input) | Add missing KV entries to a subgraph to cover the use-case GKV |
 | `ConvertDanglingLinkToSgPairCommand` | ARC-LINK-008 | `dataLinkSystemId`, `sourceSubgraphSystemId`, `destSubgraphSystemId` | Remove dangling link and create proper SG-pair connection |
 
-> **Note:** Fix command handlers are implemented separately from the validation rules (OR-004). Each command handler operates on DB state. The command implementations are out of scope for this LLD and will be designed as a follow-on.
+> **Note:** The three upload-issue commands (`ResolveUploadIssueCommand`, `InsertHeldBackDataLinkCommand`, `InsertHeldBackControlLinkCommand`) are designed in §5.9.7. The other fix command handlers are implemented separately from the validation rules; they operate on DB state and will be designed as a follow-on. `ConvertDanglingLinkToSgPairCommand` does not exist yet, so ARC-LINK-008 emits no fix option until it is designed.
 
 ---
 
 ## 13. Rule Registration
 
-All rules are registered in `ValidationEngine` at the call site in `ValidateFileQueryHandler`. The engine is constructed with the full list of rule instances:
+Rules that run on DB data are registered in `ValidationEngine` at the call site in `ValidateFileQueryHandler`. The engine is constructed with the full list of rule instances:
 
 ```typescript
 const engine = new ValidationEngine([
-  new MissingDefinitionRule(),
   new CalibrationPayloadParseRule(),
   new CkvIidConsistencyRule(),
   new ZeroCkvMixRule(),
   new MissingContainerPropertyRule(),
   new ContainerPropertyParseRule(),
-  new DataLinkModuleNotFoundRule(),
-  new DanglingLinkDuplicatesSgPairRule(),
-  new ControlLinkPeerNotFoundRule(),
   new ControlLinkIntentValidityRule(),
-  new DuplicateDataLinkRule(),
-  new DuplicateControlLinkRule(),
   new DanglingLinkSameGkvRule(),
   new MissingSubgraphPropertyRule(),
   new SubgraphPropertyParseRule(),
@@ -1516,6 +2281,11 @@ const engine = new ValidationEngine([
 
 Future-phase rules (ARC-MOD-022 through ARC-MOD-026, ARC-LINK-001) are implemented and unit-tested but **not registered** in the engine until the corresponding feature is delivered.
 
+**Upload issues are not registered in the engine** (§5.9.1):
+- Type 1 (ARC-MOD-001, ARC-LINK-002, ARC-LINK-004) are created by the builders.
+- Type 2 rules (ARC-LINK-003, 006, 007, 013) are listed in `UPLOAD_RULES` and called by the upload rule step (§5.9.5).
+- Type 3 (`ARC-INSERT-*`) are created by the upload's insert step (§5.9.6).
+
 ---
 
 ## 14. Testing Strategy
@@ -1526,20 +2296,21 @@ Each rule has a companion spec file at the same path as the rule file, with `.sp
 
 **Minimum test cases per rule:**
 - Happy path — valid data, zero issues emitted
-- Single violation — one invalid entity, correct issue emitted (code, severity, impactedEntity)
-- Fix options — if rule emits fixOptions, verify `commandType` and `commandPayload` fields
+- Single violation — one invalid entity, correct issue fact emitted (code, severity, impactedEntity, relatedEntities, params)
+- Fix options — if rule emits fixOptions, verify each fix-option fact's `kind`, `commandType` and `commandPayload`
+- No message text — rules return issue facts; text is checked in the template tests below
 - Edge cases — empty arrays, boundary conditions specific to the rule
 
-**ARC-MOD-001 specific cases** (replacing existing stub tests):
-- Module whose `definition.processorSystemId` matches container's proc-domain → no issue
-- Module whose `definition.processorSystemId` does not match → issue emitted
-- Module with no matching definition (unknown definitionSystemId) → issue emitted
-- Module whose container is absent from context → issue with distinct message
-- Module whose container's proc-domain property is not set → no issue (silent skip)
+**Template tests** (§5.8): one test per code renders a sample fact and checks the message and each fix-option description, including entity names.
+
+**Upload issues** (§5.9.1):
+- **Type 1** (ARC-MOD-001, ARC-LINK-002, ARC-LINK-004): tested through the builder that creates them, with the cases listed in §7.1, §9.1 and §9.3. The stub `missing-definition.rule.spec.ts` is deleted.
+- **Type 2** (ARC-LINK-003, 006, 007, 013): rule unit tests with a hand-made `UploadValidationContext`, plus unit tests for `classifyLinkCopies()` covering each result and the order between them (§9).
+- **Each upload issue** also needs one upload test, listed in its section, and its fix command tests (§5.9.7).
 
 ### Integration test — `findDefinitionsByFile()`
 
-After §1.1 is implemented, add an integration test in:
+After §5.1 is implemented, add an integration test in:
 `packages/infrastructure/persistence/tests/integration/`
 
 The test verifies that `TypeOrmValidationQueryRepository.findDefinitionsByFile()` returns correctly structured `SpfModuleDefinition` objects (with parameter defs, port defs, intents) against a real in-memory SQLite DB fixture.
@@ -1549,8 +2320,6 @@ The test verifies that `TypeOrmValidationQueryRepository.findDefinitionsByFile()
 ```
 packages/core/src/domain/validation/rules/
   module/
-    missing-definition.rule.ts          (ARC-MOD-001, replaces stub)
-    missing-definition.rule.spec.ts
     calibration-payload-parse.rule.ts   (ARC-MOD-002)
     calibration-payload-parse.rule.spec.ts
     zero-ckv-mix.rule.ts                (ARC-MOD-005)
@@ -1561,20 +2330,18 @@ packages/core/src/domain/validation/rules/
     container-property-parse.rule.ts    (ARC-CON-002)
     container-property-parse.rule.spec.ts
   link/
-    data-link-module-not-found.rule.ts  (ARC-LINK-002)
-    data-link-module-not-found.rule.spec.ts
-    dangling-link-duplicates-sg-pair.rule.ts  (ARC-LINK-003)
+    dangling-link-duplicates-sg-pair.rule.ts  (ARC-LINK-003, upload type 2)
     dangling-link-duplicates-sg-pair.rule.spec.ts
-    control-link-peer-not-found.rule.ts  (ARC-LINK-004)
-    control-link-peer-not-found.rule.spec.ts
-    control-link-intent-validity.rule.ts  (ARC-LINK-005)
+    control-link-intent-validity.rule.ts  (ARC-LINK-005, SAVE_FILE, blocked)
     control-link-intent-validity.rule.spec.ts
-    duplicate-data-link.rule.ts          (ARC-LINK-006)
+    duplicate-data-link.rule.ts          (ARC-LINK-006, upload type 2)
     duplicate-data-link.rule.spec.ts
-    duplicate-control-link.rule.ts       (ARC-LINK-007)
+    duplicate-control-link.rule.ts       (ARC-LINK-007, upload type 2)
     duplicate-control-link.rule.spec.ts
-    dangling-link-same-gkv.rule.ts       (ARC-LINK-008)
+    dangling-link-same-gkv.rule.ts       (ARC-LINK-008, SAVE_FILE)
     dangling-link-same-gkv.rule.spec.ts
+    dangling-link-missing-copy.rule.ts   (ARC-LINK-013, upload type 2)
+    dangling-link-missing-copy.rule.spec.ts
   subgraph/
     missing-subgraph-property.rule.ts   (ARC-SG-001)
     missing-subgraph-property.rule.spec.ts
@@ -1587,3 +2354,17 @@ packages/core/src/domain/validation/rules/
     sg-connectivity-gkv.rule.ts         (ARC-SG-007)
     sg-connectivity-gkv.rule.spec.ts
 ```
+
+Upload-time support code (§5.9, §5.9.5, §7.1, §9):
+
+```
+packages/core/src/domain/validation/upload/
+  upload-issue-key.ts             (uploadIssueKey builders, §5.9.3)
+  upload-link-candidate.ts        (link candidates and their copies, §9)
+  link-copy-classifier.ts         (classifyLinkCopies, §9)
+  upload-build-issue.factory.ts   (type 1 issue facts: ARC-MOD-001, ARC-LINK-002, ARC-LINK-004)
+packages/core/src/application/file-operations/upload-file/services/
+  upload-rules.ts            (UPLOAD_RULES, §5.9.5)
+```
+
+Issue codes, context rows and templates go into the existing issue files (§5.8): `packages/core/src/shared/issues/operational-codes.ts`, `packages/core/src/domain/issues/issue-context-map.ts`, `packages/core/src/application/issues/issue-templates.ts`, and `packages/api/src/presentation/rest/common/dto/api-response/issue-context.docs.ts`.
