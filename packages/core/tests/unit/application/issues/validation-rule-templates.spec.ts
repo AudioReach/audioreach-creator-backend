@@ -1,0 +1,109 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+import {describe, it, expect} from '@jest/globals';
+import {IssueRenderer} from '../../../../src/application/issues/issue-renderer.js';
+import type {EntityRef} from '../../../../src/domain/identity/entity-identity.js';
+import type {IssueFact} from '../../../../src/domain/issues/issue-fact.js';
+import {FIX_COMMAND_TYPE} from '../../../../src/domain/validation/fix-command-types.js';
+import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
+import {
+  IssueCategory,
+  IssueSeverity,
+} from '../../../../src/shared/issues/severity.js';
+
+// Template tests for the validation rule codes (design §5.8, §14). Every
+// reference that should show a name carries its identity, so the facts are
+// rendered without reads.
+
+const MODULE: EntityRef<'SpfModule'> = {
+  entityType: 'SpfModule',
+  systemId: 0x50,
+  identity: {alias: 'mic-proc', definitionName: 'MFC', naturalId: 0x4001},
+};
+const ZERO_KEY_CKV: EntityRef<'Ckv'> = {entityType: 'Ckv', systemId: 0x10};
+const CONTAINER: EntityRef<'Container'> = {
+  entityType: 'Container',
+  systemId: 1,
+  identity: {naturalId: 0x3e8},
+};
+
+describe('validation rule templates', () => {
+  describe('ARC-MOD-005', () => {
+    const fact: IssueFact = {
+      code: ISSUE_CODE.MODULE_ZERO_CKV_MIX,
+      severity: IssueSeverity.Error,
+      category: IssueCategory.Blocking,
+      impactedEntity: MODULE,
+      relatedEntities: {zeroKeyCkv: ZERO_KEY_CKV},
+      params: {nonZeroCount: 2},
+      fixOptions: [
+        {
+          id: 'remove-zero-ckv',
+          kind: 'REMOVE_ZERO_CKV',
+          commandType: FIX_COMMAND_TYPE.RemoveCkvs,
+          commandPayload: {spfModuleSystemId: '80', ckvSystemIds: ['16']},
+          requiredClientInputs: [],
+          relatedEntities: {module: MODULE},
+        },
+      ],
+    };
+
+    it('names the module and counts its non-zero CKV entries', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact]);
+      expect(issue.message).toBe(
+        "Module 'mic-proc' (0x00004001) has a zero-key CKV entry " +
+          'alongside 2 non-zero CKV entries.',
+      );
+    });
+
+    it('names the module in the remove fix option', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact]);
+      expect(issue.fixOptions?.map(option => option.description)).toEqual([
+        "Remove the zero-key CKV entry from Module 'mic-proc' (0x00004001).",
+      ]);
+    });
+  });
+
+  describe('ARC-CON-001', () => {
+    it('names the container and the missing property', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([
+        {
+          code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
+          severity: IssueSeverity.Error,
+          category: IssueCategory.Blocking,
+          impactedEntity: CONTAINER,
+          impactedUsecases: [],
+          params: {propertyName: 'prop-10', propertyId: 0x64},
+        },
+      ]);
+      expect(issue.message).toBe(
+        "Container 0x000003E8 is missing required property 'prop-10' " +
+          '(0x00000064).',
+      );
+      expect(issue.fixOptions).toBeUndefined();
+    });
+  });
+
+  describe('ARC-CON-002', () => {
+    it('names the container and the property that fails to parse', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([
+        {
+          code: ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE,
+          severity: IssueSeverity.Error,
+          category: IssueCategory.Blocking,
+          impactedEntity: CONTAINER,
+          impactedUsecases: [],
+          params: {propertyName: 'prop-10', propertyId: 0x64},
+        },
+      ]);
+      expect(issue.message).toBe(
+        "Container 0x000003E8 property 'prop-10' (0x00000064) payload " +
+          'fails to parse.',
+      );
+      expect(issue.fixOptions).toBeUndefined();
+    });
+  });
+});

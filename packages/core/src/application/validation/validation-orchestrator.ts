@@ -3,24 +3,37 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import type {IssueFact} from '../../domain/issues/issue-fact.js';
+import type {ValidationIssue} from '../../domain/validation/issue.js';
 import type {ValidationRuleGroup} from '../../domain/validation/validation-rule.js';
-import type {ValidationReport} from '../../domain/validation/validation-report.js';
-import {ValidationReport as ValidationReportClass} from '../../domain/validation/validation-report.js';
-import type {ValidationEngine} from './validation-engine.js';
 import type {ValidationContextBuilder} from './validation-context-builder.js';
+import type {ValidationEngine} from './validation-engine.js';
+
+/** What one validation run found, before rendering. */
+export interface ValidationRun {
+  /**
+   * What the rules found, after preferences, in rule order. Not rendered:
+   * the caller renders the facts (design §3.2 step 5).
+   */
+  readonly facts: IssueFact[];
+  /**
+   * DATA_LOSS issues stored at upload. They already have their text and are
+   * added to the report unchanged (design §3.2 step 6).
+   */
+  readonly storedIssues: ValidationIssue[];
+}
 
 /**
- * Orchestrates a full validation run for a given file and rule group.
+ * Runs validation for one file and rule group.
  *
- * Steps:
- *   1. Compute required entity types from the active rule group
- *   2. Build the FileValidationContext (loading only needed DB tables)
- *   3. Run the engine and collect domain validation issues
- *   4. Load stored DATA_LOSS issues from files.data_loss_issues
- *   5. Merge both sets into a single ValidationReport
+ * Steps (design §3.2):
+ *   1. Collect the required entity types of the group's rules
+ *   2. Build the FileValidationContext, loading only those tables
+ *   3–4. Run the engine: rule facts after preferences
+ *   6. Load the stored DATA_LOSS issues from files.data_loss_issues
  *
- * Using this class avoids duplicating the same orchestration logic in every
- * handler that needs to run validation (ValidateFileQuery, pre-commit, pre-save, etc.).
+ * Step 5, rendering, is done by the caller, which also builds the
+ * ValidationReport.
  */
 export class ValidationOrchestrator {
   constructor(
@@ -31,25 +44,17 @@ export class ValidationOrchestrator {
   async validate(
     fileSystemId: number,
     group: ValidationRuleGroup,
-  ): Promise<ValidationReport> {
+  ): Promise<ValidationRun> {
     const requiredEntityTypes = this.engine.getRequiredEntityTypes(group);
     const context = await this.contextBuilder.fromDb(
       fileSystemId,
       requiredEntityTypes,
     );
-    const engineReport = this.engine.run(context, group);
-
-    // Merge stored DATA_LOSS issues from the upload phase
-    const storedDataLossIssues =
+    const facts = this.engine.run(context, group);
+    const storedIssues =
       await this.contextBuilder.queryRepo.findStoredDataLossIssues(
         fileSystemId,
       );
-
-    if (storedDataLossIssues.length === 0) return engineReport;
-
-    return new ValidationReportClass([
-      ...engineReport.issues,
-      ...storedDataLossIssues,
-    ]);
+    return {facts, storedIssues};
   }
 }

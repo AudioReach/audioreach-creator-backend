@@ -232,7 +232,18 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-001 end to e
     );
     expect(issues).toHaveLength(1);
     expect(issues[0].severity).toBe('ERROR');
-    expect(issues[0].message).toContain(`'${propName}'`);
+    // Rendered by the query renderer with the container's natural ID (§5.8).
+    expect(issues[0].impactedEntity.displayName).toMatch(
+      /^Container 0x[0-9A-F]{8}$/,
+    );
+    expect(issues[0].params.propertyName).toBe(propName);
+    expect(issues[0].message).toBe(
+      `${issues[0].impactedEntity.displayName} is missing required property ` +
+        `'${propName}' (0x${issues[0].params.propertyId
+          .toString(16)
+          .toUpperCase()
+          .padStart(8, '0')}).`,
+    );
     expect(issues[0].fixOptions ?? []).toHaveLength(0);
   });
 });

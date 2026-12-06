@@ -777,6 +777,7 @@ export * from './domain/validation/validation-preferences.js';
 export * from './domain/validation/validation-report.js';
 export * from './domain/validation/validation-rule.js';
 export * from './domain/validation/validation-context.js';
+export * from './domain/validation/fix-command-types.js';
 
 // Validation framework — application ports
 export * from './application/ports/persistence/repositories/validation/validation-preferences.repository.js';

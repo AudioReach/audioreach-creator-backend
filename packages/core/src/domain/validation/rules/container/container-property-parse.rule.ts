@@ -7,12 +7,12 @@ import {
   IssueSeverity,
   deriveCategoryFromSeverity,
 } from '../../../../shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {ValidationIssue} from '../../issue.js';
+import type {IssueFact} from '../../../issues/issue-fact.js';
 import type {ValidationRule} from '../../validation-rule.js';
 import {VALIDATION_RULE_GROUP} from '../../validation-rule.js';
 import type {ContainerValidationContext} from '../../validation-context.js';
-import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 
 /**
  * Tells whether a payload parses against an `elementsStructure`. Supplied by
@@ -30,10 +30,13 @@ export type PayloadParses = (
  * A container property payload must parse according to the
  * `elementsStructure` of its property definition.
  *
+ * Returns issue facts (design §5.8). Container property definitions have no
+ * identity type, so the property is named through `params`.
+ *
  * Groups: SAVE_FILE
  */
 export class ContainerPropertyParseRule implements ValidationRule<ContainerValidationContext> {
-  readonly code = 'ARC-CON-002';
+  readonly code = ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE;
   readonly defaultSeverity = IssueSeverity.Error;
   readonly groups = [VALIDATION_RULE_GROUP.SaveFile];
   readonly requiredEntityTypes = [
@@ -43,8 +46,12 @@ export class ContainerPropertyParseRule implements ValidationRule<ContainerValid
 
   constructor(private readonly payloadParses: PayloadParses) {}
 
-  validate(context: ContainerValidationContext): ValidationIssue[] {
-    const issues: ValidationIssue[] = [];
+  validate(
+    context: ContainerValidationContext,
+  ): IssueFact<typeof ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE>[] {
+    const facts: IssueFact<
+      typeof ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE
+    >[] = [];
 
     for (const container of context.containers) {
       for (const [propDefSystemId, propValue] of container.properties) {
@@ -56,27 +63,20 @@ export class ContainerPropertyParseRule implements ValidationRule<ContainerValid
 
         if (this.payloadParses(payload, propDef.elementsStructure)) continue;
 
-        const containerHex = BinaryUtils.toHexString(container.naturalId);
-        issues.push({
+        facts.push({
           code: this.code,
-          name: 'Container Property Parse Failure',
-          message:
-            `Container (${containerHex}) property '${propDef.name}' ` +
-            `(${BinaryUtils.toHexString(propDef.naturalId)}) payload fails to parse.`,
-          defaultSeverity: this.defaultSeverity,
           severity: this.defaultSeverity,
           category: deriveCategoryFromSeverity(this.defaultSeverity),
           impactedEntity: {
             entityType: ENTITY_TYPE.Container,
             systemId: container.systemId,
-            displayName: containerHex,
           },
           impactedUsecases: [],
-          fixOptions: [],
+          params: {propertyName: propDef.name, propertyId: propDef.naturalId},
         });
       }
     }
 
-    return issues;
+    return facts;
   }
 }

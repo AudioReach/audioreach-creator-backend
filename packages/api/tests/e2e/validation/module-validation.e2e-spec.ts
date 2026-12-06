@@ -111,6 +111,18 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-MOD-005 end to e
     expect(issues).toHaveLength(1);
     expect(issues[0].severity).toBe('ERROR');
     expect(issues[0].fixOptions[0].commandType).toBe('RemoveCkvsCommand');
+    // Rendered by the query renderer with the module's real name (§5.8).
+    const moduleName = issues[0].impactedEntity.displayName as string;
+    expect(moduleName).toMatch(/^Module '.+' \(0x[0-9A-F]{8}\)$/);
+    expect(issues[0].message).toBe(
+      `${moduleName} has a zero-key CKV entry alongside ` +
+        `${issues[0].params.nonZeroCount} non-zero CKV entries.`,
+    );
+    expect(issues[0].relatedEntities.zeroKeyCkv.entityType).toBe('Ckv');
+    expect(issues[0].fixOptions[0].kind).toBe('REMOVE_ZERO_CKV');
+    expect(issues[0].fixOptions[0].description).toBe(
+      `Remove the zero-key CKV entry from ${moduleName}.`,
+    );
   });
 
   it('defaults to SAVE_FILE for an empty body and for no body', async () => {

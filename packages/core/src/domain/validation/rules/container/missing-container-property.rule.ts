@@ -7,12 +7,12 @@ import {
   IssueSeverity,
   deriveCategoryFromSeverity,
 } from '../../../../shared/issues/index.js';
+import {ISSUE_CODE} from '../../../../shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {ValidationIssue} from '../../issue.js';
+import type {IssueFact} from '../../../issues/issue-fact.js';
 import type {ValidationRule} from '../../validation-rule.js';
 import {VALIDATION_RULE_GROUP} from '../../validation-rule.js';
 import type {ContainerValidationContext} from '../../validation-context.js';
-import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 
 /**
  * ARC-CON-001 — Missing Required Container Property
@@ -22,13 +22,16 @@ import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
  * reported. A row with a null payload counts as present; whether a payload
  * parses is ARC-CON-002's concern.
  *
+ * Returns issue facts (design §5.8). Container property definitions have no
+ * identity type, so the property is named through `params`.
+ *
  * Groups: SAVE_FILE
  *
- * fixOptions and impactedUsecases are empty: the fix and the use case
- * lookup depend on functions that do not exist yet (design §8.1).
+ * TODO: add fix options and populate impactedUsecases once the fix command
+ * and use case lookup exist (design §8.1).
  */
 export class MissingContainerPropertyRule implements ValidationRule<ContainerValidationContext> {
-  readonly code = 'ARC-CON-001';
+  readonly code = ISSUE_CODE.CONTAINER_MISSING_PROPERTY;
   readonly defaultSeverity = IssueSeverity.Error;
   readonly groups = [VALIDATION_RULE_GROUP.SaveFile];
   readonly requiredEntityTypes = [
@@ -36,34 +39,29 @@ export class MissingContainerPropertyRule implements ValidationRule<ContainerVal
     ENTITY_TYPE.ContainerPropertyDefinition,
   ] as const;
 
-  validate(context: ContainerValidationContext): ValidationIssue[] {
-    const issues: ValidationIssue[] = [];
+  validate(
+    context: ContainerValidationContext,
+  ): IssueFact<typeof ISSUE_CODE.CONTAINER_MISSING_PROPERTY>[] {
+    const facts: IssueFact<typeof ISSUE_CODE.CONTAINER_MISSING_PROPERTY>[] = [];
 
     for (const container of context.containers) {
       for (const propDef of context.propDefBySystemId.values()) {
         if (container.properties.has(propDef.systemId)) continue;
 
-        const containerHex = BinaryUtils.toHexString(container.naturalId);
-        issues.push({
+        facts.push({
           code: this.code,
-          name: 'Missing Container Property',
-          message:
-            `Container (${containerHex}) is missing required property ` +
-            `'${propDef.name}' (${BinaryUtils.toHexString(propDef.naturalId)}).`,
-          defaultSeverity: this.defaultSeverity,
           severity: this.defaultSeverity,
           category: deriveCategoryFromSeverity(this.defaultSeverity),
           impactedEntity: {
             entityType: ENTITY_TYPE.Container,
             systemId: container.systemId,
-            displayName: containerHex,
           },
           impactedUsecases: [],
-          fixOptions: [],
+          params: {propertyName: propDef.name, propertyId: propDef.naturalId},
         });
       }
     }
 
-    return issues;
+    return facts;
   }
 }
