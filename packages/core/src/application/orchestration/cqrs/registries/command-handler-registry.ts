@@ -277,7 +277,8 @@ export class CommandHandlerRegistry {
     });
 
     this.commandHandlerFactories.set(ApplyChangesCommand, {
-      create: deps => new ApplyChangesHandler(deps.uow),
+      create: deps =>
+        new ApplyChangesHandler(deps.uow, deps.idGeneration, deps.logger),
     });
 
     this.commandHandlerFactories.set(DiscardChangesCommand, {

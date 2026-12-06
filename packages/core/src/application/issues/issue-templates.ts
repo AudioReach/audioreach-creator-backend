@@ -225,11 +225,54 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   }) =>
     `Cannot save the connection from ${name(source)} to ${name(destination)}: ` +
     'one or both subgraphs are not in the resulting use case.',
+
+  [ISSUE_CODE.COMMIT_UC_SUBGRAPH_MISSING]: issue =>
+    `${impacted(issue, 'A use case')} contains subgraphs that will not exist ` +
+    'after the commit. Run routing again or remove them from the use case.',
+
+  [ISSUE_CODE.COMMIT_UC_PAIR_UNSUPPORTED]: issue =>
+    `${impacted(issue, 'A use case')} connects ` +
+    `${name(issue.relatedEntities.source)} to ` +
+    `${name(issue.relatedEntities.destination)}, but no link backs that ` +
+    'direction: it needs a data link from the first to the second, or, if ' +
+    'no data link joins them, a control link.',
+
+  [ISSUE_CODE.COMMIT_ROUTING_REQUIRED]: issue =>
+    `The staged changes break ${impacted(issue, 'a use case')}: it uses ` +
+    'subgraphs or links that are deleted or changed. Run routing again, or ' +
+    'delete the use case, before committing.',
+
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBGRAPH]: issue =>
+    `${impacted(issue, 'A subgraph')} would not be part of any use case after ` +
+    'the commit. Add it to a use case or delete it.',
+
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBSYSTEM]: issue =>
+    `${impacted(issue, 'A subsystem')} would contain no modules after the ` +
+    'commit, directly or in its child subsystems.',
+
+  [ISSUE_CODE.COMMIT_ORPHAN_DATA_LINK]: issue =>
+    `${impacted(issue, 'A data link')} would not be part of any use case ` +
+    'after the commit.',
+
+  [ISSUE_CODE.COMMIT_ORPHAN_CONTROL_LINK]: issue =>
+    `${impacted(issue, 'A control link')} would not be part of any use case ` +
+    'after the commit.',
+
+  [ISSUE_CODE.COMMIT_MANUAL_UC_BROKEN_DEPS]: issue =>
+    issue.impactedEntity
+      ? `The manual edit of ${name(issue.impactedEntity)} refers to subgraphs ` +
+        'or links that will not exist after the commit. Remove the edit and ' +
+        'run routing again.'
+      : 'A manual use case edit refers to a use case that will not exist ' +
+        'after the commit. Remove the edit and run routing again.',
 };
 
 /** Description templates of the fix options. */
 export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
   [ISSUE_CODE.ROUTING_MANUAL_UC_BROKEN_DEPS]: {
+    DELETE_STALE_EDIT: () => 'Remove the stale manual use case edit.',
+  },
+  [ISSUE_CODE.COMMIT_MANUAL_UC_BROKEN_DEPS]: {
     DELETE_STALE_EDIT: () => 'Remove the stale manual use case edit.',
   },
   [ISSUE_CODE.ROUTING_SAME_GKV_CHOICE_REQUIRED]: {

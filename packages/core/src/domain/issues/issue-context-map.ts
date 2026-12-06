@@ -255,6 +255,33 @@ export interface IssueContextMap {
     source: EntityRef<'Subgraph'>;
     destination: EntityRef<'Subgraph'>;
   }>;
+  /** `impactedEntity`: the use case. `subgraphs`: members missing after the commit. */
+  [ISSUE_CODE.COMMIT_UC_SUBGRAPH_MISSING]: CodeContext<{subgraphs: Subgraphs}>;
+  /**
+   * `impactedEntity`: the use case. No data link runs from `source` to
+   * `destination`, and either a data link runs the other way or no control
+   * link joins them.
+   */
+  [ISSUE_CODE.COMMIT_UC_PAIR_UNSUPPORTED]: CodeContext<{
+    source: EntityRef<'Subgraph'>;
+    destination: EntityRef<'Subgraph'>;
+  }>;
+  /**
+   * `impactedEntity`: the committed use case that the commit breaks. The lists
+   * hold the staged deletions that break it; they are empty when the cause is
+   * an update (for example a link moved to other ports).
+   */
+  [ISSUE_CODE.COMMIT_ROUTING_REQUIRED]: MissingComponents;
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBGRAPH]: CodeContext;
+  [ISSUE_CODE.COMMIT_ORPHAN_SUBSYSTEM]: CodeContext;
+  [ISSUE_CODE.COMMIT_ORPHAN_DATA_LINK]: CodeContext;
+  [ISSUE_CODE.COMMIT_ORPHAN_CONTROL_LINK]: CodeContext;
+  /** Same roles and fix option as `ROUTING_MANUAL_UC_BROKEN_DEPS`. */
+  [ISSUE_CODE.COMMIT_MANUAL_UC_BROKEN_DEPS]: CodeContext<
+    MissingComponents['relatedEntities'],
+    NoContext,
+    {DELETE_STALE_EDIT: Context}
+  >;
 }
 
 /** An issue code that is produced as a fact. */

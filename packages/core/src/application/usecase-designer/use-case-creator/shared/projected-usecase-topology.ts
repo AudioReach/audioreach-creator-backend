@@ -27,18 +27,18 @@ import {
   candidatePairs,
   candidateSubgraphSystemIds,
   directedPairKey,
-  unorderedPairKey,
 } from './usecase-topology.js';
+import {
+  buildUsecaseCoverage,
+  type UsecaseCoverage,
+} from './orphan-predicates.js';
 
 /**
  * Session-wide read model composed from committed UCs and finalized routing changes.
  * Unlike `UsecaseStructuralChange`, this contains no persistence delta for one aggregate.
  */
-export interface ProjectedUsecaseTopology {
+export interface ProjectedUsecaseTopology extends UsecaseCoverage {
   readonly usecases: readonly UseCase[];
-  readonly subgraphSystemIds: ReadonlySet<number>;
-  readonly directedPairKeys: ReadonlySet<string>;
-  readonly unorderedPairKeys: ReadonlySet<string>;
 }
 
 function cloneUsecase(
@@ -346,28 +346,5 @@ export function buildProjectedUsecaseTopology(
   const usecases = [...projected.values()].sort(
     (left, right) => left.systemId - right.systemId,
   );
-  const subgraphSystemIds = new Set<number>();
-  const directedPairKeys = new Set<string>();
-  const unorderedPairKeys = new Set<string>();
-  for (const usecase of usecases) {
-    for (const systemId of usecase.subgraphSystemIds)
-      subgraphSystemIds.add(systemId);
-    for (const pair of usecase.subgraphPairs) {
-      directedPairKeys.add(
-        directedPairKey(pair.sourceSubgraphSystemId, pair.destSubgraphSystemId),
-      );
-      unorderedPairKeys.add(
-        unorderedPairKey(
-          pair.sourceSubgraphSystemId,
-          pair.destSubgraphSystemId,
-        ),
-      );
-    }
-  }
-  return {
-    usecases,
-    subgraphSystemIds,
-    directedPairKeys,
-    unorderedPairKeys,
-  };
+  return {usecases, ...buildUsecaseCoverage(usecases)};
 }

@@ -11,3 +11,8 @@ export function compareNumberArrays(a: number[], b: number[]): number {
   }
   return a.length - b.length;
 }
+
+/** The distinct ids, in ascending order. */
+export function sortedUnique(ids: Iterable<number>): number[] {
+  return [...new Set(ids)].sort((left, right) => left - right);
+}

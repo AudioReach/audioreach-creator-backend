@@ -33,6 +33,12 @@ export * from './application/shared/base-command.js';
 export * from './application/shared/base-query.js';
 export * from './application/ports/persistence/unit-of-work.js';
 export * from './application/ports/persistence/unit-of-work-factory.js';
+export type {
+  CommitGraphState,
+  CommitProjection,
+  CommitProjectionQuery,
+  CommitUsecaseView,
+} from './application/ports/persistence/commit-projection-query.js';
 export * from './application/ports/persistence/batch-read.js';
 export * from './domain/identity/entity-identity.js';
 export * from './application/ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
@@ -822,3 +828,5 @@ export * from './application/usecase-designer/use-case-creator/create-usecases/c
 export * from './application/usecase-designer/use-case-creator/create-manual-usecases/create-manual-usecases.command.js';
 export * from './application/usecase-designer/use-case-creator/delete-stale-manual-usecase-edit/delete-stale-manual-usecase-edit.command.js';
 export * from './application/usecase-designer/use-case-creator/resolve-same-gkv-collision/resolve-same-gkv-collision.command.js';
+export {computeOrphanSubsystemSystemIds} from './application/usecase-designer/use-case-creator/shared/compute-orphan-subsystems.js';
+export type {SubsystemParent} from './application/usecase-designer/use-case-creator/shared/compute-orphan-subsystems.js';

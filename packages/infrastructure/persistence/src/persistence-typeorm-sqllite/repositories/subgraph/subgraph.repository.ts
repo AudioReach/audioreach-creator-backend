@@ -21,6 +21,7 @@ import type {
 } from '@arc/core';
 import {
   ENTITY_TYPE,
+  Sgkv,
   Subgraph,
   SubgraphPropertyData,
   SubgraphPropertyDefinition,
@@ -43,6 +44,7 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
   private readonly subgraphFetcher: SubgraphOverlayFetcher;
   private readonly propertyDefinitionFetcher: SubgraphPropertyDefinitionFetcher;
   private readonly vcpmDataFetcher: SubgraphVcpmDataFetcher;
+  private readonly sgkvFetcher: SubgraphSgkvFetcher;
   /** Query reads, run on the unit-of-work manager. */
   private readonly queries: DbSubgraphQueryService;
 
@@ -53,11 +55,12 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
     private readonly idGeneration: IdGenerationPort,
   ) {
     const editActionsQs = new EditActionsQueryService(manager);
+    this.sgkvFetcher = new SubgraphSgkvFetcher(manager, editActionsQs);
     this.subgraphFetcher = new SubgraphOverlayFetcher(
       manager,
       editActionsQs,
       new SubgraphPropertyDataFetcher(manager, editActionsQs),
-      new SubgraphSgkvFetcher(manager, editActionsQs),
+      this.sgkvFetcher,
     );
     this.propertyDefinitionFetcher = new SubgraphPropertyDefinitionFetcher(
       manager,
@@ -502,6 +505,67 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
         );
       }
     }
+  }
+
+  async findSgkvs(
+    fileSystemId: number,
+    subgraphSystemIds: readonly number[],
+  ): Promise<ReadonlyMap<number, readonly Sgkv[]>> {
+    const bySubgraph = new Map<number, Sgkv[]>();
+    if (subgraphSystemIds.length === 0) return bySubgraph;
+    const rows = await this.sgkvFetcher.fetchMany(
+      fileSystemId,
+      this.uow.getWriteContext().session.sessionId,
+      [...subgraphSystemIds],
+    );
+    for (const row of rows) {
+      const sgkvs = bySubgraph.get(row.subgraphSystemId) ?? [];
+      sgkvs.push(
+        new Sgkv({
+          systemId: row.systemId,
+          valueDefinitionSystemIds: row.values.map(
+            value => value.valueDefSystemId,
+          ),
+        }),
+      );
+      bySubgraph.set(row.subgraphSystemId, sgkvs);
+    }
+    return bySubgraph;
+  }
+
+  async addSgkv(
+    subgraphSystemId: number,
+    valueDefinitionSystemIds: readonly number[],
+  ): Promise<number> {
+    const {session} = this.uow.getWriteContext();
+    const sgkvSystemId = await this.idGeneration.getNextId(
+      session.fileSystemId,
+    );
+    await this.writer.writeCreate(
+      {
+        targetTable: ENTITY_NAMES.Sgkv,
+        targetSystemId: sgkvSystemId,
+        aggregateId: subgraphSystemId,
+        payload: {subgraphSystemId},
+      },
+      session.sessionId,
+      this.manager,
+    );
+    for (const valueDefSystemId of valueDefinitionSystemIds) {
+      await this.writer.writeCreate(
+        {
+          targetTable: ENTITY_NAMES.SgkvValues,
+          targetSystemId: await this.idGeneration.getNextId(
+            session.fileSystemId,
+          ),
+          aggregateId: subgraphSystemId,
+          payload: {sgkvSystemId, valueDefSystemId},
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+    return sgkvSystemId;
   }
 
   private hydrate(

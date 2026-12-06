@@ -6,6 +6,17 @@
 import type {EntityRef} from '../../../../domain/identity/entity-identity.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
+import {
+  controlLinkSet,
+  dataLinkRef,
+  dataLinkSet,
+  subgraphPath,
+  subgraphRef,
+  subgraphSet,
+  usecaseRef,
+  usecaseSet,
+  valueSet,
+} from '../../../issues/entity-refs.js';
 import {ISSUE_CODE} from '../../../../shared/issues/operational-codes.js';
 import {IssueSeverity} from '../../../../shared/issues/severity.js';
 import type {
@@ -62,50 +73,6 @@ export type InterUsecaseLinkType =
 
 function sortedIds(ids: Iterable<number>): number[] {
   return [...ids].sort((left, right) => left - right);
-}
-
-function subgraphRef(systemId: number): EntityRef<'Subgraph'> {
-  return {entityType: ENTITY_TYPE.Subgraph, systemId};
-}
-
-function dataLinkRef(systemId: number): EntityRef<'DataLink'> {
-  return {entityType: ENTITY_TYPE.DataLink, systemId};
-}
-
-function usecaseRef(systemId: number): EntityRef<'UseCase'> {
-  return {entityType: ENTITY_TYPE.UseCase, systemId};
-}
-
-/** Subgraph refs in the given order, e.g. a path or a cycle. */
-function subgraphPath(ids: readonly number[]): EntityRef<'Subgraph'>[] {
-  return ids.map(id => subgraphRef(id));
-}
-
-/** Subgraph refs, deduplicated and sorted by systemId. */
-function subgraphSet(ids: Iterable<number>): EntityRef<'Subgraph'>[] {
-  return sortedIds(new Set(ids)).map(id => subgraphRef(id));
-}
-
-function dataLinkSet(ids: Iterable<number>): EntityRef<'DataLink'>[] {
-  return sortedIds(new Set(ids)).map(id => dataLinkRef(id));
-}
-
-function controlLinkSet(ids: Iterable<number>): EntityRef<'ControlLink'>[] {
-  return sortedIds(new Set(ids)).map(systemId => ({
-    entityType: ENTITY_TYPE.ControlLink,
-    systemId,
-  }));
-}
-
-function valueSet(ids: Iterable<number>): EntityRef<'ValueDefinition'>[] {
-  return sortedIds(new Set(ids)).map(systemId => ({
-    entityType: ENTITY_TYPE.ValueDefinition,
-    systemId,
-  }));
-}
-
-function usecaseSet(ids: Iterable<number>): EntityRef<'UseCase'>[] {
-  return sortedIds(new Set(ids)).map(id => usecaseRef(id));
 }
 
 interface CollisionTopologyDetails {

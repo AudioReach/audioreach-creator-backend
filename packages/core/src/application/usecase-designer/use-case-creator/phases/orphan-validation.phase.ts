@@ -13,6 +13,11 @@ import {
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import {buildProjectedUsecaseTopology} from '../shared/projected-usecase-topology.js';
 import {candidateSubgraphSystemIds} from '../shared/usecase-topology.js';
+import {
+  isOrphanControlLink,
+  isOrphanDataLink,
+  isOrphanSubgraph,
+} from '../shared/orphan-predicates.js';
 import type {RoutingContext} from '../contracts/routing-context.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {
@@ -74,7 +79,7 @@ function subgraphOrphans(
     const systemId = item.subgraph.systemId;
     if (
       !isolatedSystemIds.has(systemId) &&
-      topology.subgraphSystemIds.has(systemId)
+      !isOrphanSubgraph(systemId, topology)
     )
       continue;
     const issues: IssueFact[] = [RoutingIssueFactory.orphanSubgraph(systemId)];
@@ -184,8 +189,7 @@ export class OrphanValidationPhase {
     }
 
     for (const link of context.input.graphSnapshot.overlayDataLinks) {
-      const key = `${link.sourceSubgraphSystemId}>${link.destSubgraphSystemId}`;
-      if (topology.directedPairKeys.has(key)) continue;
+      if (!isOrphanDataLink(link, topology)) continue;
       local.push({
         candidate: {kind: ORPHAN_KIND.DataLink, systemId: link.systemId},
         issues: [RoutingIssueFactory.orphanDataLink(link.systemId)],
@@ -194,10 +198,7 @@ export class OrphanValidationPhase {
     }
 
     for (const link of context.input.graphSnapshot.overlayControlLinks) {
-      const key = [link.sourceSubgraphSystemId, link.destSubgraphSystemId]
-        .sort((left, right) => left - right)
-        .join('>');
-      if (topology.unorderedPairKeys.has(key)) continue;
+      if (!isOrphanControlLink(link, topology)) continue;
       local.push({
         candidate: {kind: ORPHAN_KIND.ControlLink, systemId: link.systemId},
         issues: [RoutingIssueFactory.orphanControlLink(link.systemId)],

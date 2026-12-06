@@ -38,6 +38,7 @@ import {createUseCaseQueryService} from '../../queries/usecase/create-usecase-qu
 import {UseCaseQueryMappers} from '../../queries/usecase/usecase-query-mappers.js';
 import type {UseCaseSubgraphBase} from '../../entity-schema/usecase-data/use-case-subgraph.schema.js';
 import type {UseCaseSubgraphPairBase} from '../../entity-schema/usecase-data/use-case-subgraph-pair.schema.js';
+import {parseReferencedComponents} from './usecase-edit-payload.js';
 
 export class TypeOrmUsecaseRepository implements UsecaseRepository {
   private readonly ucFetcher: UsecaseOverlayFetcher;
@@ -148,7 +149,7 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
         action.operation === CHANGE_OPERATION.Create
           ? CHANGE_OPERATION.Create
           : CHANGE_OPERATION.Update,
-      referencedComponents: this.parseReferencedComponents(
+      referencedComponents: parseReferencedComponents(
         action.newValue as Record<string, unknown>,
       ),
     }));
@@ -600,39 +601,5 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
         row.sourceSubgraphSystemId === sourceSubgraphSystemId &&
         row.destSubgraphSystemId === destSubgraphSystemId,
     );
-  }
-
-  private parseReferencedComponents(
-    value: Record<string, unknown>,
-  ): ActiveManualUsecaseEdit['referencedComponents'] {
-    const referencedComponents = value.referencedComponents;
-    if (
-      referencedComponents === null ||
-      typeof referencedComponents !== 'object' ||
-      Array.isArray(referencedComponents)
-    ) {
-      return null;
-    }
-
-    const payload = referencedComponents as Record<string, unknown>;
-    const isNumberArray = (candidate: unknown): candidate is number[] =>
-      Array.isArray(candidate) &&
-      candidate.every(
-        item => typeof item === 'number' && Number.isSafeInteger(item),
-      );
-
-    if (
-      !isNumberArray(payload.sgSystemIds) ||
-      !isNumberArray(payload.dataLinkSystemIds) ||
-      !isNumberArray(payload.controlLinkSystemIds)
-    ) {
-      return null;
-    }
-
-    return {
-      sgSystemIds: [...payload.sgSystemIds],
-      dataLinkSystemIds: [...payload.dataLinkSystemIds],
-      controlLinkSystemIds: [...payload.controlLinkSystemIds],
-    };
   }
 }

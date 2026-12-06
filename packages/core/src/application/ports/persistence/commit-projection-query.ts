@@ -1,0 +1,72 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+import type {ControlLink} from '../../../domain/entities/usecase-data/links/control-link.js';
+import type {DataLink} from '../../../domain/entities/usecase-data/links/data-link.js';
+import type {SubgraphPair} from '../../../domain/entities/usecase-data/usecase/usecase.js';
+import type {UsecaseType} from '../../../domain/entities/usecase-data/usecase/usecase-type.js';
+import type {
+  ActiveManualUsecaseEdit,
+  UsecaseSgkvAssignment,
+} from './repositories/usecase/usecase.repository.js';
+
+/** A use case as the commit checks see it: type, members and pairs. */
+export interface CommitUsecaseView {
+  readonly systemId: number;
+  readonly type: UsecaseType;
+  readonly subgraphSystemIds: readonly number[];
+  readonly pairs: readonly SubgraphPair[];
+}
+
+/**
+ * The routing-relevant graph of one file in one state.
+ *
+ * Links are the ones routing reads: data links of type Normal or Ec and
+ * control links of type Normal, between two different subgraphs. Their
+ * subgraph endpoints are resolved.
+ */
+export interface CommitGraphState {
+  readonly subgraphSystemIds: readonly number[];
+  readonly dataLinks: readonly DataLink[];
+  readonly controlLinks: readonly ControlLink[];
+  readonly usecases: readonly CommitUsecaseView[];
+  readonly orphanSubsystemSystemIds: readonly number[];
+}
+
+/**
+ * What a commit changes, read before it is applied.
+ *
+ * `before` is the committed state. `after` is the committed state plus the
+ * STAGED edit actions only; UNSTAGED rows are never read. All id lists are
+ * sorted ascending.
+ */
+export interface CommitProjection {
+  readonly fileSystemId: number;
+  readonly before: CommitGraphState;
+  readonly after: CommitGraphState;
+  readonly stagedUsecaseSystemIds: {
+    readonly created: readonly number[];
+    readonly updated: readonly number[];
+    readonly deleted: readonly number[];
+  };
+  readonly stagedDeletions: {
+    readonly subgraphSystemIds: readonly number[];
+    readonly dataLinkSystemIds: readonly number[];
+    readonly controlLinkSystemIds: readonly number[];
+  };
+  /** STAGED MANUAL UseCase CREATE/UPDATE actions, `usecase` read from `after`. */
+  readonly activeManualUsecaseEdits: readonly ActiveManualUsecaseEdit[];
+  /** SGKV assignments carried by the final STAGED payload of each kept use case. */
+  readonly stagedSgkvAssignments: readonly UsecaseSgkvAssignment[];
+  /** Value ids referenced by the assignments that do not exist in `after`. */
+  readonly missingValueDefinitionSystemIds: readonly number[];
+  /** Key systemId of each referenced value that exists in `after`. */
+  readonly keySystemIdByValueDefinitionSystemId: ReadonlyMap<number, number>;
+}
+
+/** Reads the projection of the active session's STAGED changes. */
+export interface CommitProjectionQuery {
+  load(): Promise<CommitProjection>;
+}
