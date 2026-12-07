@@ -622,6 +622,15 @@ export * from './application/file-operations/upload-file/models/parsed-awsp.js';
 export * from './application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 export * from './application/file-operations/download-file/download-file.query.js';
 export * from './application/file-operations/download-file/download-file.handler.js';
+
+// Test API - verify saved files (test-only API)
+export * from './application/test-api/verify-saved-files/verify-saved-files.query.js';
+export * from './application/test-api/verify-saved-files/verify-saved-files.handler.js';
+export * from './application/test-api/verify-saved-files/dto/verify-saved-files.dto.js';
+export * from './application/test-api/verify-saved-files/services/acdb-buffer-comparator.js';
+export * from './application/test-api/verify-saved-files/services/awsp-file-comparator.js';
+export {formatFileDifference} from './application/test-api/verify-saved-files/services/file-difference.js';
+
 export * from './application/project/project-file-properties.query.js';
 export * from './application/project/project-file-properties.handler.js';
 export * from './application/project/dto/project-dto.js';
@@ -643,10 +652,8 @@ export * from './application/file-operations/upload-file/services/acdb-chunk-par
 export * from './application/file-operations/upload-file/services/acdb-chunk-parsers/tagged-module-map-chunk-parser.js';
 export * from './application/file-operations/upload-file/services/acdb-parser.js';
 export * from './application/file-operations/upload-file/services/acdb-file-orchestrator.js';
-export * from './application/file-operations/upload-file/services/acdb-buffer-comparator.js';
 export * from './application/file-operations/upload-file/services/awsp-parser.js';
 export * from './application/file-operations/upload-file/services/awsp-file-orchestrator.js';
-export * from './application/file-operations/upload-file/services/awsp-file-comparator.js';
 export * from './application/file-operations/upload-file/upload-file.command.js';
 export * from './application/file-operations/upload-file/upload-file.handler.js';
 

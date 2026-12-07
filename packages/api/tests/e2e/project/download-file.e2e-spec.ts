@@ -301,8 +301,8 @@ describe.skip('Download File E2E (GET /arc-api/v1/projects/:projectId/download-f
         awspComparisonResult,
       );
       const totalMismatches =
-        acdbComparisonResult.mismatches.length +
-        awspComparisonResult.mismatches.length;
+        acdbComparisonResult.differences.length +
+        awspComparisonResult.differences.length;
 
       if (totalMismatches > 0) {
         const reportsDir = join(__dirname, '../../../logs/comparison-reports');
@@ -310,14 +310,14 @@ describe.skip('Download File E2E (GET /arc-api/v1/projects/:projectId/download-f
         const reportPath = join(reportsDir, `comparison-${Date.now()}.txt`);
         await fs.writeFile(reportPath, report);
         throw new Error(
-          `ACDB/AWSP round-trip mismatches detected ` +
-            `(acdb: ${acdbComparisonResult.mismatches.length}, awsp: ${awspComparisonResult.mismatches.length}). ` +
+          `ACDB/AWSP round-trip differences detected ` +
+            `(acdb: ${acdbComparisonResult.differences.length}, awsp: ${awspComparisonResult.differences.length}). ` +
             `See full report at: ${reportPath}`,
         );
       }
 
-      expect(acdbComparisonResult.equal).toBe(true);
-      expect(awspComparisonResult.equal).toBe(true);
+      expect(acdbComparisonResult.differences).toEqual([]);
+      expect(awspComparisonResult.differences).toEqual([]);
     } finally {
       await fs.unlink(tempAcdbPath).catch(() => {});
       await fs.unlink(tempAwspPath).catch(() => {});

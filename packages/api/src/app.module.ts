@@ -26,6 +26,7 @@ import {ModuleDefinitionModule} from './presentation/rest/modules/definition/mod
 import {SpfCustomModuleSchemaModule} from './presentation/rest/modules/definition/spf-custom-module-schema/spf-custom-module-schema.module.js';
 import {RequestLoggerMiddleware} from './infrastructure-wrapper/middleware/request-logger.middleware.js';
 import {LogModule} from './presentation/rest/modules/logging/logging.module.js';
+import {TestApiModule} from './presentation/rest/modules/test-api/test-api.module.js';
 import {ProjectLogContextGuard} from './guards/project-log-context.guard.js';
 
 @Module({
@@ -51,6 +52,7 @@ import {ProjectLogContextGuard} from './guards/project-log-context.guard.js';
     ControlLinkModule,
     SubgraphLinkModule,
     LogModule,
+    TestApiModule,
   ],
 
   controllers: [],
