@@ -40,6 +40,8 @@ import {ValidateFileQuery} from '../../../validation/queries/validate-file.query
 import {ValidateFileQueryHandler} from '../../../validation/queries/validate-file.handler.js';
 import {DownloadFileQuery} from '../../../file-operations/download-file/download-file.query.js';
 import {DownloadFileHandler} from '../../../file-operations/download-file/download-file.handler.js';
+import {VerifySavedFilesQuery} from '../../../test-api/verify-saved-files/verify-saved-files.query.js';
+import {VerifySavedFilesHandler} from '../../../test-api/verify-saved-files/verify-saved-files.handler.js';
 import {ProjectFilePropertiesQuery} from '../../../project/project-file-properties.query.js';
 import {ProjectFilePropertiesHandler} from '../../../project/project-file-properties.handler.js';
 import {GetAllKeyDefinitionsQuery} from '../../../definition/key-definition/get-all/get-all-key-definitions.query.js';
@@ -226,6 +228,11 @@ export class QueryHandlerRegistry {
           deps.logger,
           deps.profiler,
         ),
+    });
+
+    this.queryHandlerFactories.set(VerifySavedFilesQuery, {
+      create: (deps: QueryHandlerDependencies) =>
+        new VerifySavedFilesHandler(deps.fileSystem, deps.logger),
     });
 
     this.queryHandlerFactories.set(ProjectFilePropertiesQuery, {

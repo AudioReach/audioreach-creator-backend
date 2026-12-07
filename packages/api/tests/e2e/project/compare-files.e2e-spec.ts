@@ -6,7 +6,7 @@
 /**
  * Debug diagnostic spec — performs a full upload → download → compare round-trip
  * and reports any differences between the original fixture files and the downloaded
- * output. Does NOT fail on mismatches — it only reports them for investigation.
+ * output. Does NOT fail on differences — it only reports them for investigation.
  *
  * Skipped by default so it never runs in CI or PR checks.
  * Opt in locally via:
@@ -148,18 +148,18 @@ debugDescribe(
 
         const report = buildMismatchReport(acdbResult, awspResult);
         const totalMismatches =
-          acdbResult.mismatches.length + awspResult.mismatches.length;
+          acdbResult.differences.length + awspResult.differences.length;
 
         await fs.writeFile(reportPath, report);
         process.stdout.write(report + '\n');
 
         if (totalMismatches === 0) {
           process.stdout.write(
-            '\n[compare-files] ✓ Round-trip is clean — no mismatches found.\n',
+            '\n[compare-files] ✓ Round-trip is clean — no differences found.\n',
           );
         } else {
           process.stdout.write(
-            `\n[compare-files] ✗ ${totalMismatches} mismatch(es) found. Full report: ${reportPath}\n`,
+            `\n[compare-files] ✗ ${totalMismatches} difference(s) found. Full report: ${reportPath}\n`,
           );
         }
       } finally {

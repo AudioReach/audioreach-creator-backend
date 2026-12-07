@@ -3,79 +3,69 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import {AwspParser} from './awsp-parser.js';
+import {AwspParser} from '../../../file-operations/upload-file/services/awsp-parser.js';
 import {
   DEFINITION_BLOCK_NAMES,
   FILE_NAMES,
   FILE_EXTENSIONS,
-} from '../../shared/constants/definition-block-names.js';
+} from '../../../file-operations/shared/constants/definition-block-names.js';
 import type {FileSystemPort} from '../../../ports/file-system/file-system.port.js';
-import type {PathRef} from '../../shared/utils/file-ref.js';
+import type {PathRef} from '../../../file-operations/shared/utils/file-ref.js';
 import type {
   JsonValue,
   JsonObject,
 } from '../../../../shared/types/json-types.js';
-
-/**
- * A single semantic difference found while comparing two parsed AWSP files.
- */
-export interface AwspComparisonMismatch {
-  /** Which JSON block the mismatch belongs to, e.g. "awsp:keys" or "awsp:configuration". */
-  domain: string;
-  /** Human-readable description including a path to the differing element. */
-  detail: string;
-}
+import type {FileDifference} from '../dto/verify-saved-files.dto.js';
+import {added, keyed, modified, removed} from './file-difference.js';
 
 /**
  * Result of comparing two AWSP files at the raw JSON level.
  */
 export interface AwspComparisonResult {
-  /** True when no domain reported any mismatch. */
-  equal: boolean;
-  /** All mismatches found across definitions.json and configuration.json. */
-  mismatches: AwspComparisonMismatch[];
+  /** Every difference found across definitions.json and configuration.json. */
+  differences: FileDifference[];
   /**
    * Informational notes about known gaps (e.g. AwspFileSerializer.serialize()
-   * currently emitting empty JSON files) — do not affect `equal`.
+   * currently emitting empty JSON files). These are not differences.
    */
   unsupportedDomainNotes: string[];
 }
 
 /**
- * Compare two AWSP files (upload vs. re-download) by diffing the raw JSON
+ * Compare an original AWSP file with a saved one by diffing the raw JSON
  * content of definitions.json and configuration.json inside each ZIP payload.
  *
  * Deliberately does NOT go through {@link AwspParser.parseDefinitions} or
  * `Configuration.fromJSON()` — those run the data through zod schemas that
  * can silently coerce types, apply defaults, or drop unrecognized fields,
- * which would hide a real round-trip regression. Only
+ * which would hide a real save regression. Only
  * {@link AwspParser.parseEnvelope} is reused (pure binary-envelope unwrapping,
  * no data validation) to get at the ZIP payload; everything after that is
  * read as plain JSON and diffed structurally.
  *
  * Array blocks (keys, tags, spfProperties, driverProperties, spfModules,
- * driverModules, vcpmModuleDefinitions, processors, containerTypes) are
+ * driverModules, vcpmModules, processors, containerTypes) are
  * matched by their `id` field rather than array index, since ordering is not
- * guaranteed to match between the original and re-downloaded file.
+ * guaranteed to match between the original and saved file.
  */
 export async function compareAwspFiles(
   fileSystem: FileSystemPort,
   originalAwspRef: PathRef,
-  downloadedAwspRef: PathRef,
+  savedAwspRef: PathRef,
 ): Promise<AwspComparisonResult> {
   const parser = new AwspParser();
 
-  const [originalUnzipDir, downloadedUnzipDir] = await Promise.all([
+  const [originalUnzipDir, savedUnzipDir] = await Promise.all([
     unzipAwspToTempFolder(fileSystem, parser, originalAwspRef, 'original'),
-    unzipAwspToTempFolder(fileSystem, parser, downloadedAwspRef, 'downloaded'),
+    unzipAwspToTempFolder(fileSystem, parser, savedAwspRef, 'saved'),
   ]);
 
   try {
     const [
       originalDefinitions,
-      downloadedDefinitions,
+      savedDefinitions,
       originalConfiguration,
-      downloadedConfiguration,
+      savedConfiguration,
     ] = await Promise.all([
       readJsonFile(
         fileSystem,
@@ -83,7 +73,7 @@ export async function compareAwspFiles(
       ),
       readJsonFile(
         fileSystem,
-        fileSystem.joinPath(downloadedUnzipDir, FILE_NAMES.DEFINITIONS_JSON),
+        fileSystem.joinPath(savedUnzipDir, FILE_NAMES.DEFINITIONS_JSON),
       ),
       readJsonFile(
         fileSystem,
@@ -91,7 +81,7 @@ export async function compareAwspFiles(
       ),
       readJsonFile(
         fileSystem,
-        fileSystem.joinPath(downloadedUnzipDir, FILE_NAMES.CONFIGURATION_JSON),
+        fileSystem.joinPath(savedUnzipDir, FILE_NAMES.CONFIGURATION_JSON),
       ),
     ]);
 
@@ -101,83 +91,82 @@ export async function compareAwspFiles(
           compareDefinitionBlock(
             blockName,
             originalDefinitions,
-            downloadedDefinitions,
+            savedDefinitions,
           ),
         ),
       ),
       Promise.resolve(
-        compareConfiguration(originalConfiguration, downloadedConfiguration),
+        compareConfiguration(originalConfiguration, savedConfiguration),
       ),
     ]);
-    const mismatches: AwspComparisonMismatch[] = results.flat();
+    const differences: FileDifference[] = results.flat();
 
     const unsupportedDomainNotes: string[] = [];
     if (
-      Object.keys(downloadedDefinitions).length === 0 &&
+      Object.keys(savedDefinitions).length === 0 &&
       Object.keys(originalDefinitions).length > 0
     ) {
       unsupportedDomainNotes.push(
-        'AWSP definitions.json is empty in the downloaded file — the download ' +
+        'AWSP definitions.json is empty in the saved file — the save ' +
           'pipeline does not currently serialize AWSP definitions (known gap, not a regression).',
       );
     }
     if (
-      Object.keys(downloadedConfiguration).length === 0 &&
+      Object.keys(savedConfiguration).length === 0 &&
       Object.keys(originalConfiguration).length > 0
     ) {
       unsupportedDomainNotes.push(
-        'AWSP configuration.json is empty in the downloaded file — the download ' +
+        'AWSP configuration.json is empty in the saved file — the save ' +
           'pipeline does not currently serialize AWSP configuration (known gap, not a regression).',
       );
     }
 
     return {
-      equal: mismatches.length === 0,
-      mismatches,
+      differences,
       unsupportedDomainNotes,
     };
   } finally {
     fileSystem.deleteDirectory(originalUnzipDir);
-    fileSystem.deleteDirectory(downloadedUnzipDir);
+    fileSystem.deleteDirectory(savedUnzipDir);
   }
 }
 
 function compareDefinitionBlock(
   blockName: string,
   originalDefinitions: JsonObject,
-  downloadedDefinitions: JsonObject,
-): AwspComparisonMismatch[] {
-  const mismatches: AwspComparisonMismatch[] = [];
+  savedDefinitions: JsonObject,
+): FileDifference[] {
+  const differences: FileDifference[] = [];
   diffJsonArray(
     `awsp:${blockName}`,
     blockName,
     asArray(originalDefinitions[blockName]),
-    asArray(downloadedDefinitions[blockName]),
-    mismatches,
+    asArray(savedDefinitions[blockName]),
+    differences,
   );
-  return mismatches;
+  return differences;
 }
 
 function compareConfiguration(
   originalConfiguration: JsonObject,
-  downloadedConfiguration: JsonObject,
-): AwspComparisonMismatch[] {
-  const mismatches: AwspComparisonMismatch[] = [];
+  savedConfiguration: JsonObject,
+): FileDifference[] {
+  const differences: FileDifference[] = [];
   diffJsonObject(
     'awsp:configuration',
     'configuration',
     originalConfiguration,
-    downloadedConfiguration,
-    mismatches,
+    savedConfiguration,
+    differences,
   );
-  return mismatches;
+  return differences;
 }
 
 async function unzipAwspToTempFolder(
   fileSystem: FileSystemPort,
   parser: AwspParser,
   awspRef: PathRef,
-  label: 'original' | 'downloaded',
+  label: 'original' | 'saved',
 ): Promise<string> {
   const bytes = await fileSystem.readAll(awspRef);
   const {zipData} = parser.parseEnvelope(bytes);
@@ -239,33 +228,25 @@ function deepEqualJson(a: JsonValue, b: JsonValue): boolean {
   return false;
 }
 
-function shortJson(value: JsonValue): string {
-  const text = JSON.stringify(value);
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text;
-}
-
 function diffJsonValue(
   domain: string,
   path: string,
   a: JsonValue,
   b: JsonValue,
-  mismatches: AwspComparisonMismatch[],
+  differences: FileDifference[],
 ): void {
   if (deepEqualJson(a, b)) return;
 
   if (Array.isArray(a) && Array.isArray(b)) {
-    diffJsonArray(domain, path, a, b, mismatches);
+    diffJsonArray(domain, path, a, b, differences);
     return;
   }
   if (isPlainObject(a) && isPlainObject(b)) {
-    diffJsonObject(domain, path, a, b, mismatches);
+    diffJsonObject(domain, path, a, b, differences);
     return;
   }
 
-  mismatches.push({
-    domain,
-    detail: `${path}: value differs (original=${shortJson(a)}, downloaded=${shortJson(b)})`,
-  });
+  differences.push(modified(domain, path, a, b));
 }
 
 function diffJsonObject(
@@ -273,28 +254,18 @@ function diffJsonObject(
   path: string,
   a: JsonObject,
   b: JsonObject,
-  mismatches: AwspComparisonMismatch[],
+  differences: FileDifference[],
 ): void {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) {
     const childPath = `${path}.${key}`;
-    const inA = key in a;
-    const inB = key in b;
-    if (!inA) {
-      mismatches.push({
-        domain,
-        detail: `${childPath} present only in downloaded file`,
-      });
-      continue;
+    if (!(key in a)) {
+      differences.push(added(domain, childPath, b[key]));
+    } else if (key in b) {
+      diffJsonValue(domain, childPath, a[key], b[key], differences);
+    } else {
+      differences.push(removed(domain, childPath, a[key]));
     }
-    if (!inB) {
-      mismatches.push({
-        domain,
-        detail: `${childPath} present only in original file`,
-      });
-      continue;
-    }
-    diffJsonValue(domain, childPath, a[key], b[key], mismatches);
   }
 }
 
@@ -302,9 +273,13 @@ function isKeyedEntity(v: JsonValue): v is JsonObject {
   return isPlainObject(v) && 'id' in v;
 }
 
+const HEX_ID = /^0x[\da-f]+$/i;
+
+/** The entity's `id`, with hex ids in lowercase so paths are canonical. */
 function entityId(entity: JsonObject): string {
   const id = entity['id'];
-  return typeof id === 'string' ? id : JSON.stringify(id);
+  if (typeof id !== 'string') return JSON.stringify(id);
+  return HEX_ID.test(id) ? id.toLowerCase() : id;
 }
 
 function diffIndexedArray(
@@ -312,26 +287,18 @@ function diffIndexedArray(
   path: string,
   a: JsonValue[],
   b: JsonValue[],
-  mismatches: AwspComparisonMismatch[],
+  differences: FileDifference[],
 ): void {
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i++) {
-    const itemPath = `${path}[${i}]`;
+    const itemPath = keyed(path, String(i));
     if (i >= a.length) {
-      mismatches.push({
-        domain,
-        detail: `${itemPath} present only in downloaded file`,
-      });
-      continue;
+      differences.push(added(domain, itemPath, b[i]));
+    } else if (i >= b.length) {
+      differences.push(removed(domain, itemPath, a[i]));
+    } else {
+      diffJsonValue(domain, itemPath, a[i], b[i], differences);
     }
-    if (i >= b.length) {
-      mismatches.push({
-        domain,
-        detail: `${itemPath} present only in original file`,
-      });
-      continue;
-    }
-    diffJsonValue(domain, itemPath, a[i], b[i], mismatches);
   }
 }
 
@@ -347,44 +314,38 @@ function diffJsonArray(
   path: string,
   a: JsonValue[],
   b: JsonValue[],
-  mismatches: AwspComparisonMismatch[],
+  differences: FileDifference[],
 ): void {
-  const keyed =
+  const byId =
     a.length > 0 &&
     b.length > 0 &&
     a.every(v => isKeyedEntity(v)) &&
     b.every(v => isKeyedEntity(v));
 
-  if (!keyed) {
-    diffIndexedArray(domain, path, a, b, mismatches);
+  if (!byId) {
+    diffIndexedArray(domain, path, a, b, differences);
     return;
   }
 
+  const itemPath = (key: string): string => keyed(path, `id=${key}`);
   const mapB = new Map(b.map(el => [entityId(el as JsonObject), el]));
   const matchedKeys = new Set<string>();
 
   for (const elA of a) {
     const key = entityId(elA as JsonObject);
-    const itemPath = `${path}[id=${key}]`;
     const elB = mapB.get(key);
     if (elB === undefined) {
-      mismatches.push({
-        domain,
-        detail: `${itemPath} present only in original file`,
-      });
+      differences.push(removed(domain, itemPath(key), elA));
       continue;
     }
     matchedKeys.add(key);
-    diffJsonValue(domain, itemPath, elA, elB, mismatches);
+    diffJsonValue(domain, itemPath(key), elA, elB, differences);
   }
 
   for (const elB of b) {
     const key = entityId(elB as JsonObject);
     if (!matchedKeys.has(key)) {
-      mismatches.push({
-        domain,
-        detail: `${path}[id=${key}] present only in downloaded file`,
-      });
+      differences.push(added(domain, itemPath(key), elB));
     }
   }
 }

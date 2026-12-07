@@ -3,16 +3,22 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import type {AcdbComparisonResult, AwspComparisonResult} from '@arc/core';
+import {
+  formatFileDifference,
+  type AcdbComparisonResult,
+  type AwspComparisonResult,
+  type FileDifference,
+} from '@arc/core';
 
-export function summarizeMismatchesByDomain(
-  mismatches: ReadonlyArray<{domain: string; detail: string}>,
+export function summarizeDifferencesByDomain(
+  file: string,
+  differences: readonly FileDifference[],
 ): {summary: string; groups: string} {
-  const byDomain = new Map<string, string[]>();
-  for (const m of mismatches) {
-    const details = byDomain.get(m.domain) ?? [];
-    details.push(m.detail);
-    byDomain.set(m.domain, details);
+  const byDomain = new Map<string, FileDifference[]>();
+  for (const d of differences) {
+    const group = byDomain.get(d.domain) ?? [];
+    group.push(d);
+    byDomain.set(d.domain, group);
   }
 
   const sorted = [...byDomain.entries()].sort(
@@ -20,14 +26,14 @@ export function summarizeMismatchesByDomain(
   );
 
   const summary = sorted
-    .map(([domain, details]) => `  ${domain}: ${details.length}`)
+    .map(([domain, group]) => `  [${file}] ${domain}: ${group.length}`)
     .join('\n');
 
   const groups = sorted
     .map(
-      ([domain, details]) =>
-        `[${domain}] (${details.length})\n` +
-        details.map(detail => `  - ${detail}`).join('\n'),
+      ([domain, group]) =>
+        `[${file}] ${domain} (${group.length})\n` +
+        group.map(d => `  - ${formatFileDifference(file, d)}`).join('\n'),
     )
     .join('\n\n');
 
@@ -38,7 +44,7 @@ export function buildMismatchReport(
   acdbResult: AcdbComparisonResult,
   awspResult: AwspComparisonResult,
 ): string {
-  const allMismatches = [...acdbResult.mismatches, ...awspResult.mismatches];
+  const total = acdbResult.differences.length + awspResult.differences.length;
   const allNotes = [
     ...acdbResult.unsupportedDomainNotes,
     ...awspResult.unsupportedDomainNotes,
@@ -46,22 +52,23 @@ export function buildMismatchReport(
 
   const lines: string[] = [
     `ACDB + AWSP comparison report — ${new Date().toISOString()}`,
-    `Total mismatches: ${allMismatches.length} ` +
-      `(acdb: ${acdbResult.mismatches.length}, awsp: ${awspResult.mismatches.length})`,
+    `Total differences: ${total} ` +
+      `(acdb: ${acdbResult.differences.length}, awsp: ${awspResult.differences.length})`,
   ];
 
-  if (allMismatches.length > 0) {
-    const {summary, groups} = summarizeMismatchesByDomain(allMismatches);
+  if (total > 0) {
+    const acdb = summarizeDifferencesByDomain('acdb', acdbResult.differences);
+    const awsp = summarizeDifferencesByDomain('awsp', awspResult.differences);
     lines.push(
       '',
       'Summary by domain:',
-      summary,
+      [acdb.summary, awsp.summary].filter(Boolean).join('\n'),
       '',
       'Details by domain:',
-      groups,
+      [acdb.groups, awsp.groups].filter(Boolean).join('\n\n'),
     );
   } else {
-    lines.push('', 'No mismatches found — files are semantically identical.');
+    lines.push('', 'No differences found — files are semantically identical.');
   }
 
   if (allNotes.length > 0) {

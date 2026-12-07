@@ -9004,6 +9004,88 @@
           "Logging"
         ]
       }
+    },
+    "/arc-api/v1/__test__/verify-saved-files": {
+      "post": {
+        "description": "Test-only. Compares the .acdb files at the semantic chunk level and the .awsp files at the JSON level, and checks that the saved files differ from the originals by exactly `expectedDifferences` (none by default). Read `data.acdb.summary` / `data.awsp.summary` first. Returns 404 unless the backend runs with ARC_ENABLE_TEST_API=1.",
+        "operationId": "TestApiController_verifySavedFiles",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "originalAcdbFile": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "originalWorkspaceFile": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "savedAcdbFile": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "savedWorkspaceFile": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "expectedDifferences": {
+                    "type": "string",
+                    "description": "Optional JSON: {\"acdb\"?: FileDifference[], \"awsp\"?: FileDifference[]}. Each path may use `*` (within a segment) and `**` (any segments); `original`/`saved` are checked only when given. Defaults to {}.",
+                    "example": "{\"acdb\":[{\"domain\":\"subgraphData\",\"path\":\"subgraph[*].moduleProperties[instance=0x0000400b].property[0x08001015]\",\"kind\":\"modified\",\"saved\":\"0x00000000\"}]}"
+                  }
+                },
+                "required": [
+                  "originalAcdbFile",
+                  "originalWorkspaceFile",
+                  "savedAcdbFile",
+                  "savedWorkspaceFile"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification finished (check data.passed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResult"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VerifySavedFilesResponseDto"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "404": {
+            "description": "Test API disabled"
+          }
+        },
+        "summary": "Verify saved acdb/awsp files against the originals",
+        "tags": [
+          "Test API"
+        ]
+      }
     }
   },
   "info": {
@@ -9071,8 +9153,7 @@
           "DriverPropertyDefinition",
           "Ckv",
           "Tag",
-          "Tkv",
-          "Unknown"
+          "Tkv"
         ],
         "description": "The type of the entity."
       },
@@ -9239,7 +9320,7 @@
           },
           "relatedEntities": {
             "type": "object",
-            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph",
+            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ENTITY_UNRESOLVED_REFERENCE: missingEntity?: any entity\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph",
             "additionalProperties": true
           },
           "params": {
@@ -19510,6 +19591,186 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "FileVerification": {
+        "type": "object",
+        "properties": {
+          "passed": {
+            "type": "boolean",
+            "description": "True when `unexpected` and `unmatchedExpectations` are empty"
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DifferencePattern"
+              }
+            },
+            "description": "Differences grouped by domain, then by kind and path pattern"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDifference"
+            },
+            "description": "Every difference found in this file"
+          },
+          "unexpected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDifference"
+            },
+            "description": "Differences that match no expectation"
+          },
+          "unmatchedExpectations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDifference"
+            },
+            "description": "Expectations, echoed unchanged, that matched no difference"
+          },
+          "unsupportedDomainNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Known gaps that do not affect `passed`"
+          }
+        },
+        "required": [
+          "passed",
+          "summary",
+          "differences",
+          "unexpected",
+          "unmatchedExpectations",
+          "unsupportedDomainNotes"
+        ]
+      },
+      "DifferencePattern": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "description": "added: only in the saved file; removed: only in the original; modified: in both with different values"
+          },
+          "pathPattern": {
+            "type": "string",
+            "description": "The path with every key value replaced by `*`; usable as an expected path"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Differences with this kind and pattern"
+          },
+          "unexpectedCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many of those matched no expectation"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDifference"
+            },
+            "description": "The first differences with this pattern (at most 3)"
+          }
+        },
+        "required": [
+          "kind",
+          "pathPattern",
+          "count",
+          "unexpectedCount",
+          "samples"
+        ]
+      },
+      "FileDifference": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "Domain of the difference, e.g. subgraphData or awsp:spfModules"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path inside the domain, e.g. subgraph[0xb0000002].moduleProperties[instance=0x0000400b].property[0x08001015]. In expectations, `*` matches within one segment and `**` matches any number of segments."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "description": "added: only in the saved file; removed: only in the original; modified: in both with different values"
+          },
+          "original": {
+            "description": "Value in the original file. In expectations, checked only when present.",
+            "$ref": "#/components/schemas/VerifySavedFilesResponseDto__schema0"
+          },
+          "saved": {
+            "description": "Value in the saved file. In expectations, checked only when present.",
+            "$ref": "#/components/schemas/VerifySavedFilesResponseDto__schema0"
+          }
+        },
+        "required": [
+          "domain",
+          "path",
+          "kind"
+        ]
+      },
+      "VerifySavedFilesResponseDto__schema0": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerifySavedFilesResponseDto__schema0"
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerifySavedFilesResponseDto__schema0"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "VerifySavedFilesResponseDto": {
+        "type": "object",
+        "properties": {
+          "passed": {
+            "type": "boolean",
+            "description": "True when both acdb and awsp passed"
+          },
+          "acdb": {
+            "$ref": "#/components/schemas/FileVerification"
+          },
+          "awsp": {
+            "$ref": "#/components/schemas/FileVerification"
+          }
+        },
+        "required": [
+          "passed",
+          "acdb",
+          "awsp"
         ]
       }
     }
