@@ -70,7 +70,7 @@ export interface LinkValidationContext extends BaseValidationContext {
  * - usecasesByModuleSystemId — to report which usecases are impacted by a module issue
  *
  * Example rules using this profile:
- *   - MissingDefinitionRule (ARC-MOD-001)
+ *   - ZeroCkvMixRule (ARC-MOD-005)
  */
 export interface ModuleValidationContext extends BaseValidationContext {
   /**
