@@ -176,7 +176,7 @@ UploadFileHandler → UploadFileOrchestrator
 
 Later requests:
   POST /validate                   → adds the stored upload issues to its report
-  POST /apply-fix                  → a fix removes its one stored issue (§5.9.7)
+  POST /upload-issues/fix          → fixes one stored issue and removes it (§5.9.7)
 ```
 
 When the upload request ends, the in-memory records and entities are gone. Valid data is in the DB tables; problems are kept only as the stored upload issues.
@@ -282,11 +282,11 @@ Accepts any `ValidationRuleGroup`. Every report includes the stored upload issue
 
 ### FR-REST-002: Apply Fix
 
-`POST /arc-api/v1/projects/:projectId/apply-fix` — dispatches a fix command by `commandType` and `commandPayload`. It needs an open edit session for every fix, upload fixes included; what a fix changes is a pending edit until the session is committed. For every upload issue (types 1, 2 and 3), the fix command also removes its one stored issue from `files.upload_issues` when it is applied, using the `uploadIssueKey` in its payload (§5.9.7).
+`POST /arc-api/v1/projects/:projectId/apply-fix` — dispatches a fix command by `commandType` and `commandPayload`. It needs an open edit session; what a fix changes is a pending edit until the session is committed. It does not accept upload fixes: an issue with `params.uploadIssueKey` is fixed with FR-REST-006.
 
 ### FR-REST-003: Acknowledge Data Loss — not built
 
-No `POST /acknowledge-data-loss` endpoint is built. Every stored upload issue, `DATA_LOSS` included, is cleared through its own fix with `POST /apply-fix` (§5.9.7). The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
+No `POST /acknowledge-data-loss` endpoint is built. Every stored upload issue, `DATA_LOSS` included, is cleared through its own fix with `POST /upload-issues/fix` (FR-REST-006, §5.9.7). The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
 
 ### FR-REST-004: Get Validation Preferences
 
@@ -295,6 +295,19 @@ No `POST /acknowledge-data-loss` endpoint is built. Every stored upload issue, `
 ### FR-REST-005: Update Validation Preferences
 
 `PATCH /arc-api/v1/projects/:projectId/validation-preferences` — merges incoming overrides and suppressions into existing preferences.
+
+### FR-REST-006: Fix an Upload Issue
+
+`POST /arc-api/v1/projects/:projectId/upload-issues/fix` — fixes one stored upload issue per call. Body: `{uploadIssueKey, fixOptionId, clientInputs}`. The server takes the command and its payload from the stored fix option; only the inputs the fix option asks for (`requiredClientInputs`) come from the request. It needs no edit session: the server runs each fix in its own short session, and saves the fix's data and removes the issue in one transaction, so a fix can never be applied without its issue being removed, or the other way round (§5.9.7).
+
+Responses:
+- `200` — the fix is saved and the issue is removed; warnings, if any, are in `issues`.
+- `400 UPLOAD_FIX_OPTION_NOT_FOUND` — the issue has no fix option with that `fixOptionId`, or `clientInputs` has missing or extra inputs.
+- `404 UPLOAD_ISSUE_NOT_FOUND` — no stored issue has that `uploadIssueKey`, for example because it was already fixed.
+- `409 UPLOAD_FIX_SESSION_OPEN` — the fix needs a session and an edit session is already open for the project. Save or discard it first.
+- `422` — a check of the fix's command failed. Nothing is saved, the issue stays, and the reasons are in `issues`.
+
+Clients send an issue to this endpoint when it has `params.uploadIssueKey`, and to `POST /apply-fix` otherwise.
 
 ---
 
@@ -646,7 +659,7 @@ All validation issues use the **issue fact** format that routing issues already 
 
 **Naming an entity.** An entity that is in the DB is always a reference in `impactedEntity` or `relatedEntities`, never a value in `params`. `params` holds plain values the client may need, such as a count. If the entity's type has no entry in `EntityIdentityMap`, add one; its identity is the name and natural ID the user knows. When the producer already holds those fields, it sets `identity` on the reference and no read is needed; otherwise the renderer reads the name. Until a type has an entry, its references are named `<type> with systemId: 0x…`. An entity that is not in the DB is named differently; see "Naming entities during upload".
 
-**Fix options.** A fix option in a fact has an `id`, a `kind` declared in the code's context row, `commandType`, `commandPayload` and `requiredClientInputs`, plus its own `relatedEntities` / `params` when its description needs them. Rules are in the domain layer and cannot import command classes, so `commandType` is a plain string constant kept in the domain; the command registered in the application layer uses the same string. `POST /apply-fix` is unchanged: it only uses `commandType` and `commandPayload`.
+**Fix options.** A fix option in a fact has an `id`, a `kind` declared in the code's context row, `commandType`, `commandPayload` and `requiredClientInputs`, plus its own `relatedEntities` / `params` when its description needs them. Rules are in the domain layer and cannot import command classes, so `commandType` is a plain string constant kept in the domain; the command registered in the application layer uses the same string. `POST /apply-fix` is unchanged: it only uses `commandType` and `commandPayload`. Upload fixes are not sent to `POST /apply-fix`; they go to `POST /upload-issues/fix` (FR-REST-006, §5.9.7).
 
 **Preferences.** `applyPreferences(fact, defaultSeverity, preferences)` keeps today's logic: a severity override can only raise the severity, and a suppression matches `code:entityType:systemId`. `defaultSeverity` is passed in from the rule, because a fact does not carry it. A fact with no `impactedEntity` cannot be suppressed, as today.
 
@@ -717,7 +730,7 @@ Rules that apply to all three types:
 |---|---|---|
 | 1 | Upload | The upload renders `uploadIssueFacts` and the upload handler writes the rendered issues into `files.upload_issues` |
 | 2 | `POST /validate` (any group) | Reads the list and adds it to the report, so the user keeps seeing the issues |
-| 3 | `POST /apply-fix` | The fix command removes its one issue from the list (§5.9.3, §5.9.7) |
+| 3 | `POST /upload-issues/fix` | The fix is saved and its one issue is removed from the list, in one transaction (§5.9.3, §5.9.7) |
 
 **Project status.** The project is `PENDING_DATA_LOSS_ACK` while at least one stored issue has category `DATA_LOSS` (type 3); otherwise it is `READY`. The upload handler sets it after storing the issues, and `removeUploadIssue()` (§5.9.3) sets it back to `READY` when the last `DATA_LOSS` issue is removed.
 
@@ -748,13 +761,13 @@ Rules that apply to all three types:
 
 #### 5.9.3 Upload issue key
 
-Every upload issue carries a key, `uploadIssueKey`. It is built from the code and the file's own IDs for the record, for example `ARC-LINK-006:0x1001:0x2->0x1002:0x1` ("ARC-LINK-006 for the data link from module instance 0x1001 port 0x2 to module instance 0x1002 port 0x1"). The fix option's payload carries the same key.
+Every upload issue carries a key, `uploadIssueKey`. It is built from the code and the file's own IDs for the record, for example `ARC-LINK-006:0x1001:0x2->0x1002:0x1` ("ARC-LINK-006 for the data link from module instance 0x1001 port 0x2 to module instance 0x1002 port 0x1").
 
 **Why the key is needed:**
 1. When the upload request ends, the entities and issues held in memory are gone. The issues survive only in the stored list (§5.9.2), so a later fix can only find its issue there. The list can hold many issues, and several can have the same code (for example, two ARC-LINK-006 issues for two different links).
 2. When the user applies the fix for one issue, that issue must be removed from the list and all others must stay.
-3. The fix command only receives its payload (`POST /apply-fix` sends `commandType` and `commandPayload`), so the payload must say which stored issue it belongs to.
-4. The key is that link: the same value is in the stored issue and in its fix payload, and the fix command removes the stored issue whose key matches.
+3. The client sends the key with the fix (`POST /upload-issues/fix` takes `uploadIssueKey` and `fixOptionId`), so the server can find the one stored issue and the fix option to run.
+4. The key is that link: the server finds the stored issue whose key matches, runs the chosen fix option, and removes that issue in the same transaction (§5.9.7). The fix's payload does not need the key.
 5. The code alone cannot do this, because several stored issues can share it. The key identifies one issue, not one rule.
 
 **Why other rule issues do not need a key.** A `SAVE_FILE` rule issue points at a DB row through `impactedEntity` (entity type + systemId) and is not stored: `POST /validate` works it out again from the DB data each time, so it stops appearing once a fix changes the data. An upload issue cannot use `impactedEntity` for this, because its entity is not in the DB (§5.9.4–§5.9.6 say why for each type).
@@ -766,7 +779,7 @@ Every upload issue carries a key, `uploadIssueKey`. It is built from the code an
 - `recordKeyOf(uploadIssueKey)` → the part after the first `:`
 - one record key function per kind of record, defined with the section that uses it (type 3: §5.9.6; modules: §7.1; data and control links: §9).
 
-**Removing a stored issue.** `ProjectRepository.removeUploadIssue(fileSystemId, uploadIssueKey): Promise<void>` reads `upload_issues`, removes the issue whose `params.uploadIssueKey` matches, writes the rest back (`null` when empty), and updates the project status as §5.9.2 says.
+**Removing a stored issue.** `ProjectRepository.removeUploadIssue(fileSystemId, uploadIssueKey): Promise<void>` reads `upload_issues`, removes the issue whose `params.uploadIssueKey` matches, writes the rest back (`null` when empty), and updates the project status as §5.9.2 says. It runs inside the caller's transaction (§5.9.7), so the list is read and written in one transaction, and two fixes running one after the other cannot bring back each other's issue.
 
 **Tests:**
 - Integration: `removeUploadIssue` removes only the matching issue, writes `null` when the last one goes, and sets `READY` when the last `DATA_LOSS` issue goes.
@@ -841,47 +854,178 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
 
 #### 5.9.6 Type 3: DB refuses a row
 
-**Where it is found.** In the upload's insert step: when the DB refuses a row, the inserter reports the row's systemId and the DB's error text. The insert step creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
+**Where it is found.** In the upload's insert step. The upload inserts an entity as one *aggregate*: the entity's own row plus its child rows (for example a module's node row, its data ports, control ports and CKV data). When the DB refuses any of these rows, the whole aggregate is not loaded, and the inserter reports it. The insert step (`collectInsertionErrors` in `upload-file-orchestrator.ts`) creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
+
+**What the user must not see.** The DB's error text names tables and columns and uses SQL wording (for example `UNIQUE constraint failed: spf_modules.instance_id`). An audio engineer cannot act on it, so the message never contains it. The message also never contains the builder's systemId (§5.8). Instead, the inserter sorts each refusal into a reason, and the message gives that reason in plain words.
+
+**What the inserter reports.** The DB driver (`sqlite3`) gives one general code, `SQLITE_CONSTRAINT`, for every refused row. The kind of constraint is only in the error text. So the reason is worked out in persistence, where the DB error is caught, and core never reads DB wording:
+- `classifyDbError(error)` (`repositories/bulk-import/common/`) returns the reason from the error text:
+
+  | DB error text starts with | Reason |
+  |---|---|
+  | `UNIQUE constraint failed` | `DUPLICATE` |
+  | `FOREIGN KEY constraint failed` | `MISSING_REFERENCE` |
+  | `NOT NULL constraint failed`, `CHECK constraint failed` | `INVALID_VALUE` |
+  | anything else | `UNKNOWN` |
+
+- Each insert step of an inserter knows which part it inserts. The step for the aggregate's own row reports no part. Each child step reports its `INSERT_FAILURE_PART` value. This replaces the free-text `entityLabel` of `RawFailure`.
+- `groupRawFailures` groups the failures by aggregate, as today, but keeps them as a list instead of joining them into text.
+
+The port types in `bulk-insert-result-types.ts` become:
+
+```typescript
+/** Why the DB refused a row. Set by the inserter with `classifyDbError()`. */
+export const INSERT_FAILURE_REASON = {
+  /** The row has the same unique value as a row already inserted. */
+  DUPLICATE: 'DUPLICATE',
+  /** The row refers to a row that is not in the DB. */
+  MISSING_REFERENCE: 'MISSING_REFERENCE',
+  /** A value of the row is empty or outside what the DB allows. */
+  INVALID_VALUE: 'INVALID_VALUE',
+  /** Any other refusal. */
+  UNKNOWN: 'UNKNOWN',
+} as const;
+export type InsertFailureReason =
+  (typeof INSERT_FAILURE_REASON)[keyof typeof INSERT_FAILURE_REASON];
+
+/**
+ * The child part of an aggregate whose row was refused. One value per child
+ * insert step of the inserters, for example:
+ */
+export const INSERT_FAILURE_PART = {
+  /** A data port of a module. */
+  DATA_PORT: 'DATA_PORT',
+  /** A control port of a module. */
+  CONTROL_PORT: 'CONTROL_PORT',
+  /** A CKV data row of a module. */
+  CKV_DATA: 'CKV_DATA',
+  // … one entry per remaining child insert step
+} as const;
+export type InsertFailurePart =
+  (typeof INSERT_FAILURE_PART)[keyof typeof INSERT_FAILURE_PART];
+
+/** One row of an aggregate that the DB refused. */
+export type InsertRowFailure = {
+  /** The child part that was refused. Absent when the aggregate's own row was refused. */
+  readonly part?: InsertFailurePart;
+  /** Why the DB refused the row. */
+  readonly reason: InsertFailureReason;
+  /** The DB's own error text. Written to the log only, never to an issue. */
+  readonly dbText: string;
+};
+
+/** An aggregate that was not loaded because the DB refused one or more of its rows. */
+export type BulkInsertError = {
+  /** The systemId the builder gave the aggregate. */
+  readonly systemId: number;
+  /** Every refused row of the aggregate, in insert order. Never empty. */
+  readonly failures: readonly InsertRowFailure[];
+};
+```
+
+The old `message` and `details` text fields are removed.
 
 **Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. They all share one context row type:
-- `params: {detail, uploadIssueKey}`, where `detail` is the DB's error text, plus the naming `params` below when needed;
+- `params: {reason, part?, uploadIssueKey}`, plus the naming `params` below:
+  - `reason`: an `InsertFailureReason`, so the client can tell the kinds of refusal apart without reading the text;
+  - `part`: an `InsertFailurePart`, present only when a child row was refused. It is a plain value, not an entity reference, because the child row was never stored;
 - one fix kind, `RESOLVE`;
 - category `DATA_LOSS`, severity `FATAL`.
 
-One template pattern covers all of them, for example "Module 'Decoder' (0x00004001) was not loaded: the database refused it (UNIQUE constraint failed: …)." The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
+There is one issue per aggregate, because the key is per aggregate (below). When several rows of one aggregate were refused, `reason` and `part` come from the **first** failure in `failures`. The log lists all of them. If the user fixes the first problem and another remains, the next upload reports it.
 
-**How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below, and is never shown in the message.
+**Message.** One template pattern covers all codes: "`<entity>` was not loaded: `<subject>` `<reason phrase>`."
+- `<subject>` is "it" when there is no `part`, or a phrase per part, for example "its data port", "its control port", "its CKV data".
+- `<reason phrase>` is one phrase per reason:
 
-**Key.** The code plus the systemId the builder gave the refused row, which is unique in the file, for example `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`).
+  | `reason` | Phrase |
+  |---|---|
+  | `DUPLICATE` | "has a duplicate entry" |
+  | `MISSING_REFERENCE` | "refers to something that was not loaded" |
+  | `INVALID_VALUE` | "has a value that is not allowed" |
+  | `UNKNOWN` | "could not be stored" |
+
+Examples:
+- the module's own row was refused: "Module 'Decoder' (0x00000001) was not loaded: it has a duplicate entry.";
+- one of its CKV data rows was refused: "Module 'Decoder' (0x00000001) was not loaded: its CKV data has a duplicate entry."
+
+`0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
+
+**Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `insert_row_refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `insert_row_refused` line holds the detail.
+
+**How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below and in the log, and is never shown in the message.
+
+**Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
 
 **Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. The row cannot be inserted.
 
 **Tests:**
-- Core unit: a refused row gives one `ARC-INSERT-*` fact, named as above, with its key and `RESOLVE` fix.
+- Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text.
+- Persistence integration: a module with a duplicate CKV data row gives one `BulkInsertError` with `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}` and the DB text in `dbText`; a refused module node row gives a failure with no `part`.
+- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason`, `params.part` from the first failure, its key and `RESOLVE` fix, and no DB text in `params`. One `insert_row_refused` log line is written with the DB text of every failure.
+- Core unit (templates): the message with a `part` and without one, and each reason phrase.
 
-#### 5.9.7 Fix commands for upload issues
+#### 5.9.7 Fixing upload issues
 
-Upload fixes work like every other validation fix: the client sends a fix option's `commandType` and `commandPayload` to `POST /apply-fix`, which needs an open edit session. Each upload fix command does two things:
-1. **What the user picked.** If the fix inserts a held-back entity, that is recorded as a pending edit in the session, like any other edit, and written to the DB when the session is committed. If the user accepts that the entity stays out, nothing is recorded.
-2. **Removes its issue** from `files.upload_issues` with `ProjectRepository.removeUploadIssue()`, matching `params.uploadIssueKey` (§5.9.3), when the fix is applied. From then on the issue is not reported again.
+**Why upload fixes do not use `POST /apply-fix`.** A fix sent to `POST /apply-fix` is a pending edit in the user's edit session, and reaches the DB only when the session is committed. If an upload fix removed its stored issue at that point and the user then discarded the session, the fix's insert would be dropped but the issue would already be gone. The upload is the only time these problems are found, so nothing would report them again: the user would have missing data and no issue or fix option telling them about it. To prevent this, an upload fix saves its data and removes its issue in one transaction, with its own endpoint, `POST /upload-issues/fix` (FR-REST-006).
 
-Every upload fix command's payload has `uploadIssueKey`. Commands are registered in `CommandHandlerRegistry` and in `FixCommandDispatcher`, under the same `commandType` string the rules and builders use (§5.8).
+**The request.** One upload issue per call: `{uploadIssueKey, fixOptionId, clientInputs}`. The server finds the stored issue by `uploadIssueKey` (§5.9.3), finds its fix option by `fixOptionId`, and builds the fix's command from the stored `commandType` and `commandPayload`, plus `clientInputs` for the fix option's `requiredClientInputs`. The client never sends a command, so this endpoint cannot run any other edit without a session.
 
-**General command — used by every upload code that can leave an entity out (all type 1 and type 3 codes, and type 2 "leave it out" options):**
+**The runner.** `UploadIssueFixRunner` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. A controller method for FR-REST-006 calls it; the endpoint has no `SessionGuard`.
 
-| Command | Payload (IDs as strings) | What it does |
-|---|---|---|
-| `ResolveUploadIssueCommand` | `uploadIssueKey` | Resolves the issue without loading anything: the user accepts that the entity stays out of the project, and the stored issue is removed |
+```text
+run(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
+  1. Find the stored issue by key                → 404 UPLOAD_ISSUE_NOT_FOUND
+     Find its fix option by fixOptionId          → 400 UPLOAD_FIX_OPTION_NOT_FOUND
+     clientInputs must match requiredClientInputs → 400 UPLOAD_FIX_OPTION_NOT_FOUND
+  2. Accept fix (ResolveUploadIssueCommand): run it through CommandBus with no session.
+     Its handler removes the issue in one transaction (removeUploadIssue, which also
+     sets the project status, §5.9.2). Done.
+  3. Insert fix (a create command):
+     a. StartSessionCommand                      → a session is already active:
+                                                   409 UPLOAD_FIX_SESSION_OPEN, nothing changes
+     b. CommandBus.execute(fix command, session) → staged like any other edit
+     c. ApplyChangesCommand(projectId, {uploadIssueKey})
+                                                 → the staged edits and the issue removal
+                                                   are written in one transaction
+     d. EndSessionCommand
+     If b or c fails: DiscardChangesCommand, then EndSessionCommand. Nothing is saved,
+       the issue stays, and the command's issues are returned (422).
+     If d fails after c succeeded: retry once, then log an error with the session ID,
+       because a session left open blocks the next fix.
+```
 
-**Commands that insert a held-back entity** (type 2) are specific to an entity type and are described in its rule section (links: §9, "Link fix commands"). They follow these rules:
-- **The create checks still apply.** They run the same steps as the existing create handler for that entity, so the same checks run. If a check fails, the fix fails and the issue is not removed; the user can pick another fix option.
-- **If the session is discarded** after a fix is applied, the pending insert is dropped with the session, while the issue has already been removed.
+The session in step 3 exists only for the length of the request: the client never starts or ends it. When the response arrives, the session is already ended, with its edits saved or discarded.
+
+**Removing the issue in the apply-changes transaction.** `ApplyChangesCommand` gets an optional `uploadIssueKey`, set only by the runner. When it is set, `ApplyChangesHandler` calls `uow.getProjectRepository().removeUploadIssue(fileSystemId, uploadIssueKey)` after the commit checks and the apply steps, just before `uow.commit()`. A failed commit check or a failed write rolls back the removal with everything else. A normal "apply changes" from the client does not set it, and works as today.
+
+**An edit session already open.** Only one session per project can be open, so the runner cannot start one while the user is editing. An insert fix then fails with 409 `UPLOAD_FIX_SESSION_OPEN`, and the user saves or discards their edits first. An accept fix needs no session, so it works while an edit session is open.
+
+**The commands an upload fix can use:**
+
+| Command | Used for | Payload (IDs as strings) | What it does |
+|---|---|---|---|
+| `ResolveUploadIssueCommand` | Every upload code that can leave an entity out: all type 1 and type 3 codes, and the type 2 "leave it out" options | `uploadIssueKey` | The user accepts that the entity stays out of the project; the stored issue is removed. Needs no session |
+| `CreateDataLinkCommand` | Inserting a held-back data link (§9, "Link fix commands") | The existing create-data-link payload | Creates the link with the usual checks; the runner removes the issue |
+| `CreateControlLinkCommand` | Inserting a held-back control link (§9, "Link fix commands") | The existing create-control-link payload | Creates the link with the usual checks; the runner removes the issue |
+
+The runner accepts only these command types; a stored fix option with any other `commandType` fails with 400. Insert fixes use the existing create commands, so their checks, and the commit checks run by apply changes, apply to a fix exactly as to the same edit made by hand. If a check fails, the user can pick another fix option. The create commands do not remove the issue; the runner does, in step 3c. `ResolveUploadIssueCommand` is not registered in `FixCommandDispatcher`, so `POST /apply-fix` refuses it.
 
 **No acknowledge endpoint.** No `POST /acknowledge-data-loss` is built; every upload issue is cleared through its own fix. The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
 
 **Tests:**
-- Core unit, per command: the matching stored issue is removed; other stored issues stay; an unknown `uploadIssueKey` gives an error and changes nothing; for an insert command, the insert is recorded as a pending edit with the payload's values, and a failing create check leaves the issue in place.
-- E2E: see each rule section.
+- Core unit, `UploadIssueFixRunner`:
+  - insert fix: the entity is saved, the issue is removed, and no session is left;
+  - insert fix whose create check fails: nothing is saved, the issue stays, no session is left, and the command's issues are returned;
+  - error in the apply-changes transaction: everything is rolled back and the issue stays;
+  - an edit session is already open: 409, and nothing changes;
+  - accept fix: no session is opened, the issue is removed, and the status goes back to `READY` when the last `DATA_LOSS` issue goes;
+  - unknown key: 404; the same key sent twice: the second call gets 404;
+  - unknown fix option, or missing or extra inputs: 400;
+  - ending the session fails after the commit: it is retried once, then an error is logged with the session ID.
+- Core unit, `ApplyChangesHandler`: with `uploadIssueKey`, the issue is removed in the same transaction; without it, nothing changes from today; a failing commit check leaves the issue in place.
+- Core unit, `ResolveUploadIssueCommand`: the matching stored issue is removed; other stored issues stay.
+- E2E: see each rule section. In addition, with an edit session open, an insert fix returns 409 and changes nothing.
 
 ---
 
@@ -1049,7 +1193,7 @@ if moduleDefinition is not found OR definitionSystemId is not found:
 - AWSP definition exists but not for this processor → no module; one ARC-MOD-001 issue
 - Other conversion error → no module; `ERR_2004` general issue, no ARC-MOD-001
 
-**Upload test:** an upload with a module instance whose definition is missing returns one ARC-MOD-001 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
+**Upload test:** an upload with a module instance whose definition is missing returns one ARC-MOD-001 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
 
 ---
 
@@ -1362,16 +1506,18 @@ export interface UploadControlLinkCandidate {
 **Tests:**
 - Core unit (`EntityBuilderService`, both link builders): records keep their origin; records with the same key become one candidate with all copies, in file order.
 
-**Link fix commands.** The link rules' insert fixes use two commands, following the rules for insert commands in §5.9.7:
+**Link fix commands.** The link rules' insert fixes use the existing create commands, run by `POST /upload-issues/fix` (§5.9.7). The command does not remove the issue; the runner removes it in the same transaction that saves the link.
 
 | Command | Payload (IDs as strings) | What it does | Used by |
 |---|---|---|---|
-| `InsertHeldBackDataLinkCommand` | `uploadIssueKey`, `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` | Creates the data link with the same steps as `CreateDataLinkHandler`, and removes the stored issue | ARC-LINK-003, 006, 013 |
-| `InsertHeldBackControlLinkCommand` | `uploadIssueKey`, `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` | Creates the control link with the same steps as the create-control-link handler, and removes the stored issue | ARC-LINK-003, 007, 013 |
+| `CreateDataLinkCommand` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` | Creates the data link, with the checks of `CreateDataLinkHandler` | ARC-LINK-003, 006, 013 |
+| `CreateControlLinkCommand` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` | Creates the control link, with the checks of `CreateControlLinkFlatHandler` | ARC-LINK-003, 007, 013 |
 
-For example, `validateLinkType()` in `data-link-endpoint-validation.ts` rejects an `INTER_USECASE` data link whose two subgraphs are in the same use case; a "keep as dangling link" fix then fails and its issue stays.
+Neither command has a `fromPayload()` yet; each gets one that reads the payload's string IDs and rejects an ID that is not a number. A held-back link connects two module ports directly, so the `...WithSubsystems` variants of these commands are not used; confirm this when the plan is written.
 
-E2E: open an edit session, apply a "keep as SG-pair link" fix for an ARC-LINK-003 issue → the issue is gone from `POST /validate`; after commit, the link exists in `data_links` with `linkType NORMAL`.
+The create checks apply to a fix as to the same link added by hand. For example, `validateLinkType()` in `data-link-endpoint-validation.ts` rejects an `INTER_USECASE` data link whose two subgraphs are in the same use case; a "keep as dangling link" fix then fails and its issue stays.
+
+E2E: fix an ARC-LINK-003 issue with `POST /upload-issues/fix` and the "keep as SG-pair link" option → the issue is gone from `POST /validate`, the link exists in `data_links` with `linkType NORMAL`, and no session is active.
 
 **Link upload issue facts.** Upload link issues (types 1 and 2) are rendered at upload without DB reads (§5.8), so they name a link by the file's own IDs, in `params`:
 - data link: `sourceInstanceId`, `sourcePortId`, `destinationInstanceId`, `destinationPortId`;
@@ -1487,7 +1633,7 @@ if missing is not empty:
 - Source module missing and destination port missing → one issue naming both
 - Same link record twice in the input, endpoint missing → one issue
 
-**Upload test:** an upload with a data link whose module instance is not in the file returns one ARC-LINK-002 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
+**Upload test:** an upload with a data link whose module instance is not in the file returns one ARC-LINK-002 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
 
 ---
 
@@ -1516,7 +1662,7 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
     → emit issue
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `InsertHeldBackControlLinkCommand` with its peers, ports and `heapId`):
+**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand` with its peers, ports and `heapId`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR = 'ARC-LINK-003'
 // IssueContextMap row:
@@ -1529,10 +1675,10 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
   category: BLOCKING,
   params: { linkKind: 'DATA', ...fileIds, uploadIssueKey },
   fixOptions: [
-    { id: 'keep-as-dangling-link', kind: 'KEEP_AS_DANGLING', commandType: 'InsertHeldBackDataLinkCommand',
-      commandPayload: { uploadIssueKey, linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
-    { id: 'keep-as-sg-pair-link', kind: 'KEEP_AS_SG_PAIR', commandType: 'InsertHeldBackDataLinkCommand',
-      commandPayload: { uploadIssueKey, linkType: sgPairLinkType, ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'keep-as-dangling-link', kind: 'KEEP_AS_DANGLING', commandType: 'CreateDataLinkCommand',
+      commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'keep-as-sg-pair-link', kind: 'KEEP_AS_SG_PAIR', commandType: 'CreateDataLinkCommand',
+      commandPayload: { linkType: sgPairLinkType, ...linkEndpoints }, requiredClientInputs: [] },
   ],
 }
 // linkEndpoints: the link's modules and ports from candidate.link, as strings
@@ -1553,9 +1699,9 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 - SG-pair link only → no issue
 - Dangling data link copies plus an SG-pair copy → one issue with both fix options, linkTypes `INTER_USECASE` and `NORMAL`
 - Same, with an EC data link → the SG-pair fix uses `EC`
-- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `InsertHeldBackControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`
+- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `CreateControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`
 
-**Upload test:** an upload with a dangling data link that is also in the SG-pair data returns one ARC-LINK-003 issue; the link is not in `data_links`. In an edit session, applying "keep as SG-pair link" removes the issue; after commit, the link exists with `linkType NORMAL`.
+**Upload test:** an upload with a dangling data link that is also in the SG-pair data returns one ARC-LINK-003 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` and "keep as SG-pair link" removes the issue, and the link exists with `linkType NORMAL`; no session is left open.
 
 ---
 
@@ -1648,7 +1794,7 @@ if missing is not empty:
 - Peer 1 module missing and peer 2 control port missing → one issue naming both
 - Same link record twice in the input, endpoint missing → one issue
 
-**Upload test:** an upload with a control link whose peer module instance is not in the file returns one ARC-LINK-004 issue in the response and stores it in `files.upload_issues`. The status stays `READY`. In an edit session, applying the resolve fix removes the issue, and a following `POST /validate` no longer returns it.
+**Upload test:** an upload with a control link whose peer module instance is not in the file returns one ARC-LINK-004 issue in the response and stores it in `files.upload_issues`. The status stays `READY`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
 
 ---
 
@@ -1744,8 +1890,8 @@ For each candidate in context.dataLinkCandidates:
   relatedEntities: { placeSubgraphs },
   params: { ...fileIds, copyCount, placeKind,
             uploadIssueKey: buildUploadIssueKey('ARC-LINK-006', dataLinkRecordKey(fileIds)) },
-  fixOptions: [{ id: 'insert-link-once', kind: 'INSERT_ONCE', commandType: 'InsertHeldBackDataLinkCommand',
-                 commandPayload: { uploadIssueKey, linkType: candidate.link.linkType, ...linkEndpoints },
+  fixOptions: [{ id: 'insert-link-once', kind: 'INSERT_ONCE', commandType: 'CreateDataLinkCommand',
+                 commandPayload: { linkType: candidate.link.linkType, ...linkEndpoints },
                  requiredClientInputs: [] }],
 }
 ```
@@ -1761,7 +1907,7 @@ For each candidate in context.dataLinkCandidates:
 - Two copies in the same SG-pair → one issue
 - Two copies in the same subgraph plus an SG-pair copy → ARC-LINK-003 only, no ARC-LINK-006 (classifier order)
 
-**Upload test:** an upload with the same data link twice in one subgraph returns one ARC-LINK-006 issue; the link is not in `data_links`. In an edit session, applying the fix removes the issue; after commit, the link exists once in `data_links`.
+**Upload test:** an upload with the same data link twice in one subgraph returns one ARC-LINK-006 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` removes the issue, and the link exists once in `data_links`; no session is left open.
 
 ---
 
@@ -1791,7 +1937,7 @@ For each candidate in context.controlLinkCandidates:
 **Issue fact** (§5.8): as ARC-LINK-006, with
 - `code: ISSUE_CODE.LINK_CONTROL_DUPLICATE` (`'ARC-LINK-007'`);
 - the control link's file IDs in `params`, and `controlLinkRecordKey(fileIds)` in the `uploadIssueKey`;
-- fix kind `INSERT_ONCE` with `InsertHeldBackControlLinkCommand` and payload `{uploadIssueKey, linkType: candidate.link.linkType, peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId, heapId}` (from `candidate.link`, IDs as strings).
+- fix kind `INSERT_ONCE` with `CreateControlLinkCommand` and payload `{linkType: candidate.link.linkType, peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId, heapId}` (from `candidate.link`, IDs as strings).
 
 **Templates:** as ARC-LINK-006, with the control link message form of §9.3 and `INSERT_ONCE`: `Load this control link once.`
 
@@ -1890,7 +2036,7 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
     → emit issue naming the module instance whose subgraph has no copy
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `InsertHeldBackControlLinkCommand`):
+**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_MISSING_COPY = 'ARC-LINK-013'
 // IssueContextMap row:
@@ -1905,8 +2051,8 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
   category: BLOCKING,
   params: { linkKind: 'DATA', ...fileIds, missingCopies, uploadIssueKey },
   fixOptions: [
-    { id: 'insert-dangling-link', kind: 'INSERT_LINK', commandType: 'InsertHeldBackDataLinkCommand',
-      commandPayload: { uploadIssueKey, linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'insert-dangling-link', kind: 'INSERT_LINK', commandType: 'CreateDataLinkCommand',
+      commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
     { id: 'dont-load-dangling-link', kind: 'DONT_LOAD', commandType: 'ResolveUploadIssueCommand',
       commandPayload: { uploadIssueKey }, requiredClientInputs: [] },
   ],
@@ -1925,7 +2071,7 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 - Subgraph-internal link (one copy) → no issue
 - SG-pair link (one copy) → no issue
 
-**Upload test:** an upload with a dangling data link stored only in its source subgraph returns one ARC-LINK-013 issue; the link is not in `data_links`; in an edit session, applying "insert" removes the issue and, after commit, the link exists with `linkType INTER_USECASE`; applying "don't load" removes the issue only.
+**Upload test:** an upload with a dangling data link stored only in its source subgraph returns one ARC-LINK-013 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` and "insert" removes the issue, and the link exists with `linkType INTER_USECASE`; fixing it with "don't load" removes the issue only. No session is left open in either case.
 
 ---
 
@@ -2257,23 +2403,23 @@ For each useCase in context.usecases:
 
 ## 12. Fix Command Catalog
 
-All fix commands emitted by P1 rules. Each is dispatched by `POST /apply-fix` with `commandType` and `commandPayload`. In an issue fact, each fix option also has an `id` and a `kind`, and its description comes from the fix-option template of that kind (§5.8); the fix-option kinds are listed in each rule section.
+All fix commands emitted by P1 rules. A fix of a stored upload issue is run by `POST /upload-issues/fix` (FR-REST-006); every other fix is dispatched by `POST /apply-fix` with `commandType` and `commandPayload`. In an issue fact, each fix option also has an `id` and a `kind`, and its description comes from the fix-option template of that kind (§5.8); the fix-option kinds are listed in each rule section.
 
-| Command Type | Emitted By | Payload Fields | Description |
-|---|---|---|---|
-| `ResolveUploadIssueCommand` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004, ARC-LINK-013 ("don't load the link"), every `ARC-INSERT-*` code | `uploadIssueKey: string` | Remove one stored upload issue (§5.9.7) |
-| `InsertHeldBackDataLinkCommand` | ARC-LINK-003, ARC-LINK-006, ARC-LINK-013 | `uploadIssueKey`, `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` (strings) | Create a data link held back during upload, then remove its stored issue (§5.9.7) |
-| `InsertHeldBackControlLinkCommand` | ARC-LINK-003, ARC-LINK-007, ARC-LINK-013 | `uploadIssueKey`, `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` (strings) | Create a control link held back during upload, then remove its stored issue (§5.9.7) |
-| `DeleteControlLinkCommand` | ARC-LINK-005 | `controlLinkSystemId: string` | Remove a control link by systemId |
-| `RemoveCkvsCommand` | ARC-MOD-005 | `spfModuleSystemId: string`, `ckvSystemIds: string[]` | Remove CKV entries from a module |
-| `AddContainerPropertyWithDefaultCommand` | ARC-CON-001 (not emitted yet: blocked, §8.1) | `containerSystemId`, `propertyDefinitionSystemId` | Add a missing container property with its default value |
-| `AddSubgraphPropertyWithDefaultCommand` | ARC-SG-001 | `subgraphSystemId`, `propertyDefinitionSystemId` | Add a missing subgraph property with its default value |
-| `OverwriteSubgraphPropertyWithDefaultCommand` | ARC-SG-002 | `subgraphSystemId`, `propertyDefinitionSystemId` | Overwrite a corrupt subgraph property with the definition default |
-| `RemoveSgkvCommand` | ARC-SG-005 | `subgraphSystemId`, `sgkvSystemId` | Remove a duplicate SGKV entry from a subgraph |
-| `AddKvToSubgraphCommand` | ARC-SG-006 | `usecaseSystemId`, `missingValueDefinitionSystemIds[]`, `targetSubgraphSystemId` (client input) | Add missing KV entries to a subgraph to cover the use-case GKV |
-| `ConvertDanglingLinkToSgPairCommand` | ARC-LINK-008 | `dataLinkSystemId`, `sourceSubgraphSystemId`, `destSubgraphSystemId` | Remove dangling link and create proper SG-pair connection |
+| Command Type | Emitted By | Endpoint | Payload Fields | Description |
+|---|---|---|---|---|
+| `ResolveUploadIssueCommand` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004, ARC-LINK-013 ("don't load the link"), every `ARC-INSERT-*` code | `/upload-issues/fix` | `uploadIssueKey: string` | Remove one stored upload issue, with no session (§5.9.7) |
+| `CreateDataLinkCommand` | ARC-LINK-003, ARC-LINK-006, ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` (strings) | Create a data link held back during upload; the runner removes its stored issue in the same transaction (§5.9.7) |
+| `CreateControlLinkCommand` | ARC-LINK-003, ARC-LINK-007, ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` (strings) | Create a control link held back during upload; the runner removes its stored issue in the same transaction (§5.9.7) |
+| `DeleteControlLinkCommand` | ARC-LINK-005 | `/apply-fix` | `controlLinkSystemId: string` | Remove a control link by systemId |
+| `RemoveCkvsCommand` | ARC-MOD-005 | `/apply-fix` | `spfModuleSystemId: string`, `ckvSystemIds: string[]` | Remove CKV entries from a module |
+| `AddContainerPropertyWithDefaultCommand` | ARC-CON-001 (not emitted yet: blocked, §8.1) | `/apply-fix` | `containerSystemId`, `propertyDefinitionSystemId` | Add a missing container property with its default value |
+| `AddSubgraphPropertyWithDefaultCommand` | ARC-SG-001 | `/apply-fix` | `subgraphSystemId`, `propertyDefinitionSystemId` | Add a missing subgraph property with its default value |
+| `OverwriteSubgraphPropertyWithDefaultCommand` | ARC-SG-002 | `/apply-fix` | `subgraphSystemId`, `propertyDefinitionSystemId` | Overwrite a corrupt subgraph property with the definition default |
+| `RemoveSgkvCommand` | ARC-SG-005 | `/apply-fix` | `subgraphSystemId`, `sgkvSystemId` | Remove a duplicate SGKV entry from a subgraph |
+| `AddKvToSubgraphCommand` | ARC-SG-006 | `/apply-fix` | `usecaseSystemId`, `missingValueDefinitionSystemIds[]`, `targetSubgraphSystemId` (client input) | Add missing KV entries to a subgraph to cover the use-case GKV |
+| `ConvertDanglingLinkToSgPairCommand` | ARC-LINK-008 | `/apply-fix` | `dataLinkSystemId`, `sourceSubgraphSystemId`, `destSubgraphSystemId` | Remove dangling link and create proper SG-pair connection |
 
-> **Note:** The three upload-issue commands (`ResolveUploadIssueCommand`, `InsertHeldBackDataLinkCommand`, `InsertHeldBackControlLinkCommand`) are designed in §5.9.7. The other fix command handlers are implemented separately from the validation rules; they operate on DB state and will be designed as a follow-on. `ConvertDanglingLinkToSgPairCommand` does not exist yet, so ARC-LINK-008 emits no fix option until it is designed.
+> **Note:** The upload fixes (`ResolveUploadIssueCommand`, and the existing `CreateDataLinkCommand` and `CreateControlLinkCommand` run by the upload-fix runner) are designed in §5.9.7. The other fix command handlers are implemented separately from the validation rules; they operate on DB state and will be designed as a follow-on. `ConvertDanglingLinkToSgPairCommand` does not exist yet, so ARC-LINK-008 emits no fix option until it is designed.
 
 ---
 
