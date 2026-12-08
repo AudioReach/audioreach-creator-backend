@@ -4,7 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
-import type {CommitGraphState} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
+import type {CommitGraphSnapshot} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
 import {validateCommitOrphans} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/commit-orphan-validator.js';
 import {CommitIssueFactory} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/issues/commit-issue-factory.js';
 import {IssueSeverity} from '../../../../../../src/shared/issues/severity.js';
@@ -31,7 +31,7 @@ const before = graphState({
   ],
 });
 
-const validate = (after: CommitGraphState) =>
+const validate = (after: CommitGraphSnapshot) =>
   validateCommitOrphans(before, after, after.usecases);
 
 describe('validateCommitOrphans', () => {

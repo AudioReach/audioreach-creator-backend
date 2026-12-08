@@ -5,7 +5,7 @@
 
 import type {
   CommitProjection,
-  CommitUsecaseView,
+  CommitUsecaseProjectionModel,
 } from '../../../ports/persistence/commit-projection-query.js';
 import type {SubgraphPair} from '../../../ports/persistence/repositories/shared/links-for-pair.js';
 import {USECASE_TYPE} from '../../../../domain/entities/usecase-data/usecase/usecase-type.js';
@@ -21,7 +21,7 @@ import type {
 export interface IslandNormalizationResult {
   readonly corrections: readonly UsecaseCorrection[];
   /** `projection.after.usecases` with the corrections applied. */
-  readonly correctedUsecases: readonly CommitUsecaseView[];
+  readonly correctedUsecases: readonly CommitUsecaseProjectionModel[];
 }
 
 /**
@@ -59,10 +59,13 @@ export function normalizeIslandDirections(
 }
 
 function correctUsecase(
-  usecase: CommitUsecaseView,
+  usecase: CommitUsecaseProjectionModel,
   afterGraph: EffectiveGraph,
   dataLinks: CommitProjection['after']['dataLinks'],
-): {correction: UsecaseCorrection; usecase: CommitUsecaseView} | null {
+): {
+  correction: UsecaseCorrection;
+  usecase: CommitUsecaseProjectionModel;
+} | null {
   const storedKeys = new Set(
     usecase.pairs.map(pair => directedPairKeyOf(pair)),
   );

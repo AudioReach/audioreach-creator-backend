@@ -4,7 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
-import type {CommitUsecaseView} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
+import type {CommitUsecaseProjectionModel} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
 import {toEffectiveGraph} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/commit-state-effective-graph.js';
 import {CommitIssueFactory} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/issues/commit-issue-factory.js';
 import {validateNewUsecases} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/new-usecase-validator.js';
@@ -22,7 +22,7 @@ const after = graphState({
   controlLinks: [controlLink(200, 3, 4)],
 });
 
-function validate(usecases: readonly CommitUsecaseView[]) {
+function validate(usecases: readonly CommitUsecaseProjectionModel[]) {
   return validateNewUsecases(
     usecases,
     new Set(usecases.map(item => item.systemId)),

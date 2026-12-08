@@ -34,10 +34,10 @@ export * from './application/shared/base-query.js';
 export * from './application/ports/persistence/unit-of-work.js';
 export * from './application/ports/persistence/unit-of-work-factory.js';
 export type {
-  CommitGraphState,
+  CommitGraphSnapshot,
   CommitProjection,
   CommitProjectionQuery,
-  CommitUsecaseView,
+  CommitUsecaseProjectionModel,
 } from './application/ports/persistence/commit-projection-query.js';
 export * from './application/ports/persistence/batch-read.js';
 export * from './domain/identity/entity-identity.js';

@@ -4,7 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
-import type {CommitUsecaseView} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
+import type {CommitUsecaseProjectionModel} from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
 import {toEffectiveGraph} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/commit-state-effective-graph.js';
 import {normalizeIslandDirections} from '../../../../../../src/application/edit-session/apply-changes/commit-validation/island-direction-normalizer.js';
 import {USECASE_TYPE} from '../../../../../../src/domain/entities/usecase-data/usecase/usecase-type.js';
@@ -18,7 +18,7 @@ import {
 } from './commit-projection.fixture.js';
 
 function normalize(
-  usecases: readonly CommitUsecaseView[],
+  usecases: readonly CommitUsecaseProjectionModel[],
   links: {
     dataLinks?: ReturnType<typeof dataLink>[];
     controlLinks?: ReturnType<typeof controlLink>[];

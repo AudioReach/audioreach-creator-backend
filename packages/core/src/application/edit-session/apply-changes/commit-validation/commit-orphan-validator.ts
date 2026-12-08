@@ -4,8 +4,8 @@
  */
 
 import type {
-  CommitGraphState,
-  CommitUsecaseView,
+  CommitGraphSnapshot,
+  CommitUsecaseProjectionModel,
 } from '../../../ports/persistence/commit-projection-query.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {
@@ -27,8 +27,8 @@ interface OrphanSets {
 }
 
 function findOrphans(
-  state: CommitGraphState,
-  usecases: readonly CommitUsecaseView[],
+  snapshot: CommitGraphSnapshot,
+  usecases: readonly CommitUsecaseProjectionModel[],
 ): OrphanSets {
   const structures: UsecaseStructure[] = usecases.map(usecase => ({
     subgraphSystemIds: usecase.subgraphSystemIds,
@@ -37,10 +37,10 @@ function findOrphans(
   const coverage = buildUsecaseCoverage(structures);
   return {
     subgraphs: new Set(
-      state.subgraphSystemIds.filter(id => isOrphanSubgraph(id, coverage)),
+      snapshot.subgraphSystemIds.filter(id => isOrphanSubgraph(id, coverage)),
     ),
     dataLinks: new Set(
-      state.dataLinks
+      snapshot.dataLinks
         .filter(
           link =>
             isIntraUsecaseLink(link, structures) &&
@@ -49,7 +49,7 @@ function findOrphans(
         .map(link => link.systemId),
     ),
     controlLinks: new Set(
-      state.controlLinks
+      snapshot.controlLinks
         .filter(
           link =>
             isIntraUsecaseLink(link, structures) &&
@@ -57,7 +57,7 @@ function findOrphans(
         )
         .map(link => link.systemId),
     ),
-    subsystems: new Set(state.orphanSubsystemSystemIds),
+    subsystems: new Set(snapshot.orphanSubsystemSystemIds),
   };
 }
 
@@ -72,12 +72,12 @@ function introduced(
  * Check (c): only orphans that this commit introduces block it
  * (`orphans(after) \ orphans(before)`). A data or control link counts only
  * when both of its subgraphs are members of one UseCase. `afterUsecases` are
- * the post-(a) views.
+ * the post-(a) use cases.
  */
 export function validateCommitOrphans(
-  before: CommitGraphState,
-  after: CommitGraphState,
-  afterUsecases: readonly CommitUsecaseView[],
+  before: CommitGraphSnapshot,
+  after: CommitGraphSnapshot,
+  afterUsecases: readonly CommitUsecaseProjectionModel[],
 ): IssueFact[] {
   const beforeOrphans = findOrphans(before, before.usecases);
   const afterOrphans = findOrphans(after, afterUsecases);

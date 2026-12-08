@@ -16,10 +16,10 @@ import {
 } from '@arc/core';
 import type {
   ActiveManualUsecaseEdit,
-  CommitGraphState,
+  CommitGraphSnapshot,
   CommitProjection,
   CommitProjectionQuery,
-  CommitUsecaseView,
+  CommitUsecaseProjectionModel,
   UsecaseSgkvAssignment,
   WriteContext,
 } from '@arc/core';
@@ -162,10 +162,13 @@ function groupBy<T>(
 }
 
 /**
- * Builds the use case views. Memberships and pairs are kept even when they
- * name a subgraph that no longer exists: that is what the checks look for.
+ * Builds the use case projection models. Memberships and pairs are kept even
+ * when they name a subgraph that no longer exists: that is what the checks
+ * look for.
  */
-function buildUsecaseViews(tables: ProjectedTables): CommitUsecaseView[] {
+function buildUsecaseProjectionModels(
+  tables: ProjectedTables,
+): CommitUsecaseProjectionModel[] {
   const membershipsByUsecase = groupBy(
     tables.memberships.values(),
     row => row.usecaseSystemId,
@@ -212,7 +215,7 @@ function bySystemId<T extends {systemId: number}>(rows: Iterable<T>): T[] {
   );
 }
 
-function buildGraphState(tables: ProjectedTables): CommitGraphState {
+function buildGraphSnapshot(tables: ProjectedTables): CommitGraphSnapshot {
   // The same links routing reads (findIntraUcLinks): between two different
   // subgraphs, Normal or Ec data links and Normal control links.
   const dataLinks = bySystemId(tables.dataLinks.values()).filter(
@@ -229,7 +232,7 @@ function buildGraphState(tables: ProjectedTables): CommitGraphState {
     subgraphSystemIds: sortedIds(tables.subgraphs.keys()),
     dataLinks: dataLinks.map(row => toDataLink(row)),
     controlLinks: controlLinks.map(row => toControlLink(row)),
-    usecases: buildUsecaseViews(tables),
+    usecases: buildUsecaseProjectionModels(tables),
     orphanSubsystemSystemIds: findOrphanSubsystemSystemIds(tables),
   };
 }
@@ -354,7 +357,7 @@ export class TypeOrmCommitProjectionQuery implements CommitProjectionQuery {
       referencedValueIds,
     );
     const projected = applyInMemory(committed, actions);
-    const after = buildGraphState(projected);
+    const after = buildGraphSnapshot(projected);
 
     const keySystemIdByValueDefinitionSystemId = new Map<number, number>();
     for (const valueSystemId of referencedValueIds) {
@@ -368,7 +371,7 @@ export class TypeOrmCommitProjectionQuery implements CommitProjectionQuery {
 
     return {
       fileSystemId,
-      before: buildGraphState(committed),
+      before: buildGraphSnapshot(committed),
       after,
       stagedUsecaseSystemIds: usecaseChanges,
       stagedDeletions: {
@@ -396,9 +399,11 @@ export class TypeOrmCommitProjectionQuery implements CommitProjectionQuery {
   private toManualEdits(
     stagedRows: readonly EditActionRow[],
     projected: ProjectedTables,
-    after: CommitGraphState,
+    after: CommitGraphSnapshot,
   ): ActiveManualUsecaseEdit[] {
-    const viewById = new Map(after.usecases.map(view => [view.systemId, view]));
+    const usecaseById = new Map(
+      after.usecases.map(usecase => [usecase.systemId, usecase]),
+    );
     return stagedRows
       .filter(
         row =>
@@ -409,21 +414,21 @@ export class TypeOrmCommitProjectionQuery implements CommitProjectionQuery {
       )
       .sort((left, right) => left.changeId - right.changeId)
       .map(row => {
-        const view = viewById.get(row.targetSystemId);
+        const usecase = usecaseById.get(row.targetSystemId);
         const usecaseRow = projected.usecases.get(row.targetSystemId);
         return {
           changeId: row.changeId,
           usecase:
-            view === undefined || usecaseRow === undefined
+            usecase === undefined || usecaseRow === undefined
               ? null
               : new UseCase({
-                  systemId: view.systemId,
+                  systemId: usecase.systemId,
                   fileSystemId: usecaseRow.fileSystemId,
                   alias: usecaseRow.alias ?? undefined,
                   aliasId: usecaseRow.aliasId ?? undefined,
-                  type: view.type,
-                  subgraphSystemIds: [...view.subgraphSystemIds],
-                  subgraphPairs: [...view.pairs],
+                  type: usecase.type,
+                  subgraphSystemIds: [...usecase.subgraphSystemIds],
+                  subgraphPairs: [...usecase.pairs],
                   keyVector: {valueSystemIds: []},
                 }),
           operation:

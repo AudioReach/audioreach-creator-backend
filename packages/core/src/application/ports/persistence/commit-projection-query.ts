@@ -13,7 +13,7 @@ import type {
 } from './repositories/usecase/usecase.repository.js';
 
 /** A use case as the commit checks see it: type, members and pairs. */
-export interface CommitUsecaseView {
+export interface CommitUsecaseProjectionModel {
   readonly systemId: number;
   readonly type: UsecaseType;
   readonly subgraphSystemIds: readonly number[];
@@ -21,17 +21,17 @@ export interface CommitUsecaseView {
 }
 
 /**
- * The routing-relevant graph of one file in one state.
+ * The routing-relevant graph of one file, before or after the commit.
  *
  * Links are the ones routing reads: data links of type Normal or Ec and
  * control links of type Normal, between two different subgraphs. Their
  * subgraph endpoints are resolved.
  */
-export interface CommitGraphState {
+export interface CommitGraphSnapshot {
   readonly subgraphSystemIds: readonly number[];
   readonly dataLinks: readonly DataLink[];
   readonly controlLinks: readonly ControlLink[];
-  readonly usecases: readonly CommitUsecaseView[];
+  readonly usecases: readonly CommitUsecaseProjectionModel[];
   readonly orphanSubsystemSystemIds: readonly number[];
 }
 
@@ -44,8 +44,8 @@ export interface CommitGraphState {
  */
 export interface CommitProjection {
   readonly fileSystemId: number;
-  readonly before: CommitGraphState;
-  readonly after: CommitGraphState;
+  readonly before: CommitGraphSnapshot;
+  readonly after: CommitGraphSnapshot;
   readonly stagedUsecaseSystemIds: {
     readonly created: readonly number[];
     readonly updated: readonly number[];
