@@ -135,7 +135,13 @@ describe('ContainerPropertyParseRule', () => {
         category: IssueCategory.Blocking,
         impactedEntity: {entityType: ENTITY_TYPE.Container, systemId: 1},
         impactedUsecases: [],
-        params: {propertyName: 'prop-10', propertyId: 100},
+        relatedEntities: {
+          property: {
+            entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+            systemId: 10,
+            identity: {name: 'prop-10', naturalId: 100},
+          },
+        },
       },
     ]);
   });

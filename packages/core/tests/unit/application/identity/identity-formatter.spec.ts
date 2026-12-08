@@ -95,6 +95,10 @@ describe('IdentityFormatter', () => {
     ['TagDefinition', "Tag 'Speaker' (0x00000004)"],
     ['SpfModuleDefinition', "Module definition 'Speaker' (0x00000004)"],
     ['SpfModuleParameterDefinition', "Parameter 'Speaker' (0x00000004)"],
+    [
+      'ContainerPropertyDefinition',
+      "Container property 'Speaker' (0x00000004)",
+    ],
   ] as const)('writes a %s as its name and natural ID', (entityType, text) => {
     const ref: EntityRef = {
       entityType,
@@ -330,6 +334,10 @@ describe('IdentityFormatter', () => {
       ['Container', 'Container with systemId: 0x10000002'],
       ['DataPort', 'Data port with systemId: 0x10000002'],
       ['Tkv', 'TKV with systemId: 0x10000002'],
+      [
+        'ContainerPropertyDefinition',
+        'Container property with systemId: 0x10000002',
+      ],
     ] as const)(
       'writes a %s without identity as its label and hex systemId',
       (entityType, text) => {

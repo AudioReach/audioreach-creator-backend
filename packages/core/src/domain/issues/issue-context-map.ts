@@ -110,16 +110,14 @@ type MissingComponents = CodeContext<{
   controlLinks: ControlLinks;
 }>;
 
-/** A container is missing a property row, or the row's payload does not parse. */
-type ContainerPropertyIssue = CodeContext<
-  NoContext,
-  {
-    /** Display name of the property definition. */
-    propertyName: string;
-    /** System ID of the property definition. */
-    propertyId: number;
-  }
->;
+/**
+ * A container is missing a property row, or the row's payload does not parse.
+ * `impactedEntity`: the container. `property`: the container property
+ * definition of the row.
+ */
+type ContainerPropertyIssue = CodeContext<{
+  property: EntityRef<'ContainerPropertyDefinition'>;
+}>;
 
 /**
  * The context of every issue code that is produced as a fact, keyed by the

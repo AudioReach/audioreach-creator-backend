@@ -33,6 +33,15 @@ function makePropDef(systemId: number): PropertyDefinition {
   });
 }
 
+/** The reference the rule sets for definition `systemId`, with its identity. */
+function propertyRef(systemId: number) {
+  return {
+    entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+    systemId,
+    identity: {name: `prop-${systemId}`, naturalId: systemId * 10},
+  };
+}
+
 // naturalId = systemId * 1000, so container 1 has naturalId 1000 (0x000003E8).
 // presentPropDefIds are the definitions this container has a data row for.
 function makeContainer(
@@ -97,7 +106,7 @@ describe('MissingContainerPropertyRule', () => {
         category: IssueCategory.Blocking,
         impactedEntity: {entityType: ENTITY_TYPE.Container, systemId: 1},
         impactedUsecases: [],
-        params: {propertyName: 'prop-10', propertyId: 100},
+        relatedEntities: {property: propertyRef(10)},
       },
     ]);
   });
@@ -110,9 +119,9 @@ describe('MissingContainerPropertyRule', () => {
 
     const facts = rule.validate(context);
 
-    expect(facts.map(f => f.params)).toEqual([
-      {propertyName: 'prop-10', propertyId: 100},
-      {propertyName: 'prop-11', propertyId: 110},
+    expect(facts.map(f => f.relatedEntities?.property)).toEqual([
+      propertyRef(10),
+      propertyRef(11),
     ]);
   });
 

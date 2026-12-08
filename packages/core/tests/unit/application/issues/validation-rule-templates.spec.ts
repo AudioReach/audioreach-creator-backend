@@ -29,6 +29,11 @@ const CONTAINER: EntityRef<'Container'> = {
   systemId: 1,
   identity: {naturalId: 0x3e8},
 };
+const PROPERTY: EntityRef<'ContainerPropertyDefinition'> = {
+  entityType: 'ContainerPropertyDefinition',
+  systemId: 10,
+  identity: {name: 'prop-10', naturalId: 0x64},
+};
 
 describe('validation rule templates', () => {
   describe('ARC-MOD-005', () => {
@@ -76,12 +81,12 @@ describe('validation rule templates', () => {
           category: IssueCategory.Blocking,
           impactedEntity: CONTAINER,
           impactedUsecases: [],
-          params: {propertyName: 'prop-10', propertyId: 0x64},
+          relatedEntities: {property: PROPERTY},
         },
       ]);
       expect(issue.message).toBe(
-        "Container 0x000003E8 is missing required property 'prop-10' " +
-          '(0x00000064).',
+        'Container 0x000003E8 is missing the required ' +
+          "Container property 'prop-10' (0x00000064).",
       );
       expect(issue.fixOptions).toBeUndefined();
     });
@@ -96,12 +101,12 @@ describe('validation rule templates', () => {
           category: IssueCategory.Blocking,
           impactedEntity: CONTAINER,
           impactedUsecases: [],
-          params: {propertyName: 'prop-10', propertyId: 0x64},
+          relatedEntities: {property: PROPERTY},
         },
       ]);
       expect(issue.message).toBe(
-        "Container 0x000003E8 property 'prop-10' (0x00000064) payload " +
-          'fails to parse.',
+        "The payload of Container property 'prop-10' (0x00000064) on " +
+          'Container 0x000003E8 does not parse.',
       );
       expect(issue.fixOptions).toBeUndefined();
     });

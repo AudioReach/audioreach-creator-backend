@@ -8,7 +8,6 @@ import type {
   IssueFactCode,
 } from '../../domain/issues/issue-context-map.js';
 import {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
-import {BinaryUtils} from '../../shared/utilities/binary-utils.js';
 import type {IssueOf, RenderedEntityRef, RenderedFixOptionOf} from './issue.js';
 
 /** A rendered issue without its text: what a message template reads. */
@@ -271,12 +270,12 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
     `${issue.params.nonZeroCount} non-zero CKV entries.`,
 
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: issue =>
-    `${impacted(issue, 'A container')} is missing required property ` +
-    `'${issue.params.propertyName}' (${BinaryUtils.toHexString(issue.params.propertyId)}).`,
+    `${impacted(issue, 'A container')} is missing the required ` +
+    `${name(issue.relatedEntities.property)}.`,
 
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: issue =>
-    `${impacted(issue, 'A container')} property '${issue.params.propertyName}' ` +
-    `(${BinaryUtils.toHexString(issue.params.propertyId)}) payload fails to parse.`,
+    `The payload of ${name(issue.relatedEntities.property)} on ` +
+    `${impacted(issue, 'a container')} does not parse.`,
 };
 
 /** Description templates of the fix options. */
