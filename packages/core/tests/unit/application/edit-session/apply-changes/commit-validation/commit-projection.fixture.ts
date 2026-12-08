@@ -4,9 +4,9 @@
  */
 
 import type {
-  CommitGraphState,
+  CommitGraphSnapshot,
   CommitProjection,
-  CommitUsecaseView,
+  CommitUsecaseProjectionModel,
 } from '../../../../../../src/application/ports/persistence/commit-projection-query.js';
 import type {ControlLink} from '../../../../../../src/domain/entities/usecase-data/links/control-link.js';
 import type {DataLink} from '../../../../../../src/domain/entities/usecase-data/links/data-link.js';
@@ -46,7 +46,7 @@ export function usecase(
   subgraphSystemIds: readonly number[],
   pairs: readonly (readonly [number, number])[] = [],
   type: UsecaseType = USECASE_TYPE.Island,
-): CommitUsecaseView {
+): CommitUsecaseProjectionModel {
   return {
     systemId,
     type,
@@ -59,8 +59,8 @@ export function usecase(
 }
 
 export function graphState(
-  overrides: Partial<CommitGraphState> = {},
-): CommitGraphState {
+  overrides: Partial<CommitGraphSnapshot> = {},
+): CommitGraphSnapshot {
   return {
     subgraphSystemIds: [],
     dataLinks: [],

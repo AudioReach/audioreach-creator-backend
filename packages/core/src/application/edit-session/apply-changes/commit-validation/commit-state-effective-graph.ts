@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import type {CommitGraphState} from '../../../ports/persistence/commit-projection-query.js';
+import type {CommitGraphSnapshot} from '../../../ports/persistence/commit-projection-query.js';
 import {
   hasControlLinkBetween,
   hasDirectedDataLink,
@@ -15,15 +15,17 @@ import {
 } from '../../../usecase-designer/use-case-creator/shared/usecase-topology.js';
 
 /**
- * Builds the routing `EffectiveGraph` for one commit state, so the commit
+ * Builds the routing `EffectiveGraph` for one commit snapshot, so the commit
  * checks use the same link predicates as routing (`hasDirectedDataLink`,
  * `hasControlLinkBetween`).
  *
  * The projection links are already the routed ones (data Normal/Ec, control
  * Normal, between two different subgraphs).
  */
-export function toEffectiveGraph(state: CommitGraphState): EffectiveGraph {
-  const scopeSubgraphSystemIds = new Set(state.subgraphSystemIds);
+export function toEffectiveGraph(
+  snapshot: CommitGraphSnapshot,
+): EffectiveGraph {
+  const scopeSubgraphSystemIds = new Set(snapshot.subgraphSystemIds);
   const inScope = (link: {
     readonly sourceSubgraphSystemId: number;
     readonly destSubgraphSystemId: number;
@@ -33,7 +35,7 @@ export function toEffectiveGraph(state: CommitGraphState): EffectiveGraph {
 
   const directedDataLinkKeys = new Set<string>();
   const destinationsBySource = new Map<number, Set<number>>();
-  for (const link of state.dataLinks) {
+  for (const link of snapshot.dataLinks) {
     if (!inScope(link)) continue;
     directedDataLinkKeys.add(
       directedPairKey(link.sourceSubgraphSystemId, link.destSubgraphSystemId),
@@ -45,7 +47,7 @@ export function toEffectiveGraph(state: CommitGraphState): EffectiveGraph {
   }
 
   const controlLinkPairKeys = new Set<string>();
-  for (const link of state.controlLinks) {
+  for (const link of snapshot.controlLinks) {
     if (!inScope(link)) continue;
     controlLinkPairKeys.add(
       unorderedPairKey(link.sourceSubgraphSystemId, link.destSubgraphSystemId),

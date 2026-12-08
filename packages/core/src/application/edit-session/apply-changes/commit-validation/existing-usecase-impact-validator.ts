@@ -5,7 +5,7 @@
 
 import type {
   CommitProjection,
-  CommitUsecaseView,
+  CommitUsecaseProjectionModel,
 } from '../../../ports/persistence/commit-projection-query.js';
 import type {SubgraphPair} from '../../../ports/persistence/repositories/shared/links-for-pair.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
@@ -70,7 +70,7 @@ export function validateExistingUsecaseImpact(
 }
 
 function validateUsecase(
-  usecase: CommitUsecaseView,
+  usecase: CommitUsecaseProjectionModel,
   deleted: DeletedIds,
   projection: CommitProjection,
   graphs: ImpactGraphs,
@@ -94,7 +94,7 @@ function validateUsecase(
 
 /** The deleted links that broke this pair, or `null` if the pair still works. */
 function brokenPairLinks(
-  usecase: CommitUsecaseView,
+  usecase: CommitUsecaseProjectionModel,
   pair: SubgraphPair,
   deleted: DeletedIds,
   projection: CommitProjection,

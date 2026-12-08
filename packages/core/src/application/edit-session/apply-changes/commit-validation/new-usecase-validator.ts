@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import type {CommitUsecaseView} from '../../../ports/persistence/commit-projection-query.js';
+import type {CommitUsecaseProjectionModel} from '../../../ports/persistence/commit-projection-query.js';
 import type {SubgraphPair} from '../../../ports/persistence/repositories/shared/links-for-pair.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import type {EffectiveGraph} from '../../../usecase-designer/use-case-creator/phases/island-transition/effective-graph.js';
@@ -13,10 +13,10 @@ import {sortedUnique} from '../../../../shared/utilities/array-utils.js';
 
 /**
  * Check (b1): every staged created or updated UseCase is valid on the `after`
- * graph. `usecases` are the post-(a) views.
+ * graph. `usecases` are the post-(a) use cases.
  */
 export function validateNewUsecases(
-  usecases: readonly CommitUsecaseView[],
+  usecases: readonly CommitUsecaseProjectionModel[],
   scope: ReadonlySet<number>,
   afterGraph: EffectiveGraph,
 ): IssueFact[] {
@@ -45,7 +45,7 @@ export function validateNewUsecases(
 }
 
 function validatePair(
-  usecase: CommitUsecaseView,
+  usecase: CommitUsecaseProjectionModel,
   pair: SubgraphPair,
   afterGraph: EffectiveGraph,
 ): IssueFact | null {
