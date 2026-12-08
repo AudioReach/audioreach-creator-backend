@@ -26,7 +26,12 @@ const FACT: IssueFact = {
   severity: IssueSeverity.Error,
   category: IssueCategory.Blocking,
   impactedEntity: {entityType: ENTITY_TYPE.Container, systemId: 1},
-  params: {propertyName: 'prop', propertyId: 0x10},
+  relatedEntities: {
+    property: {
+      entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+      systemId: 0x10,
+    },
+  },
 };
 
 const STORED_ISSUE: ValidationIssue = {

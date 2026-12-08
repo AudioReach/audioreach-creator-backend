@@ -22,8 +22,8 @@ import type {ContainerValidationContext} from '../../validation-context.js';
  * reported. A row with a null payload counts as present; whether a payload
  * parses is ARC-CON-002's concern.
  *
- * Returns issue facts (design §5.8). Container property definitions have no
- * identity type, so the property is named through `params`.
+ * Returns issue facts (design §5.8). The property definition is set with its
+ * identity, so it is named without a read.
  *
  * Groups: SAVE_FILE
  *
@@ -57,7 +57,13 @@ export class MissingContainerPropertyRule implements ValidationRule<ContainerVal
             systemId: container.systemId,
           },
           impactedUsecases: [],
-          params: {propertyName: propDef.name, propertyId: propDef.naturalId},
+          relatedEntities: {
+            property: {
+              entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+              systemId: propDef.systemId,
+              identity: {name: propDef.name, naturalId: propDef.naturalId},
+            },
+          },
         });
       }
     }

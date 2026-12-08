@@ -83,6 +83,8 @@ export interface EntityIdentityMap {
   TagDefinition: NamedNaturalId;
   SpfModuleDefinition: NamedNaturalId;
   SpfModuleParameterDefinition: NamedNaturalId;
+  /** `naturalId` is the property ID from the ACDB. */
+  ContainerPropertyDefinition: NamedNaturalId;
 }
 
 /** The identity of entity type `T`, or `never` if `T` has none. */

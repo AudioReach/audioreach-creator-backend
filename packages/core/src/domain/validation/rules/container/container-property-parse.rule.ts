@@ -30,8 +30,8 @@ export type PayloadParses = (
  * A container property payload must parse according to the
  * `elementsStructure` of its property definition.
  *
- * Returns issue facts (design §5.8). Container property definitions have no
- * identity type, so the property is named through `params`.
+ * Returns issue facts (design §5.8). The property definition is set with its
+ * identity, so it is named without a read.
  *
  * Groups: SAVE_FILE
  */
@@ -72,7 +72,13 @@ export class ContainerPropertyParseRule implements ValidationRule<ContainerValid
             systemId: container.systemId,
           },
           impactedUsecases: [],
-          params: {propertyName: propDef.name, propertyId: propDef.naturalId},
+          relatedEntities: {
+            property: {
+              entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+              systemId: propDef.systemId,
+              identity: {name: propDef.name, naturalId: propDef.naturalId},
+            },
+          },
         });
       }
     }

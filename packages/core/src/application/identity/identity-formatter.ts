@@ -25,6 +25,7 @@ const LABELS: Partial<Record<EntityType, string>> = {
   TagDefinition: 'Tag',
   SpfModuleDefinition: 'Module definition',
   SpfModuleParameterDefinition: 'Parameter',
+  ContainerPropertyDefinition: 'Container property',
 };
 
 /**
@@ -95,6 +96,7 @@ function formatIdentity(ref: EntityRef): string | undefined {
     case ENTITY_TYPE.TagDefinition:
     case ENTITY_TYPE.SpfModuleDefinition:
     case ENTITY_TYPE.SpfModuleParameterDefinition:
+    case ENTITY_TYPE.ContainerPropertyDefinition:
       return ref.identity && named(label(ref), ref.identity);
     case ENTITY_TYPE.ValueDefinition: {
       if (!ref.identity) return undefined;

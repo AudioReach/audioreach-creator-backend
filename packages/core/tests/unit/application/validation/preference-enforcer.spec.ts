@@ -35,7 +35,12 @@ function makeFact(
       entityType: ENTITY_TYPE.Container,
       systemId: CONTAINER_SYSTEM_ID,
     },
-    params: {propertyName: 'prop', propertyId: 0x10},
+    relatedEntities: {
+      property: {
+        entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+        systemId: 0x10,
+      },
+    },
   };
 }
 
@@ -156,7 +161,12 @@ describe('applyPreferences', () => {
       code: CODE,
       severity: IssueSeverity.Warning,
       category: IssueCategory.NonBlocking,
-      params: {propertyName: 'prop', propertyId: 0x10},
+      relatedEntities: {
+        property: {
+          entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+          systemId: 0x10,
+        },
+      },
     };
     const result = applyPreferences(
       fact,

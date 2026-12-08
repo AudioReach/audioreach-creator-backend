@@ -83,9 +83,9 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'zeroKeyCkv: Ckv; params: nonZeroCount (number); ' +
     'fix options: REMOVE_ZERO_CKV (module: SpfModule)',
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]:
-    'params: propertyName (string), propertyId (number)',
+    'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:
-    'params: propertyName (string), propertyId (number)',
+    'property: ContainerPropertyDefinition',
 };
 
 const CODE_LIST = Object.entries(ISSUE_CONTEXT_DOCS)

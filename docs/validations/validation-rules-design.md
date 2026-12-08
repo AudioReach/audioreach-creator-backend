@@ -644,7 +644,7 @@ All validation issues use the **issue fact** format that routing issues already 
 3. a message template (`ISSUE_TEMPLATES`), and fix-option templates (`FIX_OPTION_TEMPLATES`) for a code with fixes (`packages/core/src/application/issues/issue-templates.ts`);
 4. an entry in the API's issue-context docs table (`packages/api/src/presentation/rest/common/dto/api-response/issue-context.docs.ts`); the build fails without it.
 
-An entity type with no identity type in `EntityIdentityMap` (for example a container property definition) cannot be named through a reference. It is named through `params` instead, such as its name and natural ID.
+**Naming an entity.** An entity that is in the DB is always a reference in `impactedEntity` or `relatedEntities`, never a value in `params`. `params` holds plain values the client may need, such as a count. If the entity's type has no entry in `EntityIdentityMap`, add one; its identity is the name and natural ID the user knows. When the producer already holds those fields, it sets `identity` on the reference and no read is needed; otherwise the renderer reads the name. Until a type has an entry, its references are named `<type> with systemId: 0x…`. An entity that is not in the DB is named differently; see "Naming entities during upload".
 
 **Fix options.** A fix option in a fact has an `id`, a `kind` declared in the code's context row, `commandType`, `commandPayload` and `requiredClientInputs`, plus its own `relatedEntities` / `params` when its description needs them. Rules are in the domain layer and cannot import command classes, so `commandType` is a plain string constant kept in the domain; the command registered in the application layer uses the same string. `POST /apply-fix` is unchanged: it only uses `commandType` and `commandPayload`.
 
@@ -667,8 +667,8 @@ An entity type with no identity type in `EntityIdentityMap` (for example a conta
 **Module and subsystem names in on-demand validation.** The query renderer has no `SpfModule` and no `Subsystem` identity read today, so those entities would show the "systemId 0x…" fallback. Both reads are added to the query services, reading committed data like the other query reads.
 
 **Naming entities during upload.** Upload issues are rendered before anything can be read back from the DB, so each fact carries every name it needs:
-- if the entity has an identity type and exists in memory, the fact refers to it with `identity` filled in from the in-memory entity;
-- if the entity has no identity type, or was never created, the fact names it through `params`, using the file's own values (natural IDs, names).
+- an entity that is in the DB is a reference, with `identity` filled in from the in-memory entity;
+- an entity that is not in the DB is not a reference, because it has no systemId the client could use. This is an entity that was never created (for example, a module whose definition is missing) or one whose row the DB refused (§5.9.6). It is named through `params`, using the file's own values (natural IDs, names), and the fact may have no `impactedEntity`.
 
 **Tests:**
 - Rule and builder tests check the facts: code, severity, entity references (with `identity` where filled in), `params`, and fix-option `kind` and payload. They do not check message text.
@@ -850,7 +850,7 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
 
 One template pattern covers all of them, for example "Module 'Decoder' (0x00004001) was not loaded: the database refused it (UNIQUE constraint failed: …)." The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
 
-**How it names things.** The DB refused the row, so no row has its systemId. The refused entity is found by that systemId in the batch that was just inserted, and named as §5.8 "Naming entities during upload" says: through a reference with `identity` when its entity type has an identity type, otherwise through `params` (for example `naturalId` and `name`).
+**How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below, and is never shown in the message.
 
 **Key.** The code plus the systemId the builder gave the refused row, which is unique in the file, for example `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`).
 
@@ -1151,20 +1151,28 @@ Every definition in the file is required for every container: definitions are no
 ```typescript
 // ISSUE_CODE.CONTAINER_MISSING_PROPERTY = 'ARC-CON-001'
 // IssueContextMap row:
-//   CodeContext<NoRelated, {propertyName: string; propertyId: number}>
+//   CodeContext<{property: EntityRef<'ContainerPropertyDefinition'>}>
 {
   code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
   severity: ERROR,
   category: BLOCKING,
   impactedEntity: { entityType: 'Container', systemId: container.systemId },
   impactedUsecases: [],
-  params: { propertyName: propDef.name, propertyId: propDef.naturalId },
+  relatedEntities: {
+    property: {
+      entityType: 'ContainerPropertyDefinition',
+      systemId: propDef.systemId,
+      identity: { name: propDef.name, naturalId: propDef.naturalId },
+    },
+  },
 }
 ```
 
-Container property definitions have no identity type, so the property is named through `params` (§5.8).
+The rule holds the property definition, so it sets `identity`, and the property is named without a DB read (§5.8). `ContainerPropertyDefinition` is in `EntityIdentityMap` with its name and natural ID (the property ID from the ACDB), and `IdentityFormatter` labels it `Container property`.
 
-**Template:** `${impactedEntity.displayName} is missing required property '${propertyName}' (${hex(propertyId)}).`
+**Template:** `${impactedEntity.displayName} is missing the required ${property.displayName}.`
+
+Example: "Container 0x00000003 is missing the required Container property 'Heap' (0x08001000)."
 
 > **impactedUsecases — BLOCKED (always `[]`).** Deriving it means container → modules (`module.containerSystemId`) → `usecasesByModuleSystemId`, which is built from the loaded use cases. This function is missing:
 > - `findUsecasesByFile()` in `TypeOrmValidationQueryRepository` — a stub that returns `[]` today; §5.10 implements it.
@@ -1222,17 +1230,28 @@ For each container in context.containers:
 ```typescript
 // ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE = 'ARC-CON-002'
 // IssueContextMap row:
-//   CodeContext<NoRelated, {propertyName: string; propertyId: number}>
+//   CodeContext<{property: EntityRef<'ContainerPropertyDefinition'>}>
 {
   code: ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE,
   severity: ERROR,
   category: BLOCKING,
   impactedEntity: { entityType: 'Container', systemId: container.systemId },
-  params: { propertyName: propDef.name, propertyId: propDef.naturalId },
+  impactedUsecases: [],
+  relatedEntities: {
+    property: {
+      entityType: 'ContainerPropertyDefinition',
+      systemId: propDef.systemId,
+      identity: { name: propDef.name, naturalId: propDef.naturalId },
+    },
+  },
 }
 ```
 
-**Template:** `${impactedEntity.displayName} property '${propertyName}' (${hex(propertyId)}) payload fails to parse.`
+The property is named the same way as in ARC-CON-001 (§8.1).
+
+**Template:** `The payload of ${property.displayName} on ${impactedEntity.displayName} does not parse.`
+
+Example: "The payload of Container property 'Heap' (0x08001000) on Container 0x00000003 does not parse."
 
 ---
 

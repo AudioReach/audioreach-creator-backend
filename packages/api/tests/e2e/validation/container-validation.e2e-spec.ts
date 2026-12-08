@@ -132,6 +132,16 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-002 end to e
     );
     expect(issues).toHaveLength(1);
     expect(issues[0].severity).toBe('ERROR');
+    expect(issues[0].params).toBeUndefined();
+    expect(issues[0].relatedEntities.property).toEqual({
+      entityType: 'ContainerPropertyDefinition',
+      systemId: String(propDefSystemId),
+      displayName: "Container property 'e2e_corrupt_prop' (0x0000DEAD)",
+    });
+    expect(issues[0].message).toBe(
+      "The payload of Container property 'e2e_corrupt_prop' (0x0000DEAD) " +
+        `on ${issues[0].impactedEntity.displayName} does not parse.`,
+    );
     expect(issues[0].fixOptions ?? []).toHaveLength(0);
   });
 });
@@ -206,6 +216,8 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-001 end to e
     const rows = (await dataSource.manager.query(
       `SELECT d.system_id AS dataId,
               d.container_system_id AS containerId,
+              p.system_id AS propDefId,
+              p.property_id AS propId,
               p.name AS propName
          FROM container_property_data d
          JOIN containers c ON c.system_id = d.container_system_id
@@ -213,11 +225,17 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-001 end to e
         WHERE c.file_system_id = ?
         LIMIT 1`,
       [fileSystemId],
-    )) as {dataId: number; containerId: number; propName: string}[];
+    )) as {
+      dataId: number;
+      containerId: number;
+      propDefId: number;
+      propId: number;
+      propName: string;
+    }[];
     if (rows.length === 0) {
       throw new Error('Fixture has no container property data to remove');
     }
-    const {dataId, containerId, propName} = rows[0];
+    const {dataId, containerId, propDefId, propId, propName} = rows[0];
     await dataSource.manager.query(
       `DELETE FROM container_property_data WHERE system_id = ?`,
       [dataId],
@@ -236,13 +254,18 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-001 end to e
     expect(issues[0].impactedEntity.displayName).toMatch(
       /^Container 0x[0-9A-F]{8}$/,
     );
-    expect(issues[0].params.propertyName).toBe(propName);
+    const propertyName =
+      `Container property '${propName}' ` +
+      `(0x${propId.toString(16).toUpperCase().padStart(8, '0')})`;
+    expect(issues[0].params).toBeUndefined();
+    expect(issues[0].relatedEntities.property).toEqual({
+      entityType: 'ContainerPropertyDefinition',
+      systemId: String(propDefId),
+      displayName: propertyName,
+    });
     expect(issues[0].message).toBe(
-      `${issues[0].impactedEntity.displayName} is missing required property ` +
-        `'${propName}' (0x${issues[0].params.propertyId
-          .toString(16)
-          .toUpperCase()
-          .padStart(8, '0')}).`,
+      `${issues[0].impactedEntity.displayName} is missing the required ` +
+        `${propertyName}.`,
     );
     expect(issues[0].fixOptions ?? []).toHaveLength(0);
   });

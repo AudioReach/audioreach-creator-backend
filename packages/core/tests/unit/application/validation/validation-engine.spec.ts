@@ -43,7 +43,12 @@ function makeFact(
       entityType: ENTITY_TYPE.Container,
       systemId: containerSystemId,
     },
-    params: {propertyName: 'prop', propertyId: 0x10},
+    relatedEntities: {
+      property: {
+        entityType: ENTITY_TYPE.ContainerPropertyDefinition,
+        systemId: 0x10,
+      },
+    },
   };
 }
 
