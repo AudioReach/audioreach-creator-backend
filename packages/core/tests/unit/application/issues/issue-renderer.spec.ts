@@ -13,10 +13,7 @@ import type {UnitOfWork} from '../../../../src/application/ports/persistence/uni
 import type {QueryServices} from '../../../../src/application/ports/persistence/query-services/query-services.js';
 import type {EntityRef} from '../../../../src/domain/identity/entity-identity.js';
 import type {IssueFact} from '../../../../src/domain/issues/issue-fact.js';
-import {
-  ENTITY_TYPE,
-  type EntityType,
-} from '../../../../src/shared/entity-type.js';
+import type {EntityType} from '../../../../src/shared/entity-type.js';
 import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
 import {IssueSeverity} from '../../../../src/shared/issues/severity.js';
 import {notFoundBatch} from '../../../helpers/batch-read.js';
@@ -333,8 +330,6 @@ describe('IssueRenderer.forQueryServices', () => {
   it.each([
     ['UseCase', 'useCaseQueryService', 'findUseCaseIdentities'],
     ['Subgraph', 'subgraphQueryService', 'findSubgraphIdentities'],
-    ['SpfModule', 'nodeQueryService', 'findSpfModuleIdentities'],
-    ['Subsystem', 'nodeQueryService', 'findSubsystemIdentities'],
     ['Container', 'containerQueryService', 'findContainerIdentities'],
     ['DataPort', 'nodeQueryService', 'findDataPortIdentities'],
     ['ControlPort', 'nodeQueryService', 'findControlPortIdentities'],
@@ -381,56 +376,6 @@ describe('IssueRenderer.forQueryServices', () => {
       expect(read).toHaveBeenCalledWith(FILE_ID, [7]);
     },
   );
-
-  it('names a module and a subsystem by their read identities', async () => {
-    const qs = {
-      nodeQueryService: {
-        findSpfModuleIdentities: jest.fn(async () => ({
-          entityType: ENTITY_TYPE.SpfModule,
-          items: [
-            {
-              entityType: ENTITY_TYPE.SpfModule,
-              systemId: 0x2a,
-              identity: {alias: 'RX MFC', definitionName: 'MFC', naturalId: 1},
-            },
-          ],
-          failed: [],
-        })),
-        findSubsystemIdentities: jest.fn(async () => ({
-          entityType: ENTITY_TYPE.Subsystem,
-          items: [
-            {
-              entityType: ENTITY_TYPE.Subsystem,
-              systemId: 0x2b,
-              identity: {name: 'boundary', naturalId: 0xf0100001},
-            },
-          ],
-          failed: [],
-        })),
-      },
-    } as unknown as QueryServices;
-
-    const issues = await IssueRenderer.forQueryServices(qs, FILE_ID).render([
-      {
-        code: ISSUE_CODE.ENTITY_NOT_FOUND,
-        severity: IssueSeverity.Error,
-        impactedEntity: {entityType: ENTITY_TYPE.SpfModule, systemId: 0x2a},
-      },
-      {
-        code: ISSUE_CODE.ENTITY_NOT_FOUND,
-        severity: IssueSeverity.Error,
-        impactedEntity: {entityType: ENTITY_TYPE.Subsystem, systemId: 0x2b},
-      },
-    ]);
-
-    expect(issues.map(issue => issue.message)).toEqual([
-      expect.stringContaining("'RX MFC'"),
-      expect.stringContaining("'boundary'"),
-    ]);
-    for (const issue of issues) {
-      expect(issue.message).not.toContain('with systemId:');
-    }
-  });
 });
 
 describe('IssueRenderer.renderWithoutReads', () => {

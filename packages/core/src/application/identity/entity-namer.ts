@@ -292,9 +292,7 @@ export function unitOfWorkReads(uow: UnitOfWork): IdentityReads {
 
 /**
  * The identity reads of the query services, for handlers without a unit of
- * work. They see the active session of the file. Modules and subsystems have
- * no query-service read yet (Q1, Q2), so they are named by the systemId
- * fallback.
+ * work. They see the active session of the file.
  */
 export function queryServiceReads(qs: QueryServices): IdentityReads {
   return {
@@ -302,6 +300,10 @@ export function queryServiceReads(qs: QueryServices): IdentityReads {
       qs.useCaseQueryService.findUseCaseIdentities(fileId, ids),
     Subgraph: (fileId, ids) =>
       qs.subgraphQueryService.findSubgraphIdentities(fileId, ids),
+    SpfModule: (fileId, ids) =>
+      qs.nodeQueryService.findSpfModuleIdentities(fileId, ids),
+    Subsystem: (fileId, ids) =>
+      qs.nodeQueryService.findSubsystemIdentities(fileId, ids),
     Container: (fileId, ids) =>
       qs.containerQueryService.findContainerIdentities(fileId, ids),
     DataPort: (fileId, ids) =>

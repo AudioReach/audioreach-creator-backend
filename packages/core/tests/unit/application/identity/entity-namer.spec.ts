@@ -9,6 +9,7 @@ import {
   type IdentityRead,
 } from '../../../../src/application/identity/entity-namer.js';
 import {FAILED_ENTITY_REASON} from '../../../../src/application/ports/persistence/batch-read.js';
+import type {QueryServices} from '../../../../src/application/ports/persistence/query-services/query-services.js';
 import type {EntityRef} from '../../../../src/domain/identity/entity-identity.js';
 import type {Logger} from '../../../../src/shared/types/logger.interface.js';
 
@@ -218,6 +219,69 @@ describe('EntityNamer', () => {
         'database is locked',
       );
       expect(logger.logWarn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('forQueryServices', () => {
+    /** Query services whose node service finds one module and one subsystem. */
+    function nodeQueryServices() {
+      const findSpfModuleIdentities = jest.fn<
+        QueryServices['nodeQueryService']['findSpfModuleIdentities']
+      >(async () => ({
+        entityType: 'SpfModule',
+        items: [
+          {
+            entityType: 'SpfModule',
+            systemId: 0x2a,
+            identity: {alias: 'RX MFC', definitionName: 'MFC', naturalId: 1},
+          },
+        ],
+        failed: [],
+      }));
+      const findSubsystemIdentities = jest.fn<
+        QueryServices['nodeQueryService']['findSubsystemIdentities']
+      >(async () => ({
+        entityType: 'Subsystem',
+        items: [
+          {
+            entityType: 'Subsystem',
+            systemId: 0x2b,
+            identity: {name: 'boundary', naturalId: 0xf0100001},
+          },
+        ],
+        failed: [],
+      }));
+      const qs = {
+        nodeQueryService: {findSpfModuleIdentities, findSubsystemIdentities},
+      } as unknown as QueryServices;
+      return {qs, findSpfModuleIdentities, findSubsystemIdentities};
+    }
+
+    it('reads modules and subsystems through nodeQueryService', async () => {
+      const {qs, findSpfModuleIdentities, findSubsystemIdentities} =
+        nodeQueryServices();
+
+      await EntityNamer.forQueryServices(qs, FILE_ID).names([
+        {entityType: 'SpfModule', systemId: 0x2a},
+        {entityType: 'Subsystem', systemId: 0x2b},
+      ]);
+
+      expect(findSpfModuleIdentities).toHaveBeenCalledWith(FILE_ID, [0x2a]);
+      expect(findSubsystemIdentities).toHaveBeenCalledWith(FILE_ID, [0x2b]);
+    });
+
+    it('names a module and a subsystem by their read identities', async () => {
+      const {qs} = nodeQueryServices();
+
+      const names = await EntityNamer.forQueryServices(qs, FILE_ID).names([
+        {entityType: 'SpfModule', systemId: 0x2a},
+        {entityType: 'Subsystem', systemId: 0x2b},
+      ]);
+
+      expect(names).toEqual([
+        "Module 'RX MFC' (0x00000001)",
+        "Subsystem 'boundary' (0xF0100001)",
+      ]);
     });
   });
 });
