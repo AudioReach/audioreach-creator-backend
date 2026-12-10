@@ -12,12 +12,12 @@ import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 
 export interface StaticControlPortDefinitionInit {
   naturalId: number;
-  portName: string;
+  portName?: string;
 }
 
 export class StaticControlPortDefinition {
   readonly naturalId: number;
-  portName: string;
+  portName?: string;
   readonly staticIntents: StaticIntentDefinition[] = [];
   private readonly intentIds = new Set<string>();
 
@@ -35,25 +35,24 @@ export class StaticControlPortDefinition {
       staticIntent.naturalId,
       `intentId is required for static intent in port ${BinaryUtils.toHexString(this.naturalId)}`,
     );
-    assertNonNull(
-      staticIntent.name,
-      `intentName is required for static intent in port ${BinaryUtils.toHexString(this.naturalId)}`,
-    );
 
     const idKey = `id:${staticIntent.naturalId}`;
-    const nameKey = `name:${staticIntent.name}`;
-
     invariant(
       !this.intentIds.has(idKey),
       `Intent Id: ${BinaryUtils.toHexString(staticIntent.naturalId)} already exists for Port Id: ${BinaryUtils.toHexString(this.naturalId)}`,
     );
-    invariant(
-      !this.intentIds.has(nameKey),
-      `Intent Name: ${staticIntent.name} already exists for Port Id: ${BinaryUtils.toHexString(this.naturalId)}`,
-    );
-
     this.intentIds.add(idKey);
-    this.intentIds.add(nameKey);
+
+    // Names are optional in the source; only defined names must be unique.
+    if (staticIntent.name !== undefined) {
+      const nameKey = `name:${staticIntent.name}`;
+      invariant(
+        !this.intentIds.has(nameKey),
+        `Intent Name: ${staticIntent.name} already exists for Port Id: ${BinaryUtils.toHexString(this.naturalId)}`,
+      );
+      this.intentIds.add(nameKey);
+    }
+
     this.staticIntents.push(staticIntent);
   }
 }

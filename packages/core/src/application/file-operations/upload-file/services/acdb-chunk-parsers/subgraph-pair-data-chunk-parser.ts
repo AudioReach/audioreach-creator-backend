@@ -224,42 +224,38 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
   ): DataLink[] {
     const data = datapoolChunk.getDataAtOffset(dataPoolPos);
     if (!data) {
-      return [];
+      throw new Error(
+        `SG pair data links: no datapool entry at offset 0x${dataPoolPos.toString(16)}`,
+      );
     }
 
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let pos = 0;
     const dataLinks: DataLink[] = [];
 
-    try {
-      // Read number of connections
-      const numConnections = BinaryUtils.readUint32(view, pos);
+    const numConnections = BinaryUtils.readUint32(view, pos);
+    pos += BinaryUtils.SIZEOF_UINT32;
+
+    for (let connCount = 0; connCount < numConnections; connCount++) {
+      const srcMid = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const srcPortId = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const dstMid = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const dstPortId = BinaryUtils.readUint32(view, pos);
       pos += BinaryUtils.SIZEOF_UINT32;
 
-      for (let connCount = 0; connCount < numConnections; connCount++) {
-        const srcMid = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const srcPortId = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const dstMid = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const dstPortId = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-
-        dataLinks.push({
-          sourceInstanceId: srcMid,
-          sourcePortId: srcPortId,
-          destinationInstanceId: dstMid,
-          destinationPortId: dstPortId,
-          isInterGraph: false, // Subgraph pair connections are intra-graph
-        });
-      }
-
-      return dataLinks;
-    } catch {
-      // Return empty array on parse error to allow graceful degradation
-      return [];
+      dataLinks.push({
+        sourceInstanceId: srcMid,
+        sourcePortId: srcPortId,
+        destinationInstanceId: dstMid,
+        destinationPortId: dstPortId,
+        isInterGraph: false, // Subgraph pair connections are intra-graph
+      });
     }
+
+    return dataLinks;
   }
 
   /**
@@ -271,69 +267,70 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
   ): ControlLink[] {
     const data = datapoolChunk.getDataAtOffset(dataPoolPos);
     if (!data) {
-      return [];
+      throw new Error(
+        `SG pair control links: no datapool entry at offset 0x${dataPoolPos.toString(16)}`,
+      );
     }
 
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let pos = 0;
     const controlLinks: ControlLink[] = [];
 
-    try {
-      // Read number of connections
-      const numConnections = BinaryUtils.readUint32(view, pos);
+    const numConnections = BinaryUtils.readUint32(view, pos);
+    pos += BinaryUtils.SIZEOF_UINT32;
+
+    for (let connCount = 0; connCount < numConnections; connCount++) {
+      const srcMid = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const srcPortId = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const dstMid = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const dstPortId = BinaryUtils.readUint32(view, pos);
       pos += BinaryUtils.SIZEOF_UINT32;
 
-      for (let connCount = 0; connCount < numConnections; connCount++) {
-        const srcMid = BinaryUtils.readUint32(view, pos);
+      const numProps = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+
+      const properties = new Map<number, Uint8Array>();
+      for (let m = 0; m < numProps; m++) {
+        const propId = BinaryUtils.readUint32(view, pos);
         pos += BinaryUtils.SIZEOF_UINT32;
-        const srcPortId = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const dstMid = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const dstPortId = BinaryUtils.readUint32(view, pos);
+        const propSize = BinaryUtils.readUint32(view, pos);
         pos += BinaryUtils.SIZEOF_UINT32;
 
-        // Read number of properties
-        const numProps = BinaryUtils.readInt32(view, pos);
-        pos += BinaryUtils.SIZEOF_INT32;
-
-        const properties = new Map<number, Uint8Array>();
-
-        // Read properties
-        for (let m = 0; m < numProps; m++) {
-          const propId = BinaryUtils.readUint32(view, pos);
-          pos += BinaryUtils.SIZEOF_UINT32;
-          const propSize = BinaryUtils.readUint32(view, pos);
-          pos += BinaryUtils.SIZEOF_UINT32;
-
-          const propData = new Uint8Array(propSize);
-          for (let n = 0; n < propSize; n++) {
-            propData[n] = view.getUint8(pos + n);
-          }
-          pos += propSize;
-
-          properties.set(propId, propData);
+        if (pos + propSize > data.byteLength) {
+          throw new Error(
+            `SG pair control link 0x${srcMid.toString(16)}:${srcPortId} <-> 0x${dstMid.toString(16)}:${dstPortId}: property 0x${propId.toString(16)} (${propSize} bytes) runs past the datapool entry at offset 0x${dataPoolPos.toString(16)}`,
+          );
         }
-
-        // Extract heapId and intents from properties
-        const heapId = extractHeapId(properties);
-        const intents = extractIntents(properties);
-
-        controlLinks.push({
-          peer1InstanceId: srcMid,
-          peer1PortId: srcPortId,
-          peer2InstanceId: dstMid,
-          peer2PortId: dstPortId,
-          isInterGraph: false, // Subgraph pair connections are intra-graph
-          heapId,
-          intents,
-        });
+        properties.set(propId, data.slice(pos, pos + propSize));
+        pos += propSize;
       }
 
-      return controlLinks;
-    } catch {
-      // Return empty array on parse error to allow graceful degradation
-      return [];
+      // A missing heap or malformed intents property fails the upload.
+      let heapId: number;
+      let intents: number[];
+      try {
+        heapId = extractHeapId(properties);
+        intents = extractIntents(properties);
+      } catch (error) {
+        throw new Error(
+          `SG pair control link 0x${srcMid.toString(16)}:${srcPortId} <-> 0x${dstMid.toString(16)}:${dstPortId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+
+      controlLinks.push({
+        peer1InstanceId: srcMid,
+        peer1PortId: srcPortId,
+        peer2InstanceId: dstMid,
+        peer2PortId: dstPortId,
+        isInterGraph: false, // Subgraph pair connections are intra-graph
+        heapId,
+        intents,
+      });
     }
+
+    return controlLinks;
   }
 }

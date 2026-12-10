@@ -4,6 +4,7 @@
  */
 
 import {describe, it, expect, jest} from '@jest/globals';
+import {makeFileHeader} from '../../../../../helpers/index.js';
 import {AwspFileSerializer} from '../../../../../../src/application/file-operations/download-file/services/awsp-file-serializer.js';
 import type {DownloadEntities} from '../../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import type {FileSystemPort} from '../../../../../../src/application/ports/file-system/file-system.port.js';
@@ -52,7 +53,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -83,7 +86,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -112,7 +117,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -140,7 +147,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -172,7 +181,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -223,7 +234,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -278,7 +291,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -328,7 +343,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -380,7 +397,9 @@ describe('AwspFileSerializer', () => {
       } as unknown as FileSystemPort;
 
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,

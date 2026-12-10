@@ -46,6 +46,26 @@ describe('AwspParamDefinitionSchema', () => {
     expect(result.isReadOnly).toBe(true);
   });
 
+  it('should reject param definition without elements', () => {
+    const missingElements = {
+      id: 1,
+      name: 'test_param',
+      toolPolicies: ['Calibration'],
+      pidType: 'None',
+    };
+    expect(() => AwspParamDefinitionSchema.parse(missingElements)).toThrow();
+  });
+
+  it('should keep an explicit empty elements array', () => {
+    const result = AwspParamDefinitionSchema.parse({
+      id: 1,
+      name: 'test_param',
+      pidType: 'None',
+      elements: [],
+    });
+    expect(result.elements).toEqual([]);
+  });
+
   it('should reject invalid param definition with wrong id type', () => {
     const invalidData = {
       id: '1',

@@ -14,7 +14,37 @@ import {PARSED_CHUNK_TYPES} from '../../../shared/constants/chunk-types.js';
 import type {ChunkParseContext} from '../../models/chunk-parse-context.js';
 import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 import {SpfProperties} from '../../../shared/acdb-chunks/spf-properties/index.js';
+import type {SpfDroppedParameter} from '../../../shared/acdb-chunks/spf-properties/spf-properties.js';
 import {DriverProperties} from '../../../shared/acdb-chunks/driver-properties.js';
+import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
+import {dataLossWarning} from '../data-loss-warning.js';
+
+/**
+ * DATA_LOSS warnings for the SPF parameters of one subgraph that the DB cannot
+ * hold: an unknown APM parameter ID has no typed field, and a repeated one
+ * keeps only its last occurrence.
+ */
+export function droppedSpfParameterIssues(
+  subgraphId: number,
+  droppedParameters: readonly SpfDroppedParameter[],
+): ValidationIssue[] {
+  return droppedParameters.map(param =>
+    dataLossWarning(
+      'SpfParameterNotImported',
+      subgraphId,
+      `Subgraph ${BinaryUtils.toHexString(subgraphId)}: ${describeDroppedSpfParameter(param)}`,
+    ),
+  );
+}
+
+function describeDroppedSpfParameter(param: SpfDroppedParameter): string {
+  const id =
+    `SPF parameter ${BinaryUtils.toHexString(param.paramId)} ` +
+    `(module ${BinaryUtils.toHexString(param.moduleId)}, ${param.size} bytes)`;
+  return param.reason === 'unknown'
+    ? `${id} is not imported: unknown parameter ID`
+    : `repeated ${id} is not imported: only the last occurrence is kept`;
+}
 
 /**
  * Parser for derived subgraph data chunks.
@@ -27,13 +57,17 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
   /** Track processed subgraph IDs to avoid duplicates */
   private processedSubgraphIds = new Set<number>();
 
+  /** Where this parsing session reports data loss (context.dataLossIssues) */
+  private dataLossIssues: ValidationIssue[] = [];
+
   constructor() {
     super();
   }
 
   parse(context: ChunkParseContext): SubgraphDataChunk {
-    // Reset processed subgraph IDs for this parsing session
+    // Reset per-session state
     this.processedSubgraphIds.clear();
+    this.dataLossIssues = context.dataLossIssues ?? [];
 
     // For derived chunks, we work with parsed chunks from context, not raw data
     if (!context.parsedChunks) {
@@ -234,6 +268,12 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
         `Failed to parse SPF properties for subgraph ${BinaryUtils.toHexString(curSGId)}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    this.dataLossIssues.push(
+      ...droppedSpfParameterIssues(
+        curSGId,
+        parsedSpfProperties.droppedParameters,
+      ),
+    );
 
     // Create SubgraphDataEntry
     const entry: SubgraphDataEntry = {

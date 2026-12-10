@@ -137,11 +137,18 @@ export class ControlLinksProperty {
     const properties = result.properties;
     pos = result.newPos;
 
-    // Extract heapId from properties (with default if not present)
-    const heapId = extractHeapId(properties);
-
-    // Extract intents from properties
-    const intents = extractIntents(properties);
+    // A missing heap or malformed intents property fails the upload.
+    const linkLabel = `Control link 0x${peer1InstanceId.toString(16)}:${peer1PortId} <-> 0x${peer2InstanceId.toString(16)}:${peer2PortId}`;
+    let heapId: number;
+    let intents: number[];
+    try {
+      heapId = extractHeapId(properties);
+      intents = extractIntents(properties);
+    } catch (error) {
+      throw new Error(
+        `${linkLabel}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     // Calculate isInterGraph based on module instance membership
     const isInterGraph = this.calculateIsInterGraph(

@@ -422,7 +422,7 @@ describe('KeyDefinitionBuilder', () => {
         expect(result.issues.length).toBeGreaterThan(0);
       });
 
-      it('should handle worker pool failures in parallel mode', async () => {
+      it('should fail the build when a worker batch fails in parallel mode', async () => {
         mockWorkerPool.isThreadingSupported.mockReturnValue(true);
         mockWorkerPool.executeParallel.mockResolvedValue([
           {
@@ -464,13 +464,12 @@ describe('KeyDefinitionBuilder', () => {
         };
 
         // Pass 2 keys to trigger parallel mode (requires length > 1)
-        const result = await builder.buildKeyDefinitions(
-          [awspKey1, awspKey2],
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result.entities).toHaveLength(0);
-        expect(mockLogger.logError).toHaveBeenCalled();
+        await expect(
+          builder.buildKeyDefinitions(
+            [awspKey1, awspKey2],
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow('Failed to build Key definitions batch 1');
       });
 
       it('should propagate errors from parallel processing', async () => {

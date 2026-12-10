@@ -42,7 +42,7 @@ function buildKeyIdsPayload(keyIds: number[]): Uint8Array {
  *
  * Datapool entry at poolOffset:
  *   numKeys: uint32
- *   keyId[]: uint32 * numKeys  ← already sorted ASC from DB query
+ *   keyId[]: uint32 * numKeys  ← in tag definition key order (from DB query)
  */
 export const TagKeysChunkBuilder = {
   buildChunk(input: TagKeysChunkBuildInput): TagKeysChunkBuildResult {

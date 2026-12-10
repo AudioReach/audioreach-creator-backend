@@ -37,6 +37,14 @@ export interface ArcDbFileRow extends EntityBaseRow {
   codecInfos: string;
   modifiedDate: number;
   oemInfo: string;
+  /** ACDB file header fileType. Null only before the upload persists the header. */
+  acdbFileType: number | null;
+
+  // AWSP envelope header. Null only before the upload persists the header.
+  awspVersionMajor: number | null;
+  awspVersionMinor: number | null;
+  awspAcdbFilePath: string | null;
+  awspEacFilePath: string | null;
 
   // UI metadata extras (opaque pass-through JSON)
   uiSwitchesJson?: string;
@@ -135,6 +143,23 @@ export const ArcDbFileSchema = new EntitySchema<ArcDbFileRow>({
       nullable: false,
       default: '',
     },
+    acdbFileType: {name: 'acdb_file_type', type: 'integer', nullable: true},
+    awspVersionMajor: {
+      name: 'awsp_version_major',
+      type: 'integer',
+      nullable: true,
+    },
+    awspVersionMinor: {
+      name: 'awsp_version_minor',
+      type: 'integer',
+      nullable: true,
+    },
+    awspAcdbFilePath: {
+      name: 'awsp_acdb_file_path',
+      type: 'text',
+      nullable: true,
+    },
+    awspEacFilePath: {name: 'awsp_eac_file_path', type: 'text', nullable: true},
 
     uiSwitchesJson: {
       name: 'ui_switches_json',

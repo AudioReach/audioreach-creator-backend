@@ -16,6 +16,7 @@ import type {
 } from '../../shared/awsp-serializers/v1/definitions/index.js';
 import type {ConfigurationData} from '../../shared/awsp-serializers/v1/configuration/index.js';
 import type {UiMetadata} from '../../shared/awsp-serializers/v1/ui-metadata/index.js';
+import type {AwspFileHeader} from '../../shared/awsp-serializers/headers/index.js';
 import {DEFINITION_BLOCK_NAMES} from '../../shared/constants/definition-block-names.js';
 
 /**
@@ -46,6 +47,18 @@ export class ParsedAwsp {
   private definitions = new Map<DefinitionBlockName, DefinitionCollection>();
   private configuration!: ConfigurationData;
   private uiMetadata!: UiMetadata;
+  private header?: AwspFileHeader;
+
+  setHeader(header: AwspFileHeader): void {
+    this.header = header;
+  }
+
+  getHeader(): AwspFileHeader {
+    if (!this.header) {
+      throw new Error('AWSP header was not parsed.');
+    }
+    return this.header;
+  }
 
   setUiMetadata(metadata: UiMetadata): void {
     this.uiMetadata = metadata;

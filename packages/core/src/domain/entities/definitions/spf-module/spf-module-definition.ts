@@ -18,7 +18,7 @@ import type {ModuleBuildType} from '../common/types/build-type.js';
 
 export interface SpfModuleDefinitionInit extends ModuleDefinitionInit {
   modSearchKeys?: string;
-  stackSize: number;
+  stackSize?: number;
   isOffloadable?: boolean;
   deprecated?: boolean;
   vocoderModuleType?: string;
@@ -41,7 +41,7 @@ export interface SpfModuleDefinitionInit extends ModuleDefinitionInit {
 export class SpfModuleDefinition extends ModuleDefinition {
   metadata?: string;
   modSearchKeys?: string;
-  stackSize: number;
+  stackSize?: number;
   isOffloadable?: boolean;
   deprecated?: boolean;
   vocoderModuleType?: string;
@@ -102,25 +102,23 @@ export class SpfModuleDefinition extends ModuleDefinition {
       dynamicIntentDefinition.naturalId,
       `intentId is required for dynamic intent in module ${BinaryUtils.toHexString(this.naturalId)}`,
     );
-    assertNonNull(
-      dynamicIntentDefinition.name,
-      `name is required for dynamic intent in module ${BinaryUtils.toHexString(this.naturalId)}`,
-    );
 
     const idKey = `id:${dynamicIntentDefinition.naturalId}`;
-    const nameKey = `name:${dynamicIntentDefinition.name}`;
-
     invariant(
       !this.dynamicIntentIds.has(idKey),
       `Intent Id: ${BinaryUtils.toHexString(dynamicIntentDefinition.naturalId)} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
     );
-    invariant(
-      !this.dynamicIntentIds.has(nameKey),
-      `Intent Name: ${dynamicIntentDefinition.name} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
-    );
-
     this.dynamicIntentIds.add(idKey);
-    this.dynamicIntentIds.add(nameKey);
+
+    // Names are optional in the source; only defined names must be unique.
+    if (dynamicIntentDefinition.name !== undefined) {
+      const nameKey = `name:${dynamicIntentDefinition.name}`;
+      invariant(
+        !this.dynamicIntentIds.has(nameKey),
+        `Intent Name: ${dynamicIntentDefinition.name} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
+      );
+      this.dynamicIntentIds.add(nameKey);
+    }
     this.dynamicIntents.push(dynamicIntentDefinition);
   }
 
@@ -132,19 +130,22 @@ export class SpfModuleDefinition extends ModuleDefinition {
     );
 
     const idKey = `id:${staticPort.naturalId}`;
-    const nameKey = `name:${staticPort.portName}`;
-
     invariant(
       !this.staticPortIds.has(idKey),
       `Port Id: ${BinaryUtils.toHexString(staticPort.naturalId)} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
     );
-    invariant(
-      !this.staticPortIds.has(nameKey),
-      `Port Name: ${staticPort.portName} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
-    );
-
     this.staticPortIds.add(idKey);
-    this.staticPortIds.add(nameKey);
+
+    // Names are optional in the source; only defined names must be unique.
+    if (staticPort.portName !== undefined) {
+      const nameKey = `name:${staticPort.portName}`;
+      invariant(
+        !this.staticPortIds.has(nameKey),
+        `Port Name: ${staticPort.portName} already exists for SPF Module Definition: ${BinaryUtils.toHexString(this.naturalId)}`,
+      );
+      this.staticPortIds.add(nameKey);
+    }
+
     this.staticControlPorts.push(staticPort);
   }
 

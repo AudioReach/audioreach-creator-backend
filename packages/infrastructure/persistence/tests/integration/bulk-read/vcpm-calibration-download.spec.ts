@@ -211,6 +211,6 @@ describe('TypeOrmBulkReadQueryService.readVcpmCalibrationData', () => {
     expect(
       Buffer.from(mod.parameters[0].payload).equals(Buffer.from([0xde, 0xad])),
     ).toBe(true);
-    expect(mod.parameters[0].pidType).toBe('');
+    expect(mod.parameters[0].pidType).toBe('SharedPersistent');
   });
 });

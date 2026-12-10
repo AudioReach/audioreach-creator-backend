@@ -453,7 +453,7 @@ export class AcdbFileSerializer {
         this.profiler?.end(PROFILER_OPERATIONS.ACDB_SERIALIZE_DATAPOOL),
       );
 
-      return this.assembleAcdbFile(chunkList);
+      return this.assembleAcdbFile(chunkList, entities.fileHeader.acdbFileType);
     } catch (error) {
       throw new Error(
         `Failed to serialize ACDB file: ${error instanceof Error ? error.message : String(error)}`,
@@ -787,7 +787,7 @@ export class AcdbFileSerializer {
    * ACDB file structure:
    * [File Header: 12 bytes]
    *   - File ID: "ACDB" (4 bytes)
-   *   - File Type: uint32 (4 bytes) - placeholder 0 for now
+   *   - File Type: uint32 (4 bytes) - as stored on upload
    *   - File Length: uint32 (4 bytes) - size of chunks ONLY (excludes this 12-byte header)
    * [Chunks]
    *   Each chunk:
@@ -800,6 +800,7 @@ export class AcdbFileSerializer {
    */
   private assembleAcdbFile(
     chunkList: Array<{id: string; data: Uint8Array}>,
+    fileType: number,
   ): Uint8Array {
     const FILE_HEADER_SIZE = 12;
     const CHUNK_HEADER_SIZE = 8; // chunk ID (4) + chunk length (4)
@@ -824,8 +825,7 @@ export class AcdbFileSerializer {
     BinaryUtils.writeUint32(view, pos, fileId);
     pos += BinaryUtils.SIZEOF_UINT32;
 
-    // TODO: File type - placeholder 0 for now, will be filled later
-    const fileType = 0;
+    // File type, as stored from the source file's header
     BinaryUtils.writeUint32(view, pos, fileType);
     pos += BinaryUtils.SIZEOF_UINT32;
 

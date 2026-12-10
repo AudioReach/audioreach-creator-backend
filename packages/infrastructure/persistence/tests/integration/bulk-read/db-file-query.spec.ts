@@ -88,7 +88,7 @@ describe('DbFileQuery', () => {
       );
     });
 
-    it('should provide defaults for null header values', async () => {
+    it('should return zero/empty header values as stored, without defaults', async () => {
       const testFile = await fileRepository.save({
         projectSystemId: testProjectId,
         fileName: JSON.stringify({acdb: 'legacy.acdb', awsp: 'legacy.awsp'}),
@@ -109,13 +109,14 @@ describe('DbFileQuery', () => {
 
       const result = await fileQuery.readFileProperties(testFile.systemId);
 
-      expect(result.version.major).toBe(1);
+      expect(result.headerVersion).toBe(0);
+      expect(result.version.major).toBe(0);
       expect(result.version.minor).toBe(0);
       expect(result.version.revision).toBe(0);
       expect(result.version.cplInfo).toBe(0);
       expect(result.codecInfos).toEqual([]);
-      expect(result.modifiedDate).toBeDefined();
-      expect(result.oemInfo).toBe('AudioReach Creator');
+      expect(result.modifiedDate).toBe(0);
+      expect(result.oemInfo).toBe('');
     });
   });
 });

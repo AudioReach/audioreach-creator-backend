@@ -12,10 +12,8 @@ import {
 } from '../../shared/constants/definition-block-names.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 import type {AwspFileHeader} from '../../shared/awsp-serializers/headers/index.js';
-import type {WorkspaceFileVersion} from '../../shared/awsp-serializers/version.js';
 import {AwspDefinitionsMapper} from './awsp-definitions-mapper.js';
 import {UiMetadataBuilder} from './ui-metadata-builder.js';
-import type {Logger} from '../../../../shared/types/logger.interface.js';
 
 const AWSP_MAGIC = 'AWSP';
 
@@ -31,27 +29,17 @@ const AWSP_MAGIC = 'AWSP';
  *          definitions.json, configuration.json, ui-metadata.json
  */
 export class AwspFileSerializer {
-  constructor(
-    private readonly fileSystem: FileSystemPort,
-    private readonly logger?: Logger,
-  ) {}
+  constructor(private readonly fileSystem: FileSystemPort) {}
 
   /**
    * Serialize entities to AWSP file format.
    *
-   * @param _entities - Domain entities from database (unused in empty file implementation)
-   * @param options - Optional metadata written into the binary header
+   * @param entities - Domain entities from database; the envelope header comes from
+   *   entities.fileHeader, as stored on upload
    * @returns AWSP file as Uint8Array
    * @throws Error if ZIP creation or binary wrapping fails
    */
-  async serialize(
-    entities: DownloadEntities,
-    options?: {
-      acdbFilePath?: string;
-      eacFilePath?: string;
-      version?: WorkspaceFileVersion;
-    },
-  ): Promise<Uint8Array> {
+  async serialize(entities: DownloadEntities): Promise<Uint8Array> {
     try {
       const mapper = new AwspDefinitionsMapper();
 
@@ -112,18 +100,16 @@ export class AwspFileSerializer {
         [FILE_NAMES.CONFIGURATION_JSON, this.buildConfigurationJson(entities)],
         [
           FILE_NAMES.UI_METADATA_JSON,
-          JSON.stringify(
-            new UiMetadataBuilder(this.logger).build(entities).toJSON(),
-          ),
+          JSON.stringify(new UiMetadataBuilder().build(entities).toJSON()),
         ],
       ]);
 
       const zipBuffer = await this.fileSystem.zipToBuffer(files);
 
       const header: AwspFileHeader = {
-        version: options?.version ?? {major: 9, minor: 0},
-        acdbFilePath: options?.acdbFilePath ?? '',
-        eacFilePath: options?.eacFilePath ?? '',
+        version: entities.fileHeader.awspVersion,
+        acdbFilePath: entities.fileHeader.awspAcdbFilePath,
+        eacFilePath: entities.fileHeader.awspEacFilePath,
         workspaceFileInfo: {type: 'JSON', isZipped: true, isEncrypted: false},
       };
 

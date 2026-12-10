@@ -38,13 +38,6 @@ import {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
 import {ERROR_CODES} from '../../../../../shared/errors/error-codes.js';
 
 /**
- * Natural ID used as a sentinel when a module definition has no supported processors.
- * TODO: Once proper validation is in place, treat missing procIds as a hard upload failure
- * instead of creating a definition with this sentinel value.
- */
-const UNKNOWN_PROCESSOR_NATURAL_ID = 0;
-
-/**
  * Input structure for SPF module definition building tasks
  */
 export interface SpfModuleDefinitionBuildInput {
@@ -357,14 +350,9 @@ export class SpfModuleDefinitionBuilder {
       const task = tasks[i];
 
       if (!result.success || result.error) {
-        this.logger?.logError({
-          eventName: 'parallel_task_failed',
-          description: `Failed to build ${task.input.taskName}: ${result.error}`,
-          component: 'SpfModuleDefinitionBuilder',
-          tag: 'spf-module-definitions',
-          error: new Error(String(result.error || 'Unknown error')),
-        });
-        continue;
+        throw new Error(
+          `Failed to build ${task.input.taskName}: ${String(result.error ?? 'Unknown error')}`,
+        );
       }
 
       const output = result.data as SpfModuleDefinitionBuildOutput;
@@ -538,7 +526,7 @@ export class SpfModuleDefinitionBuilder {
    * Create input port group with error handling
    */
   private static createInputPortGroup(awsp: AwspSpfModuleDefinition): {
-    portGroup: DataPortGroupDefinition;
+    portGroup: DataPortGroupDefinition | undefined;
     error: string | null;
   } {
     try {
@@ -546,13 +534,7 @@ export class SpfModuleDefinitionBuilder {
       return {portGroup, error: null};
     } catch (error) {
       const errorMessage = `Input ports: ${error instanceof Error ? error.message : String(error)}`;
-      // Create empty group as fallback
-      const portGroup = new DataPortGroupDefinition({
-        maxAllowedPortCount: 0,
-        portIoType: PORT_IO_TYPE.Input,
-        staticPortDefinitions: [],
-      });
-      return {portGroup, error: errorMessage};
+      return {portGroup: undefined, error: errorMessage};
     }
   }
 
@@ -560,7 +542,7 @@ export class SpfModuleDefinitionBuilder {
    * Create output port group with error handling
    */
   private static createOutputPortGroup(awsp: AwspSpfModuleDefinition): {
-    portGroup: DataPortGroupDefinition;
+    portGroup: DataPortGroupDefinition | undefined;
     error: string | null;
   } {
     try {
@@ -568,13 +550,7 @@ export class SpfModuleDefinitionBuilder {
       return {portGroup, error: null};
     } catch (error) {
       const errorMessage = `Output ports: ${error instanceof Error ? error.message : String(error)}`;
-      // Create empty group as fallback
-      const portGroup = new DataPortGroupDefinition({
-        maxAllowedPortCount: 0,
-        portIoType: PORT_IO_TYPE.Output,
-        staticPortDefinitions: [],
-      });
-      return {portGroup, error: errorMessage};
+      return {portGroup: undefined, error: errorMessage};
     }
   }
 
@@ -612,8 +588,8 @@ export class SpfModuleDefinitionBuilder {
 
   /**
    * Static method for transforming AWSP SpfModuleDefinition to Domain SpfModuleDefinition.
-   * Produces one entity per supported processor ID. If no processors are listed,
-   * produces one entity bound to UNKNOWN_PROCESSOR_NATURAL_ID as a sentinel.
+   * Produces one entity per supported processor ID. A definition that lists no
+   * processors is an error.
    * This method is used both in sequential processing and worker threads.
    * Collects all errors instead of throwing on first error.
    *
@@ -658,10 +634,15 @@ export class SpfModuleDefinitionBuilder {
     // Determine processor IDs — one entity per processor
     // Note: processorSystemId initially holds the NATURAL ID from AWSP;
     // it is mapped to a system ID in assignSystemIds()
-    const procIds =
-      awsp.processors && awsp.processors.length > 0
-        ? awsp.processors
-        : [UNKNOWN_PROCESSOR_NATURAL_ID]; // TODO: treat as upload failure once real validation is in place
+    if (!awsp.processors || awsp.processors.length === 0) {
+      return {
+        entities: null,
+        errors: [
+          `Module definition 0x${awsp.id.toString(16)} (${awsp.name}) lists no processors`,
+        ],
+      };
+    }
+    const procIds = awsp.processors;
 
     const entities: SpfModuleDefinition[] = procIds.map(
       procId =>
@@ -670,7 +651,7 @@ export class SpfModuleDefinitionBuilder {
           naturalId: awsp.id,
           fileSystemId: 0, // Placeholder - will be assigned during build process
           name: awsp.name,
-          displayName: awsp.displayName || awsp.name,
+          displayName: awsp.displayName,
           description: awsp.description,
           groupName: awsp.groupName,
           replacedBy: awsp.replacedBy,
@@ -699,8 +680,11 @@ export class SpfModuleDefinitionBuilder {
           hasNeuralNetParam: awsp.hasNeuralNetParam,
           modSearchKeys: awsp.searchKeys,
           parameters,
-          dataPortGroups: [inputDataPortsGroup, outputDataPortsGroup],
-          stackSize: awsp.stackSize ?? 0,
+          // A group exists only when the source has the port block.
+          dataPortGroups: [inputDataPortsGroup, outputDataPortsGroup].filter(
+            (g): g is DataPortGroupDefinition => g !== undefined,
+          ),
+          stackSize: awsp.stackSize,
           staticControlPorts,
           dynamicIntents,
           processorSystemId: procId, // Natural ID — will be mapped to system ID in assignSystemIds()
@@ -714,15 +698,16 @@ export class SpfModuleDefinitionBuilder {
 
   private static buildInputPortGroup(
     awsp: AwspSpfModuleDefinition,
-  ): DataPortGroupDefinition {
+  ): DataPortGroupDefinition | undefined {
+    if (!awsp.inputPort) return undefined;
     const staticPortDefinitions: DataPortDefinition[] = [];
 
-    if (awsp.inputPort?.ports) {
+    if (awsp.inputPort.ports) {
       for (const awspPort of awsp.inputPort.ports) {
         try {
           const dataPort = new DataPortDefinition({
             naturalId: awspPort.id,
-            name: awspPort.name || `Port_${awspPort.id}`,
+            name: awspPort.name,
           });
           staticPortDefinitions.push(dataPort);
         } catch (error) {
@@ -734,7 +719,7 @@ export class SpfModuleDefinitionBuilder {
     }
 
     return new DataPortGroupDefinition({
-      maxAllowedPortCount: awsp.inputPort?.maxPortCount || 0,
+      maxAllowedPortCount: awsp.inputPort.maxPortCount,
       portIoType: PORT_IO_TYPE.Input,
       staticPortDefinitions,
     });
@@ -742,15 +727,16 @@ export class SpfModuleDefinitionBuilder {
 
   private static buildOutputPortGroup(
     awsp: AwspSpfModuleDefinition,
-  ): DataPortGroupDefinition {
+  ): DataPortGroupDefinition | undefined {
+    if (!awsp.outputPort) return undefined;
     const staticPortDefinitions: DataPortDefinition[] = [];
 
-    if (awsp.outputPort?.ports) {
+    if (awsp.outputPort.ports) {
       for (const awspPort of awsp.outputPort.ports) {
         try {
           const dataPort = new DataPortDefinition({
             naturalId: awspPort.id,
-            name: awspPort.name || `Port_${awspPort.id}`,
+            name: awspPort.name,
           });
           staticPortDefinitions.push(dataPort);
         } catch (error) {
@@ -762,7 +748,7 @@ export class SpfModuleDefinitionBuilder {
     }
 
     return new DataPortGroupDefinition({
-      maxAllowedPortCount: awsp.outputPort?.maxPortCount || 0,
+      maxAllowedPortCount: awsp.outputPort.maxPortCount,
       portIoType: PORT_IO_TYPE.Output,
       staticPortDefinitions,
     });
@@ -781,14 +767,14 @@ export class SpfModuleDefinitionBuilder {
       try {
         const staticPort = new StaticControlPortDefinition({
           naturalId: awspPort.id,
-          portName: awspPort.name || `Port_${awspPort.id}`,
+          portName: awspPort.name,
         });
         for (const awspIntent of awspPort.intents ?? []) {
           staticPort.AddStaticIntent(
             new StaticIntentDefinition({
               systemId: 0,
               naturalId: awspIntent.id,
-              name: awspIntent.name || `Intent_${awspIntent.id}`,
+              name: awspIntent.name,
               maxPortCount: awspIntent.maxPortCount,
             }),
           );
@@ -817,7 +803,7 @@ export class SpfModuleDefinitionBuilder {
         dynamicIntents.push(
           new DynamicIntentDefinition({
             naturalId: awspIntent.id,
-            name: awspIntent.name || `Intent_${awspIntent.id}`,
+            name: awspIntent.name,
             maxPort: awspIntent.maxPortCount,
           }),
         );
