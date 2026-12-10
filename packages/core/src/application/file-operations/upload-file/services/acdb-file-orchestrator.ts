@@ -261,6 +261,7 @@ export class AcdbFileOrchestrator {
         bytes,
         descriptors,
       );
+      context.dataLossIssues = result.dataLossIssues;
 
       try {
         // Parse the chunk (works for both binary and derived chunks)

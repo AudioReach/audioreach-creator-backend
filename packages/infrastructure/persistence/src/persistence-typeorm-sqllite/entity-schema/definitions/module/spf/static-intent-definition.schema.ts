@@ -14,8 +14,8 @@ import type {StaticControlPortDefinitionRow} from './static-control-port-definit
 export interface StaticIntentDefinitionBase {
   systemId: number;
   naturalId: number;
-  name: string;
-  maxPortCount?: number | null;
+  name: string | null;
+  maxPortCount: number | null;
   staticControlPortDefinitionSystemId: number;
 }
 

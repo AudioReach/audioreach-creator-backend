@@ -13,6 +13,7 @@ describe('ChunkBuilderService', () => {
     it('should build HeaderChunk from metadata', () => {
       const service = new ChunkBuilderService();
       const metadata: ProjectHeaderMetadata = {
+        headerVersion: 1,
         version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
         codecInfos: [
           {codecId: 1, majorVersion: 2, minorVersion: 0},
@@ -35,6 +36,7 @@ describe('ChunkBuilderService', () => {
     it('should handle empty codec list', () => {
       const service = new ChunkBuilderService();
       const metadata: ProjectHeaderMetadata = {
+        headerVersion: 1,
         version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
         codecInfos: [],
         modifiedDate: 0,

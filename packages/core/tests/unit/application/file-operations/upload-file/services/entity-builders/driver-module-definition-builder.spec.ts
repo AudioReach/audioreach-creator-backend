@@ -65,7 +65,7 @@ describe('DriverModuleDefinitionBuilder', () => {
         ).toHaveBeenCalledTimes(1);
       });
 
-      it('should use name as displayName when displayName not provided', async () => {
+      it('should keep an empty displayName as-is (no fallback to name)', async () => {
         const awspDefinitions = [
           {
             id: 100,
@@ -81,7 +81,7 @@ describe('DriverModuleDefinitionBuilder', () => {
           TEST_FILE_SYSTEM_ID,
         );
 
-        expect(result.entities[0].displayName).toBe('Driver Module');
+        expect(result.entities[0].displayName).toBe('');
       });
 
       it('should build parameter definitions', async () => {
@@ -263,7 +263,7 @@ describe('DriverModuleDefinitionBuilder', () => {
         expect(result.entities[0].parameters).toHaveLength(0);
       });
 
-      it('should handle parameter with no maxSize', async () => {
+      it('should keep an absent maxSize undefined (no default)', async () => {
         const awspDefinitions = [
           {
             id: 100,
@@ -287,7 +287,7 @@ describe('DriverModuleDefinitionBuilder', () => {
           TEST_FILE_SYSTEM_ID,
         );
 
-        expect(result.entities[0].parameters[0].maxSize).toBe(0);
+        expect(result.entities[0].parameters[0].maxSize).toBeUndefined();
       });
     });
 

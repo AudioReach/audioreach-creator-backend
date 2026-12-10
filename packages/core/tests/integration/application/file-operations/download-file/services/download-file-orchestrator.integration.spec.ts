@@ -4,6 +4,7 @@
  */
 
 import {describe, it, expect, beforeEach, jest} from '@jest/globals';
+import {makeFileHeader} from '../../../../../helpers/index.js';
 import {DownloadFileOrchestrator} from '../../../../../../src/application/file-operations/download-file/services/download-file-orchestrator.js';
 import type {BulkReadQueryService} from '../../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import type {FileSystemPort} from '../../../../../../src/application/ports/file-system/file-system.port.js';
@@ -14,7 +15,9 @@ describe('DownloadFileOrchestrator - Integration Tests', () => {
   let mockFileSystem: FileSystemPort;
 
   const mockEntities = {
+    fileHeader: makeFileHeader(),
     headerMetadata: {
+      headerVersion: 1,
       version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
       codecInfos: [],
       modifiedDate: Date.now(),
@@ -60,7 +63,9 @@ describe('DownloadFileOrchestrator - Integration Tests', () => {
 
     it('should handle empty entities gracefully', async () => {
       const emptyEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: Date.now(),

@@ -9,10 +9,15 @@ import type {
   BulkReadQueryService,
   DownloadEntities,
 } from '../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
-import {createMockFileSystem} from '../../../../helpers/index.js';
+import {
+  createMockFileSystem,
+  makeFileHeader,
+} from '../../../../helpers/index.js';
 
 const makeEmptyEntities = (): DownloadEntities => ({
+  fileHeader: makeFileHeader(),
   headerMetadata: {
+    headerVersion: 1,
     version: {
       major: 1,
       minor: 0,

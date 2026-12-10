@@ -196,7 +196,7 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
           type: row.propertyType,
           description: row.description,
           elementsStructure: row.elementsStructure ?? '',
-          maxSize: row.maxSize,
+          maxSize: row.maxSize ?? undefined,
         }),
     );
   }

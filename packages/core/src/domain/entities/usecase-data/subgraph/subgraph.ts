@@ -12,9 +12,11 @@ import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 export interface SubgraphInit {
   systemId: number;
   naturalId: number;
-  name: string;
+  name?: string;
   isImported: boolean;
   fileSystemId: number;
+  /** JSON-encoded ui-metadata supportedKeyValues as uploaded; undefined when the source had none. */
+  supportedKeyValues?: string;
   sgkvs?: readonly Sgkv[];
   properties?: readonly SubgraphPropertyData[];
 }
@@ -25,7 +27,8 @@ export class Subgraph {
 
   systemId: number;
   readonly naturalId: number;
-  name: string;
+  name?: string;
+  readonly supportedKeyValues?: string;
   readonly isImported: boolean;
   fileSystemId: number;
   vcpmDataInstance: VcpmInstance | null;
@@ -36,6 +39,8 @@ export class Subgraph {
     this.systemId = initParams.systemId;
     this.naturalId = initParams.naturalId;
     this.name = initParams.name;
+    this.supportedKeyValues = initParams.supportedKeyValues;
+
     this.isImported = initParams.isImported;
     this.fileSystemId = initParams.fileSystemId;
     this.vcpmDataInstance = null;

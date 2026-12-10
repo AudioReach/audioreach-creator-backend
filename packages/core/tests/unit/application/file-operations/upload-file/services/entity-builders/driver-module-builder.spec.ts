@@ -95,6 +95,8 @@ describe('DriverModuleBuilder', () => {
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
 
+        driverCalChunk.setCalKeyTable(0, []);
+
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
           ckvLookupEntries: [
@@ -170,6 +172,8 @@ describe('DriverModuleBuilder', () => {
             ],
           },
         );
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,

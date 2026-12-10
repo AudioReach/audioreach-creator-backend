@@ -260,7 +260,7 @@ export class TypeOrmModuleRepository implements ModuleRepository {
     definitionSystemId: number;
     containerSystemId: number;
     subgraphSystemId: number;
-    alias?: string | null;
+    alias: string | null;
   }): SpfModuleBase {
     return {
       systemId: row.systemId,

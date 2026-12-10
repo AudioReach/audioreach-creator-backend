@@ -24,7 +24,8 @@ export const UiUsecaseSchema = z.object({
   aliasName: z.string().optional(),
   categoryName: z.string().optional(),
   type: AwspUsecaseTypeSchema,
-  orderedKeys: z.array(UiOrderedKeySchema).optional().default([]),
+  // No default: absent and [] must stay distinguishable so save writes back what the source had.
+  orderedKeys: z.array(UiOrderedKeySchema).optional(),
   reviewedAt: z.string().optional(),
 });
 
@@ -43,10 +44,8 @@ export const UiSubsystemSchema = z.object({
 export const UiSubgraphSchema = z.object({
   id: HexIdSchema,
   name: z.string().optional(),
-  supportedKeyValues: z
-    .array(z.object({keyValue: z.string()}))
-    .optional()
-    .default([]),
+  // No default: absent and [] must stay distinguishable so save writes back what was read.
+  supportedKeyValues: z.array(z.object({keyValue: z.string()})).optional(),
   reviewedAt: z.string().optional(),
 });
 

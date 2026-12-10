@@ -56,7 +56,7 @@ export const AwspParamDefinitionSchema = z.object({
     .optional()
     .default([]),
   pidType: AwspPidTypeSchema,
-  elements: z.array(AwspDefinitionElementSchema).optional(),
+  elements: z.array(AwspDefinitionElementSchema),
   description: z.string().optional(),
   maxSize: z.number().optional(),
   isNeuralNet: z.boolean().optional(),

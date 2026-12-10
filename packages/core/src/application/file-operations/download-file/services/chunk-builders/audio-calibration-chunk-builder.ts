@@ -11,6 +11,10 @@ import type {
 } from '../../../shared/acdb-chunks/audio-calibration-chunk.js';
 import type {CalibrationDataDownloadModel} from '../../../../ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import type {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
+import {
+  ACDB_PID_TYPE_CODES,
+  isKnownPidType,
+} from '../../../shared/constants/acdb-pid-type-codes.js';
 
 /**
  * Input for building audio calibration chunk.
@@ -151,6 +155,11 @@ function addGlobalPersistentIIDsByType(
 
   for (const module of modules) {
     for (const param of module.parameters) {
+      if (!isKnownPidType(param.pidType)) {
+        throw new Error(
+          `Module instance 0x${module.naturalId.toString(16)} param 0x${param.naturalId.toString(16)}: unknown stored pidType '${param.pidType}'`,
+        );
+      }
       if (!pidTypeMap.has(param.pidType)) {
         pidTypeMap.set(param.pidType, new Set());
       }
@@ -183,14 +192,10 @@ function addGlobalPersistentIIDsByType(
 }
 
 function pidTypeToNumeric(pidType: string): number {
-  const mapping: Record<string, number> = {
-    None: 0,
-    Shared: 1,
-    GlobalShared: 2,
-    SharedPersistent: 3,
-    GlobalSharedPersistent: 4,
-  };
-  return mapping[pidType] ?? 0;
+  if (!isKnownPidType(pidType)) {
+    throw new Error(`Unknown stored pidType '${pidType}'`);
+  }
+  return ACDB_PID_TYPE_CODES[pidType];
 }
 
 /**

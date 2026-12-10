@@ -14,6 +14,7 @@ import type {SpfModuleRow} from './spf-module.schema.js';
 import type {SpfModuleParameterDefinitionRow} from '../../definitions/module/spf/spf-module-parameter-definition.schema.js';
 import type {ValueDefinitionRow} from '../../definitions/key-value/value-definition.schema.js';
 import type {TagDefinitionRow} from '../../definitions/tag-key-value/tag-definition.schema.js';
+import type {TagKeyDefLinkBase} from '../../definitions/tag-key-value/tag-key-def-link.schema.js';
 import {EntitySchema} from 'typeorm';
 
 /** Scalar columns only — no relations, no audit fields. Used by overlay fetchers. */
@@ -66,6 +67,11 @@ export interface TkvValuesBase {
 export interface TkvValuesRow extends SystemIdRow, TkvValuesBase {
   tkv?: TkvRow;
   valueDef?: ValueDefinitionRow;
+  /**
+   * Not a schema relation: mapped by bulk-read queries that join the TKV's tag
+   * key link for this value's key. Undefined when the key isn't one of the tag's keys.
+   */
+  tagKeyLink?: TagKeyDefLinkBase;
 }
 
 export const ModuleTagIdMapSchema = new EntitySchema<ModuleTagIdMapRow>({

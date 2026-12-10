@@ -4,6 +4,7 @@
  */
 
 import {describe, it, expect, jest} from '@jest/globals';
+import {makeFileHeader} from '../../../../../helpers/index.js';
 import {AcdbFileSerializer} from '../../../../../../src/application/file-operations/download-file/services/acdb-file-serializer.js';
 import type {DownloadEntities} from '../../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import type {WorkerPoolPort} from '../../../../../../src/application/ports/worker/worker-pool.port.js';
@@ -14,7 +15,9 @@ describe('AcdbFileSerializer', () => {
   describe('serialize', () => {
     it('should serialize entities to complete ACDB file', async () => {
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader({acdbFileType: 0x2a}),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
           codecInfos: [{codecId: 1, majorVersion: 2, minorVersion: 0}],
           modifiedDate: 1234567890,
@@ -38,7 +41,7 @@ describe('AcdbFileSerializer', () => {
       expect(fileId).toBe(BinaryUtils.stringToUint32('ACDB'));
 
       const fileType = BinaryUtils.readUint32(view, 4);
-      expect(fileType).toBe(0); // Placeholder
+      expect(fileType).toBe(0x2a); // As stored from the source file header
 
       const fileLength = BinaryUtils.readUint32(view, 8);
       expect(fileLength).toBe(binary.length - 12); // File length excludes 12-byte file header
@@ -46,7 +49,9 @@ describe('AcdbFileSerializer', () => {
 
     it('should include HEADER chunk wrapper', async () => {
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -75,6 +80,7 @@ describe('AcdbFileSerializer', () => {
 
     it('should throw error if serialization fails', async () => {
       const entities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: null,
       } as any;
 
@@ -87,7 +93,9 @@ describe('AcdbFileSerializer', () => {
 
     it('should produce correct file structure', async () => {
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [],
           modifiedDate: 0,
@@ -125,7 +133,9 @@ describe('AcdbFileSerializer', () => {
 
     it('should handle complex header metadata', async () => {
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
           codecInfos: [
             {codecId: 1, majorVersion: 2, minorVersion: 0},
@@ -157,7 +167,9 @@ describe('AcdbFileSerializer', () => {
 
     it('should produce binary with correct total size', async () => {
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
           codecInfos: [{codecId: 1, majorVersion: 1, minorVersion: 0}],
           modifiedDate: 0,
@@ -198,7 +210,9 @@ describe('AcdbFileSerializer', () => {
 
       const serializer = new AcdbFileSerializer(mockWorkerPool);
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {
             major: 2,
             minor: 3,
@@ -271,7 +285,9 @@ describe('AcdbFileSerializer', () => {
     it('should fall back to sequential when worker pool is undefined', async () => {
       const serializer = new AcdbFileSerializer(undefined);
       const entities: DownloadEntities = {
+        fileHeader: makeFileHeader(),
         headerMetadata: {
+          headerVersion: 1,
           version: {
             major: 2,
             minor: 3,

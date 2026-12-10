@@ -286,7 +286,7 @@ describe('DriverCalibrationDataBuilder', () => {
         expect(result.size).toBe(0);
       });
 
-      it('should handle missing datapool chunk', async () => {
+      it('should fail when datapool chunk is missing', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -294,6 +294,8 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
@@ -327,17 +329,18 @@ describe('DriverCalibrationDataBuilder', () => {
           2000 as any,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: DATAPOOL chunk not found',
         );
-
-        // Should log warning but not fail
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should skip module when module definition mapping not found', async () => {
+      it('should fail when module definition mapping not found', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -345,6 +348,8 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
@@ -381,16 +386,18 @@ describe('DriverCalibrationDataBuilder', () => {
           undefined,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: No driver module definition systemId mapping found for moduleDefinitionId 100',
         );
-
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should skip parameter when parameter definition mapping not found', async () => {
+      it('should fail when parameter definition mapping not found', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -398,6 +405,8 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
@@ -440,18 +449,20 @@ describe('DriverCalibrationDataBuilder', () => {
           2000 as any,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: No parameter definition systemId mapping found for moduleDefinitionId 100, parameterId 10',
         );
-
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
     });
 
     describe('Error Handling', () => {
-      it('should handle missing CKV lookup table', async () => {
+      it('should fail when calibration key table is missing', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -459,6 +470,34 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+        // Don't set calibration key table
+
+        parsedAcdb.addChunk(
+          PARSED_CHUNK_TYPES.DRIVER_CALIBRATION_DATA,
+          driverCalChunk,
+        );
+
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: Calibration key table not found for module 100',
+        );
+      });
+
+      it('should fail when CKV lookup table is missing', async () => {
+        const parsedAcdb = new ParsedAcdb();
+        const driverCalChunk = new DriverCalibrationChunk();
+
+        driverCalChunk.moduleLookupEntries.push({
+          moduleDefinitionId: 100,
+          calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
+        });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         // Don't set CKV lookup table
 
@@ -467,16 +506,18 @@ describe('DriverCalibrationDataBuilder', () => {
           driverCalChunk,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: CKV LUT table not found for module 100',
         );
-
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should handle missing DEF entry', async () => {
+      it('should fail when DEF entry is missing', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -484,6 +525,8 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
@@ -503,16 +546,18 @@ describe('DriverCalibrationDataBuilder', () => {
           driverCalChunk,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: DEF entry not found for offset 0',
         );
-
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should handle missing DOT entry', async () => {
+      it('should fail when DOT entry is missing', async () => {
         const parsedAcdb = new ParsedAcdb();
         const driverCalChunk = new DriverCalibrationChunk();
 
@@ -520,6 +565,8 @@ describe('DriverCalibrationDataBuilder', () => {
           moduleDefinitionId: 100,
           calKeyTableEntries: [{offsetCalKeyTable: 0, offsetCalLookupTable: 0}],
         });
+
+        driverCalChunk.setCalKeyTable(0, []);
 
         driverCalChunk.setCkvLookupTable(0, {
           numCalKeyValues: 0,
@@ -543,13 +590,15 @@ describe('DriverCalibrationDataBuilder', () => {
           driverCalChunk,
         );
 
-        const result = await builder.buildCalibrationDataByModule(
-          parsedAcdb,
-          mockForeignKeyMapper,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildCalibrationDataByModule(
+            parsedAcdb,
+            mockForeignKeyMapper,
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          'Failed to process module 100: DOT entry not found for offset 0',
         );
-
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
     });
   });

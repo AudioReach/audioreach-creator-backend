@@ -19,7 +19,7 @@ export interface VcpmModuleDefinitionRow extends EntityBaseRow {
   displayName?: string;
   description?: string;
   groupName?: string;
-  replacedBy?: number | null;
+  replacedBy: number | null;
   fileSystemId: number;
 
   // Relations

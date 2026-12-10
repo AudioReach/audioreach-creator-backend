@@ -160,7 +160,7 @@ describe('CalibrationDataBuilder', () => {
       expect(kvDataList.length).toBeGreaterThan(0);
     });
 
-    it('should skip entries where CKV LUT table is not cached', async () => {
+    it('should throw when the CKV LUT table is not cached', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -200,17 +200,16 @@ describe('CalibrationDataBuilder', () => {
 
       parsedAcdb.addChunk(PARSED_CHUNK_TYPES.VOICE_CALIBRATION_DATA, chunk);
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('CKV LUT table not found for offset 99');
     });
 
-    it('should skip entries where DEF entry is not cached', async () => {
+    it('should throw when the DEF entry is not cached', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -248,18 +247,16 @@ describe('CalibrationDataBuilder', () => {
 
       parsedAcdb.addChunk(PARSED_CHUNK_TYPES.VOICE_CALIBRATION_DATA, chunk);
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      // DEF entry is missing — skipped
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('DEF entry not found for offset 0');
     });
 
-    it('should skip entries when value system ID resolution fails and there are key IDs', async () => {
+    it('should throw when a CKV value cannot be resolved', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -305,14 +302,15 @@ describe('CalibrationDataBuilder', () => {
       // Value system ID lookup returns undefined → resolution fails
       mockForeignKeyMapper.getValueSystemId.mockReturnValue(undefined);
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow(
+        'Key 0x64 has no value 0xc8 in the workspace key definitions',
       );
-
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
     });
   });
 
@@ -363,7 +361,7 @@ describe('CalibrationDataBuilder', () => {
       expect(subgraph.vcpmDataInstance).toBeNull();
     });
 
-    it('should return early and warn when DatapoolChunk is missing', async () => {
+    it('should throw when DatapoolChunk is missing', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -384,18 +382,18 @@ describe('CalibrationDataBuilder', () => {
 
       const subgraph = makeSubgraph(999, 1);
 
-      await builder.attachVcpmDataToSubgraphs(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        [subgraph],
-        TEST_FILE_SYSTEM_ID,
-      );
-
+      await expect(
+        builder.attachVcpmDataToSubgraphs(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          [subgraph],
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('Datapool chunk not found');
       expect(subgraph.vcpmDataInstance).toBeNull();
-      expect(mockLogger.logWarn).toHaveBeenCalled();
     });
 
-    it('should return early and warn when VCPM module definition not found in ForeignKeyMapper', async () => {
+    it('should throw when VCPM module definition not found in ForeignKeyMapper', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -419,15 +417,17 @@ describe('CalibrationDataBuilder', () => {
 
       const subgraph = makeSubgraph(999, 1);
 
-      await builder.attachVcpmDataToSubgraphs(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        [subgraph],
-        TEST_FILE_SYSTEM_ID,
+      await expect(
+        builder.attachVcpmDataToSubgraphs(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          [subgraph],
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow(
+        'VCPM module definition not found for voiceModuleInstanceNaturalId=10',
       );
-
       expect(subgraph.vcpmDataInstance).toBeNull();
-      expect(mockLogger.logWarn).toHaveBeenCalled();
     });
 
     it('should attach VcpmInstance to matching subgraph', async () => {
@@ -465,7 +465,7 @@ describe('CalibrationDataBuilder', () => {
       expect(subgraph.vcpmDataInstance!.vcpmModuleDefinitionSystemId).toBe(50);
     });
 
-    it('should warn and skip when subgraph not found in provided list', async () => {
+    it('should throw when subgraph not found in provided list', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -489,15 +489,15 @@ describe('CalibrationDataBuilder', () => {
 
       const subgraph = makeSubgraph(999, 1); // subgraphId 999 ≠ 888
 
-      await builder.attachVcpmDataToSubgraphs(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        [subgraph],
-        TEST_FILE_SYSTEM_ID,
-      );
-
+      await expect(
+        builder.attachVcpmDataToSubgraphs(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          [subgraph],
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('Subgraph not found for subgraphNaturalId=888');
       expect(subgraph.vcpmDataInstance).toBeNull();
-      expect(mockLogger.logWarn).toHaveBeenCalled();
     });
 
     it('should attach VcpmInstance with CKV data when VCPM param definitions are resolved', async () => {
@@ -575,7 +575,7 @@ describe('CalibrationDataBuilder', () => {
       expect(ckv.parameterPayloads.length).toBe(1);
     });
 
-    it('should warn and skip CKV when paramId not found in ForeignKeyMapper', async () => {
+    it('should throw when paramId not found in ForeignKeyMapper', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -637,17 +637,15 @@ describe('CalibrationDataBuilder', () => {
 
       const subgraph = makeSubgraph(999, 1);
 
-      await builder.attachVcpmDataToSubgraphs(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        [subgraph],
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      // VcpmInstance is created but the CKV is skipped because paramId was not resolved
-      expect(subgraph.vcpmDataInstance).toBeInstanceOf(VcpmInstance);
-      expect(subgraph.vcpmDataInstance!.ckvs.length).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.attachVcpmDataToSubgraphs(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          [subgraph],
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('VCPM param definition not found for paramId=400');
+      expect(subgraph.vcpmDataInstance).toBeNull();
     });
   });
 
@@ -733,7 +731,7 @@ describe('CalibrationDataBuilder', () => {
       expect(result.has(600 as any)).toBe(true);
     });
 
-    it('should warn and skip audio entry when key table is missing', async () => {
+    it('should throw when the audio key table is missing', async () => {
       const parsedAcdb = new ParsedAcdb();
       const audioChunk = new AudioCalibrationChunk();
 
@@ -753,14 +751,13 @@ describe('CalibrationDataBuilder', () => {
         audioChunk,
       );
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('Key table not found for offset 99');
     });
   });
 
@@ -769,7 +766,7 @@ describe('CalibrationDataBuilder', () => {
   // ─────────────────────────────────────────────────────────────────────────────
 
   describe('merged extractModuleParameterPayloads — shared edge cases', () => {
-    it('should return empty KvData payload list when DEF/DOT pair count mismatches', async () => {
+    it('should throw when DEF/DOT pair count mismatches', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -814,6 +811,12 @@ describe('CalibrationDataBuilder', () => {
 
       parsedAcdb.addChunk(PARSED_CHUNK_TYPES.VOICE_CALIBRATION_DATA, chunk);
 
+      const datapoolChunk = new DatapoolChunk();
+      datapoolChunk.payloads = [new Uint8Array([1, 2, 3, 4])];
+      datapoolChunk.offsets = [0];
+      datapoolChunk.totalLength = 4;
+      parsedAcdb.addChunk(PARSED_CHUNK_TYPES.DATAPOOL, datapoolChunk);
+
       mockForeignKeyMapper.getSpfModuleSystemId.mockReturnValue(
         asSystemId(600) as any,
       );
@@ -824,18 +827,16 @@ describe('CalibrationDataBuilder', () => {
         asSystemId(800) as any,
       );
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      // Mismatch causes no KvData to be produced
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('DEF and DOT entry count mismatch: 2 vs 1');
     });
 
-    it('should produce empty payloads when DatapoolChunk is missing', async () => {
+    it('should throw when DatapoolChunk is missing for calibration', async () => {
       const parsedAcdb = new ParsedAcdb();
       const chunk = new VoiceCalibrationChunk();
       chunk.voiceModuleInstanceId = 10;
@@ -881,14 +882,13 @@ describe('CalibrationDataBuilder', () => {
         asSystemId(600) as any,
       );
 
-      const result = await builder.buildCalibrationDataByModule(
-        parsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
-      );
-
-      // No payloads; module still gets KvData entry (with empty payloads) if module is resolved
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      await expect(
+        builder.buildCalibrationDataByModule(
+          parsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+        ),
+      ).rejects.toThrow('Datapool chunk not found for calibration');
     });
   });
 
@@ -1312,7 +1312,7 @@ describe('CalibrationDataBuilder.applyUiMetadataToCkvs', () => {
     expect(Buffer.from(ckv.uiPersistence!).toString()).toBe('hello');
   });
 
-  it('should logError and leave uiPersistence null when no matching CKV', () => {
+  it('should throw and leave uiPersistence null when no matching CKV', () => {
     const mockLogger = createMockLogger();
     builder = new CalibrationDataBuilder(mockIdGenerator, mockLogger);
     const ckv = new KvData({
@@ -1336,8 +1336,11 @@ describe('CalibrationDataBuilder.applyUiMetadataToCkvs', () => {
       subgraphs: [],
       dataLinks: [],
     };
-    builder.applyUiMetadataToCkvs([ckv], 42, uiMeta as any, mockFkMapper);
+    expect(() =>
+      builder.applyUiMetadataToCkvs([ckv], 42, uiMeta as any, mockFkMapper),
+    ).toThrow(
+      'No CKV of module 0x2a matches its cal view persistence payloadId=abc calKeyValue=(zero-CKV)',
+    );
     expect(ckv.uiPersistence).toBeNull();
-    expect(mockLogger.logError).toHaveBeenCalled();
   });
 });

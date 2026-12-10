@@ -295,10 +295,10 @@ describe('UsecaseBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should skip usecase when all key-value mappings fail', async () => {
+      it('should throw when a GKV key-value mapping is missing', async () => {
         mockForeignKeyMapper.getValueSystemId = jest
           .fn()
-          .mockReturnValue(null) as any;
+          .mockReturnValue(undefined) as any;
 
         const usecaseEntries: UsecaseEntry[] = [
           {
@@ -309,23 +309,23 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
-          usecaseEntries,
-          TEST_FILE_SYSTEM_ID,
-          NO_DATA_LINKS,
+        await expect(
+          builder.buildUsecases(
+            usecaseEntries,
+            TEST_FILE_SYSTEM_ID,
+            NO_DATA_LINKS,
+          ),
+        ).rejects.toThrow(
+          'Use case entry 0: GKV key 0x1 has no value 0xa in the workspace key definitions',
         );
-
-        expect(result).toHaveLength(0);
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
 
-      it('should continue processing after a conversion failure', async () => {
-        let callCount = 0;
+      it('should fail the build when a later usecase fails conversion', async () => {
         mockForeignKeyMapper.getValueSystemId = jest
           .fn()
-          .mockImplementation(() => {
-            callCount++;
-            return callCount === 1 ? null : asSystemId(500);
-          }) as any;
+          .mockReturnValueOnce(asSystemId(500))
+          .mockReturnValue(undefined) as any;
 
         const usecaseEntries: UsecaseEntry[] = [
           {
@@ -342,23 +342,18 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
-          usecaseEntries,
-          TEST_FILE_SYSTEM_ID,
-          NO_DATA_LINKS,
-        );
-
-        expect(result).toHaveLength(1);
+        await expect(
+          builder.buildUsecases(
+            usecaseEntries,
+            TEST_FILE_SYSTEM_ID,
+            NO_DATA_LINKS,
+          ),
+        ).rejects.toThrow('Use case entry 1: GKV key 0x2 has no value 0x14');
       });
     });
 
     describe('Logging', () => {
-      it('should log success and error counts', async () => {
-        mockForeignKeyMapper.getValueSystemId = jest
-          .fn()
-          .mockReturnValueOnce(null)
-          .mockReturnValue(500) as any;
-
+      it('should log the converted usecase count', async () => {
         const usecaseEntries: UsecaseEntry[] = [
           {
             keyValuePairList: new KeyValuePairList([new KeyValue(1, 10)]),
@@ -383,8 +378,7 @@ describe('UsecaseBuilder', () => {
         expect(mockLogger.logInfo).toHaveBeenCalledWith(
           expect.objectContaining({
             eventName: 'usecase_conversion_complete',
-            description:
-              'Converted 1 usecases successfully, 1 failed, system IDs assigned',
+            description: 'Converted 2 usecases, system IDs assigned',
           }),
         );
       });
@@ -441,29 +435,6 @@ describe('UsecaseBuilder', () => {
         expect(mockIdGenerator.getNextId).toHaveBeenCalledWith(
           TEST_FILE_SYSTEM_ID,
         );
-      });
-
-      it('should not call idGenerator when all usecases fail conversion', async () => {
-        mockForeignKeyMapper.getValueSystemId = jest
-          .fn()
-          .mockReturnValue(null) as any;
-
-        const usecaseEntries: UsecaseEntry[] = [
-          {
-            keyValuePairList: new KeyValuePairList([new KeyValue(1, 10)]),
-            sgPropOffset: 0,
-            sgList: [],
-            sgPairList: [],
-          },
-        ];
-
-        await builder.buildUsecases(
-          usecaseEntries,
-          TEST_FILE_SYSTEM_ID,
-          NO_DATA_LINKS,
-        );
-
-        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
     });
 

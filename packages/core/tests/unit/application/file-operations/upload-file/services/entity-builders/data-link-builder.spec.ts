@@ -271,11 +271,10 @@ describe('DataLinkBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should skip data link when source module mapping fails', async () => {
+      it('should fail the build when source module mapping fails', async () => {
         mockForeignKeyMapper.getSpfModuleSystemId = jest
           .fn()
           .mockReturnValueOnce(null) as any;
-
         const dataLinkProperties: DataLinkProperty[] = [
           {
             sourceInstanceId: 101,
@@ -286,26 +285,19 @@ describe('DataLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Data link 0x65:1 -> 0x66:2: source module instance not found',
         );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'source_module_mapping_failed',
-            description: expect.stringContaining('Failed to map source module'),
-          }),
-        );
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
 
-      it('should skip data link when destination module mapping fails', async () => {
+      it('should fail the build when destination module mapping fails', async () => {
         mockForeignKeyMapper.getSpfModuleSystemId = jest
           .fn()
           .mockReturnValueOnce(100)
           .mockReturnValueOnce(null) as any;
-
         const dataLinkProperties: DataLinkProperty[] = [
           {
             sourceInstanceId: 101,
@@ -316,27 +308,17 @@ describe('DataLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'destination_module_mapping_failed',
-            description: expect.stringContaining(
-              'Failed to map destination module',
-            ),
-          }),
+        await expect(
+          builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Data link 0x65:1 -> 0x66:2: destination module instance not found',
         );
       });
 
-      it('should skip data link when source port mapping fails', async () => {
+      it('should fail the build when source port mapping fails', async () => {
         mockForeignKeyMapper.getOutputPortSystemId = jest
           .fn()
           .mockReturnValue(null) as any;
-
         const dataLinkProperties: DataLinkProperty[] = [
           {
             sourceInstanceId: 101,
@@ -347,25 +329,17 @@ describe('DataLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'source_port_mapping_failed',
-            description: expect.stringContaining('Failed to map source port'),
-          }),
+        await expect(
+          builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Data link 0x65:1 -> 0x66:2: source output port not found',
         );
       });
 
-      it('should skip data link when destination port mapping fails', async () => {
+      it('should fail the build when destination port mapping fails', async () => {
         mockForeignKeyMapper.getInputPortSystemId = jest
           .fn()
           .mockReturnValue(null) as any;
-
         const dataLinkProperties: DataLinkProperty[] = [
           {
             sourceInstanceId: 101,
@@ -376,68 +350,19 @@ describe('DataLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'destination_port_mapping_failed',
-            description: expect.stringContaining(
-              'Failed to map destination port',
-            ),
-          }),
+        await expect(
+          builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Data link 0x65:1 -> 0x66:2: destination input port not found',
         );
       });
 
-      it('should continue processing after a conversion failure', async () => {
-        let callCount = 0;
-        mockForeignKeyMapper.getSpfModuleSystemId = jest
-          .fn()
-          .mockImplementation((...args: any[]) => {
-            callCount++;
-            if (callCount === 1) {
-              return null; // First link's source module fails
-            }
-            // Return valid system IDs for other calls
-            const instanceId = args[0] as any;
-            return asSystemId(instanceId.valueOf() * 10);
-          }) as any;
-
-        const dataLinkProperties: DataLinkProperty[] = [
-          {
-            sourceInstanceId: 101,
-            destinationInstanceId: 102,
-            sourcePortId: 1,
-            destinationPortId: 2,
-            isInterGraph: false,
-          },
-          {
-            sourceInstanceId: 103,
-            destinationInstanceId: 104,
-            sourcePortId: 3,
-            destinationPortId: 4,
-            isInterGraph: true,
-          },
-        ];
-
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result).toHaveLength(1);
-      });
-
-      it('should handle unexpected errors during conversion', async () => {
+      it('should propagate unexpected errors during conversion', async () => {
         mockForeignKeyMapper.getSpfModuleSystemId = jest
           .fn()
           .mockImplementation(() => {
             throw new Error('Unexpected error');
           }) as any;
-
         const dataLinkProperties: DataLinkProperty[] = [
           {
             sourceInstanceId: 101,
@@ -448,18 +373,9 @@ describe('DataLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildDataLinks(
-          dataLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'data_link_conversion_error',
-            description: expect.stringContaining('Unexpected error converting'),
-          }),
-        );
+        await expect(
+          builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow('Unexpected error');
       });
     });
 
@@ -544,26 +460,6 @@ describe('DataLinkBuilder', () => {
         expect(mockIdGenerator.getNextId).toHaveBeenCalledWith(
           TEST_FILE_SYSTEM_ID,
         );
-      });
-
-      it('should not call idGenerator when all links fail conversion', async () => {
-        mockForeignKeyMapper.getSpfModuleSystemId = jest
-          .fn()
-          .mockReturnValue(null) as any;
-
-        const dataLinkProperties: DataLinkProperty[] = [
-          {
-            sourceInstanceId: 101,
-            destinationInstanceId: 102,
-            sourcePortId: 1,
-            destinationPortId: 2,
-            isInterGraph: false,
-          },
-        ];
-
-        await builder.buildDataLinks(dataLinkProperties, TEST_FILE_SYSTEM_ID);
-
-        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
     });
 

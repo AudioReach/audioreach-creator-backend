@@ -19,9 +19,39 @@ import {
   KeyValuePairList,
 } from '../../../../../shared/types/key-value-pair.js';
 import type {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
+import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
+import {dataLossWarning} from '../data-loss-warning.js';
 
 const TEXT_DECODER = new TextDecoder('ascii');
 const ALIAS_SEPARATOR = ' | ';
+
+function describeAlias(entry: GkvAliasEntry): string {
+  return entry.usecaseName === undefined
+    ? `${entry.usecaseId}`
+    : `${entry.usecaseId}${ALIAS_SEPARATOR}${entry.usecaseName}`;
+}
+
+/**
+ * DATA_LOSS warning for a GKV listed twice in GALS: only one alias per GKV
+ * can be stored, so the earlier one is replaced by the repeat.
+ */
+export function duplicateGkvAliasIssue(
+  kvpl: KeyValuePairList,
+  previous: GkvAliasEntry,
+  repeated: GkvAliasEntry,
+): ValidationIssue {
+  const gkv = kvpl.keyValueList
+    .map(
+      kv =>
+        `${BinaryUtils.toHexString(kv.keyId)}:${BinaryUtils.toHexString(kv.value)}`,
+    )
+    .join(', ');
+  return dataLossWarning(
+    'DuplicateUseCaseAliasNotImported',
+    repeated.usecaseId,
+    `GKV [${gkv}]: alias "${describeAlias(previous)}" is replaced by repeated alias "${describeAlias(repeated)}"; only the last occurrence is kept`,
+  );
+}
 
 /**
  * Parser for the GKV alias chunk (GALS).
@@ -66,6 +96,7 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
       rawData.byteLength,
     );
     let pos = 0;
+    const dataLossIssues = context.dataLossIssues ?? [];
 
     try {
       const numKeyTables = BinaryUtils.readUint32(view, pos);
@@ -79,22 +110,25 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
         pos += BinaryUtils.SIZEOF_UINT32;
 
         for (let g = 0; g < numGkvs; g++) {
-          const keyValues: KeyValue[] = [];
-          for (let k = 0; k < numKeys; k++) {
-            const keyId = BinaryUtils.readUint32(view, pos);
-            pos += BinaryUtils.SIZEOF_UINT32;
-            const keyVal = BinaryUtils.readUint32(view, pos);
-            pos += BinaryUtils.SIZEOF_UINT32;
-            keyValues.push(new KeyValue(keyId, keyVal));
-          }
+          const keyValues = this.readKeyValues(view, pos, numKeys);
+          pos += numKeys * 2 * BinaryUtils.SIZEOF_UINT32;
 
           const datapoolOffset = BinaryUtils.readUint32(view, pos);
           pos += BinaryUtils.SIZEOF_UINT32;
 
-          const aliasEntry = this.resolveAlias(datapoolChunk, datapoolOffset);
-          if (aliasEntry !== undefined) {
-            chunk.setAlias(new KeyValuePairList(keyValues), aliasEntry);
+          const kvpl = new KeyValuePairList(keyValues);
+          const payload = datapoolChunk.getDataAtOffset(datapoolOffset);
+          if (!payload) {
+            throw new Error(
+              `GKV alias: no datapool entry at offset 0x${datapoolOffset.toString(16)}`,
+            );
           }
+          const entry = this.resolveAlias(payload, datapoolOffset);
+          const previous = chunk.getAlias(kvpl);
+          if (previous) {
+            dataLossIssues.push(duplicateGkvAliasIssue(kvpl, previous, entry));
+          }
+          chunk.setAlias(kvpl, entry);
         }
       }
     } catch (error) {
@@ -106,13 +140,30 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
     return chunk;
   }
 
+  private readKeyValues(
+    view: DataView,
+    pos: number,
+    numKeys: number,
+  ): KeyValue[] {
+    const keyValues: KeyValue[] = [];
+    for (let k = 0; k < numKeys; k++) {
+      const keyId = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const keyVal = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      keyValues.push(new KeyValue(keyId, keyVal));
+    }
+    return keyValues;
+  }
+
   private resolveAlias(
-    datapoolChunk: DatapoolChunk,
+    payload: Uint8Array,
     datapoolOffset: number,
-  ): GkvAliasEntry | undefined {
-    const payload = datapoolChunk.getDataAtOffset(datapoolOffset);
-    if (!payload || payload.length < BinaryUtils.SIZEOF_UINT32) {
-      return undefined;
+  ): GkvAliasEntry {
+    if (payload.length < BinaryUtils.SIZEOF_UINT32) {
+      throw new Error(
+        `GKV alias at datapool offset 0x${datapoolOffset.toString(16)} is ${payload.length} bytes, too short for its string length`,
+      );
     }
 
     // Skip inner string-length uint32, decode remainder as ASCII
@@ -125,7 +176,9 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
     const rawId = sepIdx === -1 ? alias : alias.slice(0, sepIdx);
     const usecaseId = Number.parseInt(rawId, 10);
     if (Number.isNaN(usecaseId)) {
-      return undefined;
+      throw new Error(
+        `GKV alias "${alias}" at datapool offset 0x${datapoolOffset.toString(16)} does not start with a numeric use case id`,
+      );
     }
 
     if (sepIdx === -1) {

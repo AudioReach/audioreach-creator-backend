@@ -12,6 +12,7 @@ describe('HeaderChunkBuilder', () => {
   describe('buildChunk', () => {
     it('should build HeaderChunk with all fields', () => {
       const metadata: ProjectHeaderMetadata = {
+        headerVersion: 1,
         version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
         codecInfos: [
           {codecId: 1, majorVersion: 2, minorVersion: 0},
@@ -38,6 +39,7 @@ describe('HeaderChunkBuilder', () => {
 
     it('should handle empty codec list', () => {
       const metadata: ProjectHeaderMetadata = {
+        headerVersion: 1,
         version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
         codecInfos: [],
         modifiedDate: 0,
@@ -58,6 +60,7 @@ describe('HeaderChunkBuilder', () => {
 
     it('should throw error if version is missing', () => {
       const metadata = {
+        headerVersion: 1,
         version: null,
         codecInfos: [],
         modifiedDate: 0,
@@ -69,8 +72,9 @@ describe('HeaderChunkBuilder', () => {
       }).toThrow('ACDB version information is required');
     });
 
-    it('should use default empty array for undefined codecInfos', () => {
+    it('should pass codecInfos through unchanged (no default)', () => {
       const metadata = {
+        headerVersion: 1,
         version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
         codecInfos: undefined,
         modifiedDate: 0,
@@ -79,11 +83,12 @@ describe('HeaderChunkBuilder', () => {
 
       const chunk = HeaderChunkBuilder.buildChunk({headerMetadata: metadata});
 
-      expect(chunk.codecInfos).toEqual([]);
+      expect(chunk.codecInfos).toBeUndefined();
     });
 
-    it('should use empty string for undefined oemInfo', () => {
+    it('should pass oemInfo through unchanged (no default)', () => {
       const metadata = {
+        headerVersion: 1,
         version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
         codecInfos: [],
         modifiedDate: 0,
@@ -92,7 +97,21 @@ describe('HeaderChunkBuilder', () => {
 
       const chunk = HeaderChunkBuilder.buildChunk({headerMetadata: metadata});
 
-      expect(chunk.oemInfo).toBe('');
+      expect(chunk.oemInfo).toBeUndefined();
+    });
+
+    it('should take headerVersion from the stored metadata', () => {
+      const chunk = HeaderChunkBuilder.buildChunk({
+        headerMetadata: {
+          headerVersion: 7,
+          version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
+          codecInfos: [],
+          modifiedDate: 0,
+          oemInfo: '',
+        },
+      });
+
+      expect(chunk.headerVersion).toBe(7);
     });
   });
 });

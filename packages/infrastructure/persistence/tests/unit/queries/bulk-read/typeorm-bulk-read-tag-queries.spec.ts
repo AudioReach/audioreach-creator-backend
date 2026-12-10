@@ -10,6 +10,9 @@ import type {DataSource, Repository, SelectQueryBuilder} from 'typeorm';
 function makeMockQb(rows: unknown[]): SelectQueryBuilder<any> {
   return {
     leftJoinAndSelect: jest.fn().mockReturnThis(),
+    innerJoinAndSelect: jest.fn().mockReturnThis(),
+    innerJoin: jest.fn().mockReturnThis(),
+    leftJoinAndMapOne: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
@@ -249,6 +252,7 @@ describe('TypeOrmBulkReadQueryService — readTagData', () => {
     const mapRows = [
       {
         systemId: 1,
+        tagDefinitionSystemId: 7,
         module: {subgraph: {naturalId: 5}, naturalId: 300},
         tagDefinition: {naturalId: 0x100},
       },
@@ -259,8 +263,24 @@ describe('TypeOrmBulkReadQueryService — readTagData', () => {
 
     // Call 3: TKV values (Promise.all[0])
     const valRows = [
-      {tkvSystemId: 99, valueDef: {keys: {naturalId: 0x10}, naturalId: 0xa0}},
-      {tkvSystemId: 99, valueDef: {keys: {naturalId: 0x20}, naturalId: 0xb0}},
+      {
+        tkvSystemId: 99,
+        valueDef: {keySystemId: 51, keys: {naturalId: 0x10}, naturalId: 0xa0},
+        tagKeyLink: {
+          systemId: 1,
+          tagDefinitionSystemId: 7,
+          keyReferenceSystemId: 51,
+        },
+      },
+      {
+        tkvSystemId: 99,
+        valueDef: {keySystemId: 52, keys: {naturalId: 0x20}, naturalId: 0xb0},
+        tagKeyLink: {
+          systemId: 2,
+          tagDefinitionSystemId: 7,
+          keyReferenceSystemId: 52,
+        },
+      },
     ];
 
     // Call 4: TKV parameter payloads (Promise.all[1])
@@ -291,29 +311,64 @@ describe('TypeOrmBulkReadQueryService — readTagData', () => {
     expect(result[0].tkvs[0].modules[0].parameters[0].naturalId).toBe(0x400);
   });
 
-  it('sorts tagKeyValues by keyId ASC', async () => {
+  describe('tagKeyValues (ordered by the TKV values query)', () => {
     const mapRows = [
       {
         systemId: 1,
+        tagDefinitionSystemId: 7,
         module: {subgraph: {naturalId: 1}, naturalId: 10},
         tagDefinition: {naturalId: 0x10},
       },
     ];
     const tkvRows = [{systemId: 10, moduleTagIdMapSystemId: 1}];
-    // values out of keyId order — app layer sorts them
-    const valRows = [
-      {tkvSystemId: 10, valueDef: {keys: {naturalId: 0x20}, naturalId: 0xb0}},
-      {tkvSystemId: 10, valueDef: {keys: {naturalId: 0x10}, naturalId: 0xa0}},
-    ];
+    const link = (keyReferenceSystemId: number) => ({
+      systemId: keyReferenceSystemId,
+      tagDefinitionSystemId: 7,
+      keyReferenceSystemId,
+    });
+    const mockRows = (valRows: unknown[]): void => {
+      (mockDataSource.getRepository as jest.Mock)
+        .mockReturnValueOnce(makeRepo(makeMockQb(mapRows)))
+        .mockReturnValueOnce(makeRepo(makeMockQb(tkvRows)))
+        .mockReturnValueOnce(makeRepo(makeMockQb(valRows)))
+        .mockReturnValueOnce(makeRepo(makeMockQb([])));
+    };
 
-    (mockDataSource.getRepository as jest.Mock)
-      .mockReturnValueOnce(makeRepo(makeMockQb(mapRows)))
-      .mockReturnValueOnce(makeRepo(makeMockQb(tkvRows)))
-      .mockReturnValueOnce(makeRepo(makeMockQb(valRows)))
-      .mockReturnValueOnce(makeRepo(makeMockQb([])));
+    it('keeps the order the values query returns (key 0x20 before 0x10)', async () => {
+      mockRows([
+        {
+          tkvSystemId: 10,
+          valueDef: {keySystemId: 52, keys: {naturalId: 0x20}, naturalId: 0xb0},
+          tagKeyLink: link(52),
+        },
+        {
+          tkvSystemId: 10,
+          valueDef: {keySystemId: 51, keys: {naturalId: 0x10}, naturalId: 0xa0},
+          tagKeyLink: link(51),
+        },
+      ]);
 
-    const result = await service.readTagData(1);
-    expect(result[0].tkvs[0].tagKeyValues).toEqual([0xa0, 0xb0]);
+      const result = await service.readTagData(1);
+      expect(result[0].tkvs[0].tagKeyValues).toEqual([0xb0, 0xa0]);
+    });
+
+    it('throws when a value belongs to a key the tag does not have', async () => {
+      mockRows([
+        {
+          tkvSystemId: 10,
+          valueDef: {keySystemId: 51, keys: {naturalId: 0x10}, naturalId: 0xa0},
+          tagKeyLink: link(51),
+        },
+        {
+          tkvSystemId: 10,
+          valueDef: {keySystemId: 52, keys: {naturalId: 0x20}, naturalId: 0xb0},
+        },
+      ]);
+
+      await expect(service.readTagData(1)).rejects.toThrow(
+        /key 0x20, which is not one of the tag's keys/,
+      );
+    });
   });
 
   it('chunks TKV parameter queries when tkv IDs exceed 999', async () => {

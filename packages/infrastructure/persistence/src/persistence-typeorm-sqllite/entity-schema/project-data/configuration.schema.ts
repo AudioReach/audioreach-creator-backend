@@ -16,9 +16,9 @@ export interface ConfigurationRow extends EntityBaseRow {
   defaultProcessorDomain: number;
   rtcConfig: string;
   alsaLibConfig: string;
-  validationConfig?: string | null;
-  alsaMetaData?: string | null;
-  alsaTagData?: string | null;
+  validationConfig: string | null;
+  alsaMetaData: string | null;
+  alsaTagData: string | null;
 
   file?: ArcDbFileRow;
 }

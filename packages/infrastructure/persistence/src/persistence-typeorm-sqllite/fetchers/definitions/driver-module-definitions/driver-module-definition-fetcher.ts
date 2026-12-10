@@ -73,6 +73,7 @@ export class DriverModuleDefinitionFetcher {
         systemId: createAction.targetSystemId,
         naturalId: p.naturalId ?? 0,
         name: p.name ?? '',
+        displayName: p.displayName ?? null,
         description: p.description,
         groupName: p.groupName,
         fileSystemId: p.fileSystemId ?? fileSystemId,

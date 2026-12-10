@@ -341,7 +341,10 @@ describe('DbSubsystemQueryService segment queries (integration)', () => {
       expect.objectContaining({systemId: CONTROL_SEGMENT_ID}),
     ]);
     expect(dataSegments).toEqual([
-      expect.objectContaining({systemId: DATA_SEGMENT_ID}),
+      expect.objectContaining({
+        systemId: DATA_SEGMENT_ID,
+        dataLinkSystemId: DATA_LINK_ID,
+      }),
     ]);
   });
 

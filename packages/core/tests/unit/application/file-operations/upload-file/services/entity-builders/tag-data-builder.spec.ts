@@ -9,6 +9,7 @@ import type {ParsedAcdb} from '../../../../../../../src/application/file-operati
 import type {ForeignKeyMapper} from '../../../../../../../src/application/file-operations/upload-file/services/foreign-key-mapper.js';
 import type {IdGenerationPort} from '../../../../../../../src/application/ports/id-generation/id-generation.port.js';
 import type {Logger} from '../../../../../../../src/shared/types/logger.interface.js';
+import type {AwspTagDefinition} from '../../../../../../../src/application/file-operations/shared/awsp-serializers/v1/definitions/tag-definition/tag-definition.js';
 import {
   createMockIdGenerator,
   createMockForeignKeyMapperWithOverrides,
@@ -53,26 +54,46 @@ describe('TagDataBuilder', () => {
       expect(result.size).toBe(0);
     });
 
-    it('should return empty map when datapool chunk is missing', async () => {
-      // Arrange
-      const mockTagDataChunk = {tagIndexEntries: []};
+    it('should fail when the ACDB has tag data but the AWSP has no tag definitions', async () => {
       const mockParsedAcdb = {
         getChunk: jest.fn().mockImplementation((type: string) => {
-          if (type === 'TAG_DATA') return mockTagDataChunk;
+          if (type === 'TAG_DATA') return {tagIndexEntries: []};
           return undefined;
         }),
       } as unknown as jest.Mocked<ParsedAcdb>;
 
-      // Act
-      const result = await builder.buildTagDataByModule(
-        mockParsedAcdb,
-        mockForeignKeyMapper,
-        TEST_FILE_SYSTEM_ID,
+      await expect(
+        builder.buildTagDataByModule(
+          mockParsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+          [],
+          new Map(),
+        ),
+      ).rejects.toThrow(
+        'The ACDB has tag data but the AWSP has no tag definitions to resolve its key values',
       );
+    });
 
-      // Assert
-      expect(result.size).toBe(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+    it('should fail when datapool chunk is missing', async () => {
+      const mockParsedAcdb = {
+        getChunk: jest.fn().mockImplementation((type: string) => {
+          if (type === 'TAG_DATA') return {tagIndexEntries: []};
+          return undefined;
+        }),
+      } as unknown as jest.Mocked<ParsedAcdb>;
+
+      await expect(
+        builder.buildTagDataByModule(
+          mockParsedAcdb,
+          mockForeignKeyMapper,
+          TEST_FILE_SYSTEM_ID,
+          [{id: 100, keys: []} as unknown as AwspTagDefinition],
+          new Map(),
+        ),
+      ).rejects.toThrow(
+        'Datapool chunk not found; cannot read tag data payloads',
+      );
     });
 
     it('should group TagData by module systemId', async () => {
@@ -217,17 +238,71 @@ describe('TagDataBuilder', () => {
   });
 
   describe('resolveTagKeyValuesToValueSystemIds', () => {
-    it('should return empty array (current implementation)', () => {
-      const tagKeyValues = [10, 20, 30];
-      const tagDefinitionSystemId = 100;
+    it('should resolve values position-by-position against the tag keys', () => {
+      mockForeignKeyMapper.getValueSystemId.mockImplementation(
+        (keyId: unknown, valueId: unknown) =>
+          (keyId as number) * 1000 + (valueId as number),
+      );
+      const tagDefinition = {
+        id: 100,
+        keys: [{id: 1}, {id: 2}],
+      } as unknown as AwspTagDefinition;
 
       const result = (builder as any).resolveTagKeyValuesToValueSystemIds(
-        tagKeyValues,
-        tagDefinitionSystemId,
+        [10, 20],
+        100,
         mockForeignKeyMapper,
+        tagDefinition,
       );
 
-      expect(result).toEqual([]);
+      expect(result).toEqual([1010, 2020]);
+    });
+
+    it('should throw when the tag definition is missing', () => {
+      expect(() =>
+        (builder as any).resolveTagKeyValuesToValueSystemIds(
+          [10, 20, 30],
+          100,
+          mockForeignKeyMapper,
+          undefined,
+        ),
+      ).toThrow(
+        'Tag definition not found or has no supported keys for tagId 100',
+      );
+    });
+
+    it('should throw when there is no key at a value position', () => {
+      const tagDefinition = {
+        id: 100,
+        keys: [{id: 1}],
+      } as unknown as AwspTagDefinition;
+      mockForeignKeyMapper.getValueSystemId.mockReturnValue(5 as any);
+
+      expect(() =>
+        (builder as any).resolveTagKeyValuesToValueSystemIds(
+          [10, 20],
+          100,
+          mockForeignKeyMapper,
+          tagDefinition,
+        ),
+      ).toThrow('No supported key at position 1 for tag 100');
+    });
+
+    it('should throw when a value is not in the key definitions', () => {
+      const tagDefinition = {
+        id: 100,
+        keys: [{id: 1}],
+      } as unknown as AwspTagDefinition;
+      mockForeignKeyMapper.getValueSystemId.mockReturnValue(undefined);
+
+      expect(() =>
+        (builder as any).resolveTagKeyValuesToValueSystemIds(
+          [10],
+          100,
+          mockForeignKeyMapper,
+          tagDefinition,
+        ),
+      ).toThrow('Value system ID not found for value 10 in key 1 for tag 100');
     });
   });
 });

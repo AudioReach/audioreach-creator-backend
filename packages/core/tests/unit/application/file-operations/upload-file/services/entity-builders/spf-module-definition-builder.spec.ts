@@ -129,7 +129,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -142,7 +142,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -232,7 +232,7 @@ describe('SpfModuleDefinitionBuilder', () => {
             inputPort: {maxPortCount: 1, ports: []},
             outputPort: {maxPortCount: 1, ports: []},
             controlPort: {staticPorts: [], dynamicIntents: []},
-            processors: [],
+            processors: [1],
             containerTypes: [],
           },
           {
@@ -244,7 +244,7 @@ describe('SpfModuleDefinitionBuilder', () => {
             inputPort: {maxPortCount: 1, ports: []},
             outputPort: {maxPortCount: 1, ports: []},
             controlPort: {staticPorts: [], dynamicIntents: []},
-            processors: [],
+            processors: [1],
             containerTypes: [],
           },
         ];
@@ -276,7 +276,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -327,7 +327,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -375,7 +375,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -421,7 +421,7 @@ describe('SpfModuleDefinitionBuilder', () => {
             ports: [{id: 3, name: 'Output Port 1'}],
           },
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -465,7 +465,7 @@ describe('SpfModuleDefinitionBuilder', () => {
               {id: 20, name: 'Intent 2', maxPortCount: 10},
             ],
           },
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -533,7 +533,7 @@ describe('SpfModuleDefinitionBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should collect errors when transformation fails', async () => {
+      it('should report an issue when a definition lists no processors', async () => {
         const builderWithoutWorker = new SpfModuleDefinitionBuilder(
           mockIdGenerator,
           mockForeignKeyMapper,
@@ -541,12 +541,9 @@ describe('SpfModuleDefinitionBuilder', () => {
           mockLogger,
         );
 
-        // Create invalid AWSP module that will cause transformation error
         const invalidAwspModule: any = {
           id: 100,
           name: 'Invalid Module',
-          // Missing required fields like inputPortsInfo, outputPortsInfo
-          // However, the transformation handles missing fields gracefully with defaults
         };
 
         const result = await builderWithoutWorker.buildModuleDefinitions(
@@ -554,19 +551,37 @@ describe('SpfModuleDefinitionBuilder', () => {
           TEST_FILE_SYSTEM_ID,
         );
 
-        // The transformation handles missing fields gracefully and creates entities with defaults
-        // In partial success model, this creates a valid entity with default port groups
-        expect(result.entities).toHaveLength(1);
-        expect(result.entities[0].dataPortGroups).toHaveLength(2);
-        expect(result.entities[0].dataPortGroups[0].maxAllowedPortCount).toBe(
-          0,
-        );
-        expect(result.entities[0].dataPortGroups[1].maxAllowedPortCount).toBe(
-          0,
+        expect(result.entities).toHaveLength(0);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].message).toContain(
+          'Module definition 0x64 (Invalid Module) lists no processors',
         );
       });
 
-      it('should handle worker pool failures in parallel mode', async () => {
+      it('should create no data port groups when the port blocks are absent', async () => {
+        const builderWithoutWorker = new SpfModuleDefinitionBuilder(
+          mockIdGenerator,
+          mockForeignKeyMapper,
+          undefined,
+          mockLogger,
+        );
+
+        const awspModule: any = {
+          id: 100,
+          name: 'No Ports',
+          processors: [1],
+        };
+
+        const result = await builderWithoutWorker.buildModuleDefinitions(
+          [awspModule],
+          TEST_FILE_SYSTEM_ID,
+        );
+
+        expect(result.entities).toHaveLength(1);
+        expect(result.entities[0].dataPortGroups).toHaveLength(0);
+      });
+
+      it('should fail the build when a worker batch fails', async () => {
         mockWorkerPool.isThreadingSupported.mockReturnValue(true);
         mockWorkerPool.executeParallel.mockResolvedValue([
           {
@@ -588,7 +603,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -601,19 +616,19 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
         // Pass 2 modules to trigger parallel mode (requires length > 1)
-        const result = await builder.buildModuleDefinitions(
-          [awspModule1, awspModule2],
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildModuleDefinitions(
+            [awspModule1, awspModule2],
+            TEST_FILE_SYSTEM_ID,
+          ),
+        ).rejects.toThrow(
+          /Failed to build SPF module definitions batch .*: Worker failed/,
         );
-
-        // When worker fails, no entities should be added
-        expect(result.entities).toHaveLength(0);
-        expect(mockLogger.logError).toHaveBeenCalled();
       });
 
       it('should propagate errors from parallel processing', async () => {
@@ -631,7 +646,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -700,7 +715,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -741,7 +756,7 @@ describe('SpfModuleDefinitionBuilder', () => {
             ports: [{id: 2, name: 'Output 1'}],
           },
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -781,7 +796,7 @@ describe('SpfModuleDefinitionBuilder', () => {
             ],
             dynamicIntents: [],
           },
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -817,7 +832,7 @@ describe('SpfModuleDefinitionBuilder', () => {
               {id: 20, name: 'Intent 2', maxPortCount: 10},
             ],
           },
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -847,7 +862,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 0, ports: []},
           outputPort: {maxPortCount: 0, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -876,7 +891,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -908,7 +923,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -921,7 +936,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         expect(result.entities![0].parameters[0].systemId).toBe(0);
       });
 
-      it('should use displayName when provided, otherwise use name', () => {
+      it('should store displayName as given, without falling back to name', () => {
         const awspModule1: AwspSpfModuleDefinition = {
           id: 100,
           name: 'Module Name',
@@ -931,7 +946,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -950,7 +965,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -958,7 +973,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           SpfModuleDefinitionBuilder.transformModuleDefinition(awspModule2);
         expect(result2.entities).not.toBeNull();
         expect(result2.errors).toHaveLength(0);
-        expect(result2.entities![0].displayName).toBe('Module Name Only');
+        expect(result2.entities![0].displayName).toBe('');
       });
     });
   });
@@ -985,7 +1000,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -1016,7 +1031,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -1049,7 +1064,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -1084,7 +1099,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         };
 
@@ -1127,7 +1142,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         inputPort: {maxPortCount: 1, ports: []},
         outputPort: {maxPortCount: 1, ports: []},
         controlPort: {staticPorts: [], dynamicIntents: []},
-        processors: [],
+        processors: [1],
         containerTypes: [],
       };
 
@@ -1155,7 +1170,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         inputPort: {maxPortCount: 1, ports: []},
         outputPort: {maxPortCount: 1, ports: []},
         controlPort: {staticPorts: [], dynamicIntents: []},
-        processors: [],
+        processors: [1],
         containerTypes: [],
       };
 
@@ -1180,7 +1195,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         inputPort: {maxPortCount: 1, ports: []},
         outputPort: {maxPortCount: 1, ports: []},
         controlPort: {staticPorts: [], dynamicIntents: []},
-        processors: [],
+        processors: [1],
         containerTypes: [],
       };
 
@@ -1209,7 +1224,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         inputPort: {maxPortCount: 1, ports: []},
         outputPort: {maxPortCount: 1, ports: []},
         controlPort: {staticPorts: [], dynamicIntents: []},
-        processors: [],
+        processors: [1],
         containerTypes: [],
       };
 
@@ -1222,7 +1237,7 @@ describe('SpfModuleDefinitionBuilder', () => {
         inputPort: {maxPortCount: 1, ports: []},
         outputPort: {maxPortCount: 1, ports: []},
         controlPort: {staticPorts: [], dynamicIntents: []},
-        processors: [],
+        processors: [1],
         containerTypes: [],
       };
 
@@ -1257,7 +1272,7 @@ describe('SpfModuleDefinitionBuilder', () => {
           inputPort: {maxPortCount: 1, ports: []},
           outputPort: {maxPortCount: 1, ports: []},
           controlPort: {staticPorts: [], dynamicIntents: []},
-          processors: [],
+          processors: [1],
           containerTypes: [],
         });
       }
