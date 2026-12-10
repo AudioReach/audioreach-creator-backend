@@ -162,7 +162,7 @@ export class DbSubgraphPropertyDefQueryService implements SubgraphPropertyDefQue
   ): SubgraphPropertyDefinitionReadModel {
     return {
       ...this.toSummaryReadModel(row),
-      maxSize: row.maxSize,
+      maxSize: row.maxSize ?? undefined,
     };
   }
 
@@ -175,7 +175,7 @@ export class DbSubgraphPropertyDefQueryService implements SubgraphPropertyDefQue
       name: row.name,
       description: row.description,
       propertyType: row.propertyType,
-      maxSize: row.maxSize,
+      maxSize: row.maxSize ?? undefined,
       isVoice: row.isVoice ?? false,
       elementsStructure: row.elementsStructure ?? '',
     };

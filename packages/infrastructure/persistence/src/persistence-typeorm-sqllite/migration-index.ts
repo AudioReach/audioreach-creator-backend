@@ -3,6 +3,6 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import {InitialCreate1795576256392} from './migrations/1795576256392-initial-create.js';
+import {InitialCreate1796739729041} from './migrations/1796739729041-initial-create.js';
 
-export const migrations = [InitialCreate1795576256392];
+export const migrations = [InitialCreate1796739729041];

@@ -16,6 +16,7 @@ export interface DriverModuleDefinitionBase {
   systemId: number;
   naturalId: number;
   name: string;
+  displayName?: string | null;
   description?: string;
   groupName?: string;
   fileSystemId: number;
@@ -42,6 +43,12 @@ export const DriverModuleDefinitionSchema =
         type: 'varchar',
         length: 255,
         name: 'name',
+      },
+      displayName: {
+        type: 'varchar',
+        length: 255,
+        nullable: true,
+        name: 'display_name',
       },
       description: {
         type: 'text',

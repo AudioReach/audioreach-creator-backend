@@ -7,17 +7,26 @@ import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 import {
   MODULE_PROP_ID_CTRL_HEAP_ID,
   MODULE_PROP_ID_CTRL_LINK_INTENTS,
-  HEAP_ID_DEFAULT,
 } from '../../../../../domain/entities/definitions/spf-ids.js';
 
 /**
- * Extract heapId from control link properties map
+ * Extract heapId from control link properties map.
+ *
+ * Every control link must carry the heap property: it is stored as is and
+ * written back on save, so a missing one is an error, not a default.
  */
 export function extractHeapId(properties: Map<number, Uint8Array>): number {
   const heapIdData = properties.get(MODULE_PROP_ID_CTRL_HEAP_ID);
 
-  if (!heapIdData || heapIdData.length < BinaryUtils.SIZEOF_UINT32) {
-    return HEAP_ID_DEFAULT; // Default value
+  if (!heapIdData) {
+    throw new Error(
+      `Control link has no heap property (0x${MODULE_PROP_ID_CTRL_HEAP_ID.toString(16)})`,
+    );
+  }
+  if (heapIdData.length < BinaryUtils.SIZEOF_UINT32) {
+    throw new Error(
+      `Control link heap property (0x${MODULE_PROP_ID_CTRL_HEAP_ID.toString(16)}) is ${heapIdData.length} bytes, expected ${BinaryUtils.SIZEOF_UINT32}`,
+    );
   }
 
   const view = new DataView(
@@ -29,50 +38,48 @@ export function extractHeapId(properties: Map<number, Uint8Array>): number {
 }
 
 /**
- * Extract intents array from control link properties map
+ * Extract intents array from control link properties map.
+ *
+ * A link without the intents property has no intents. A malformed one is an
+ * error.
  */
 export function extractIntents(properties: Map<number, Uint8Array>): number[] {
   const intentsData = properties.get(MODULE_PROP_ID_CTRL_LINK_INTENTS);
 
-  if (!intentsData || intentsData.length === 0) {
-    return []; // No intents property found, return empty array
-  }
-
-  try {
-    const view = new DataView(
-      intentsData.buffer,
-      intentsData.byteOffset,
-      intentsData.byteLength,
-    );
-    let pos = 0;
-
-    // Read count of intents
-    if (intentsData.length < BinaryUtils.SIZEOF_UINT32) {
-      throw new Error('Intents data too short to read count');
-    }
-    const count = BinaryUtils.readUint32(view, pos);
-    pos += BinaryUtils.SIZEOF_UINT32;
-
-    // Validate we have enough data for all intents
-    const expectedLength =
-      BinaryUtils.SIZEOF_UINT32 + count * BinaryUtils.SIZEOF_UINT32;
-    if (intentsData.length < expectedLength) {
-      throw new Error(
-        `Intents data too short: expected ${expectedLength} bytes, got ${intentsData.length}`,
-      );
-    }
-
-    // Read each intent ID
-    const intents: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const intent = BinaryUtils.readUint32(view, pos);
-      pos += BinaryUtils.SIZEOF_UINT32;
-      intents.push(intent);
-    }
-
-    return intents;
-  } catch {
-    // Return empty array on error
+  if (!intentsData) {
     return [];
   }
+
+  const label = `Control link intents property (0x${MODULE_PROP_ID_CTRL_LINK_INTENTS.toString(16)})`;
+  if (intentsData.length < BinaryUtils.SIZEOF_UINT32) {
+    throw new Error(
+      `${label} is ${intentsData.length} bytes, too short to read the count`,
+    );
+  }
+
+  const view = new DataView(
+    intentsData.buffer,
+    intentsData.byteOffset,
+    intentsData.byteLength,
+  );
+  let pos = 0;
+
+  const count = BinaryUtils.readUint32(view, pos);
+  pos += BinaryUtils.SIZEOF_UINT32;
+
+  const expectedLength =
+    BinaryUtils.SIZEOF_UINT32 + count * BinaryUtils.SIZEOF_UINT32;
+  if (intentsData.length < expectedLength) {
+    throw new Error(
+      `${label} is too short: expected ${expectedLength} bytes for ${count} intents, got ${intentsData.length}`,
+    );
+  }
+
+  const intents: number[] = [];
+  for (let i = 0; i < count; i++) {
+    intents.push(BinaryUtils.readUint32(view, pos));
+    pos += BinaryUtils.SIZEOF_UINT32;
+  }
+
+  return intents;
 }

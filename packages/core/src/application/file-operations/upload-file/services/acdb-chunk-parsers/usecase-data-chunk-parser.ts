@@ -123,13 +123,12 @@ export class UsecaseDataChunkParser extends BaseChunkParser<UsecaseDataChunk> {
   ): {sgList: number[]; sgPairList: SubgraphPair[]} {
     try {
       if (!datapoolChunk) {
-        return {sgList: [], sgPairList: []};
+        throw new Error('DATAPOOL chunk not found');
       }
 
-      // Get data at the specific offset using the new method
       const data = datapoolChunk.getDataAtOffset(sgListOffset);
       if (!data) {
-        return {sgList: [], sgPairList: []};
+        throw new Error('no datapool entry at this offset');
       }
 
       const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -163,9 +162,11 @@ export class UsecaseDataChunkParser extends BaseChunkParser<UsecaseDataChunk> {
       }
 
       return {sgList, sgPairList};
-    } catch {
-      // Log error but return empty arrays to allow graceful degradation
-      return {sgList: [], sgPairList: []};
+    } catch (error) {
+      throw new Error(
+        `Use case SG list data at datapool offset 0x${sgListOffset.toString(16)} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+        {cause: error},
+      );
     }
   }
 

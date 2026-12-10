@@ -155,12 +155,10 @@ export class DriverCalibrationDataBuilder {
         );
         dkvDataWithModules.push(...result);
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'module_processing_failed',
-          description: `Failed to process module ${moduleLookup.moduleDefinitionId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
+        throw new Error(
+          `Failed to process module ${moduleLookup.moduleDefinitionId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
 
@@ -186,13 +184,9 @@ export class DriverCalibrationDataBuilder {
       );
 
       if (!keyIds) {
-        this.logger?.logWarn({
-          eventName: 'missing_cal_key_table',
-          description: `Calibration key table not found for module ${moduleLookup.moduleDefinitionId}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
-        continue;
+        throw new Error(
+          `Calibration key table not found for module ${moduleLookup.moduleDefinitionId}`,
+        );
       }
 
       // Get CKV lookup table for this entry
@@ -201,13 +195,9 @@ export class DriverCalibrationDataBuilder {
       );
 
       if (!ckvLutTbl) {
-        this.logger?.logWarn({
-          eventName: 'missing_ckv_lut_table',
-          description: `CKV LUT table not found for module ${moduleLookup.moduleDefinitionId}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
-        continue;
+        throw new Error(
+          `CKV LUT table not found for module ${moduleLookup.moduleDefinitionId}`,
+        );
       }
 
       // Process each CKV lookup entry
@@ -223,9 +213,7 @@ export class DriverCalibrationDataBuilder {
           parsedAcdb,
         );
 
-        if (result) {
-          dkvDataWithModules.push(...result);
-        }
+        dkvDataWithModules.push(...result);
       }
     }
 
@@ -244,29 +232,17 @@ export class DriverCalibrationDataBuilder {
     driverCalChunk: DriverCalibrationChunk,
     foreignKeyMapper: ForeignKeyMapper,
     parsedAcdb: ParsedAcdb,
-  ): DkvDataWithModule[] | null {
+  ): DkvDataWithModule[] {
     // Get cached DEF entry
     const defEntry = driverCalChunk.getCalDefinitionEntry(offsetCalDefTable);
     if (!defEntry) {
-      this.logger?.logWarn({
-        eventName: 'missing_def_entry',
-        description: `DEF entry not found for offset ${offsetCalDefTable}`,
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return null;
+      throw new Error(`DEF entry not found for offset ${offsetCalDefTable}`);
     }
 
     // Get cached DOT entry
     const dotEntry = driverCalChunk.getCalDataOffsetEntry(offsetCalDataOffset);
     if (!dotEntry) {
-      this.logger?.logWarn({
-        eventName: 'missing_dot_entry',
-        description: `DOT entry not found for offset ${offsetCalDataOffset}`,
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return null;
+      throw new Error(`DOT entry not found for offset ${offsetCalDataOffset}`);
     }
 
     // Resolve calibration key-value pairs to value system IDs
@@ -275,17 +251,6 @@ export class DriverCalibrationDataBuilder {
       calKeyValues,
       foreignKeyMapper,
     );
-
-    if (keyIds.length > 0 && valueSystemIds.length === 0) {
-      this.logger?.logWarn({
-        eventName: 'value_resolution_failed',
-        description:
-          'Failed to resolve value system IDs for driver calibration',
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return null;
-    }
 
     const keyVectorInput: KeyVectorInput = {valueSystemIds};
 
@@ -326,13 +291,7 @@ export class DriverCalibrationDataBuilder {
     );
 
     if (!datapoolChunk) {
-      this.logger?.logWarn({
-        eventName: 'missing_datapool',
-        description: 'DATAPOOL chunk not found',
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return payloads;
+      throw new Error('DATAPOOL chunk not found');
     }
 
     // Look up module definition systemId
@@ -342,13 +301,9 @@ export class DriverCalibrationDataBuilder {
       );
 
     if (!moduleDefinitionSystemId) {
-      this.logger?.logWarn({
-        eventName: 'module_definition_mapping_not_found',
-        description: `No driver module definition systemId mapping found for moduleDefinitionId ${moduleDefinitionId}`,
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return payloads;
+      throw new Error(
+        `No driver module definition systemId mapping found for moduleDefinitionId ${moduleDefinitionId}`,
+      );
     }
 
     // Iterate through parameter IDs
@@ -364,13 +319,9 @@ export class DriverCalibrationDataBuilder {
         );
 
       if (!paramDefSystemId) {
-        this.logger?.logWarn({
-          eventName: 'param_mapping_not_found',
-          description: `No parameter definition systemId mapping found for moduleDefinitionId ${moduleDefinitionId}, parameterId ${calIdEntry.paramId}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
-        continue;
+        throw new Error(
+          `No parameter definition systemId mapping found for moduleDefinitionId ${moduleDefinitionId}, parameterId ${calIdEntry.paramId}`,
+        );
       }
 
       // Extract payload from DATAPOOL using the offset
@@ -405,14 +356,10 @@ export class DriverCalibrationDataBuilder {
       asNaturalId(moduleDefinitionId),
     );
 
-    if (!moduleSystemId) {
-      this.logger?.logWarn({
-        eventName: 'module_mapping_not_found',
-        description: `No driver module systemId mapping found for moduleDefinitionId ${moduleDefinitionId}`,
-        component: 'DriverCalibrationDataBuilder',
-        tag: 'driver-calibration-building',
-      });
-      return dkvDataWithModules;
+    if (moduleSystemId === undefined) {
+      throw new Error(
+        `No driver module for module definition 0x${moduleDefinitionId.toString(16)}`,
+      );
     }
 
     // Create DkvData entity
@@ -431,12 +378,10 @@ export class DriverCalibrationDataBuilder {
 
         dkvData.addParameterPayload(paramData);
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'param_payload_add_failed',
-          description: `Failed to add parameter payload: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
+        throw new Error(
+          `Failed to add parameter payload: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
 
@@ -449,33 +394,30 @@ export class DriverCalibrationDataBuilder {
   }
 
   /**
-   * Resolve key-value pairs to value system IDs using foreign key mapper
+   * Resolve key-value pairs to value system IDs. Keys and values pair by
+   * index, so the lists must be the same length and every pair must exist.
    */
   private resolveKeyValuePairs(
     keyIds: number[],
     valueIds: number[],
     foreignKeyMapper: ForeignKeyMapper,
   ): number[] {
-    const valueSystemIds: number[] = [];
-
-    for (let i = 0; i < Math.min(keyIds.length, valueIds.length); i++) {
+    if (keyIds.length !== valueIds.length) {
+      throw new Error(
+        `Driver key vector has ${keyIds.length} keys but ${valueIds.length} values`,
+      );
+    }
+    return keyIds.map((keyId, i) => {
       const valueSystemId = foreignKeyMapper.getValueSystemId(
-        asNaturalId(keyIds[i]),
+        asNaturalId(keyId),
         asNaturalId(valueIds[i]),
       );
-
       if (valueSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'value_resolution_failed',
-          description: `Failed to resolve value system ID for keyId=${keyIds[i]}, valueId=${valueIds[i]}`,
-          component: 'DriverCalibrationDataBuilder',
-          tag: 'driver-calibration-building',
-        });
-      } else {
-        valueSystemIds.push(valueSystemId);
+        throw new Error(
+          `Key 0x${keyId.toString(16)} has no value 0x${valueIds[i].toString(16)} in the workspace key definitions`,
+        );
       }
-    }
-
-    return valueSystemIds;
+      return valueSystemId;
+    });
   }
 }

@@ -245,7 +245,7 @@ export class PatchSpfModuleHandler implements CommandHandler<
     );
     await this.stackSizeService.updateOnAdd(
       newContainerId,
-      definition.stackSize,
+      definition.stackSize ?? 0, // absent stack size contributes nothing
       fileSystemId,
     );
   }
@@ -383,7 +383,7 @@ export class PatchSpfModuleHandler implements CommandHandler<
     // Total dynamic capacity = sum of maxPort across all dynamic intent types.
     // The intent-availability check below enforces the fine-grained per-type limit.
     const maxDynamicIntentCapacity = definition.dynamicIntents.reduce(
-      (sum, d) => sum + d.maxPort,
+      (sum, d) => sum + (d.maxPort ?? 0), // absent maxPort: no dynamic capacity
       0,
     );
 
@@ -415,14 +415,17 @@ export class PatchSpfModuleHandler implements CommandHandler<
 
       // available = intent types where CurrentUsage < MaxUsage (maxPort)
       const availableIntents = definition.dynamicIntents.filter(
-        def => (usageByIntentTypeId.get(def.naturalId) ?? 0) < def.maxPort,
+        def =>
+          (usageByIntentTypeId.get(def.naturalId) ?? 0) < (def.maxPort ?? 0),
       );
 
       // Total remaining capacity across all available intent types.
       // Each new port consumes one slot; we need at least toAdd slots available.
       const totalAvailableSlots = availableIntents.reduce(
         (sum, def) =>
-          sum + def.maxPort - (usageByIntentTypeId.get(def.naturalId) ?? 0),
+          sum +
+          (def.maxPort ?? 0) -
+          (usageByIntentTypeId.get(def.naturalId) ?? 0),
         0,
       );
 

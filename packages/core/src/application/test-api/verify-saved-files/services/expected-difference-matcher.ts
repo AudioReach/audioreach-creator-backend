@@ -4,6 +4,8 @@
  */
 
 import type {
+  ExpectationMatchCount,
+  ExpectedDifference,
   FileDifference,
   FileDifferenceValue,
 } from '../dto/verify-saved-files.dto.js';
@@ -13,8 +15,13 @@ import {splitPath} from './file-difference.js';
 export interface ExpectationMatch {
   /** Differences that match no expectation. */
   unexpected: FileDifference[];
-  /** Expectations that match no difference, unchanged. */
-  unmatchedExpectations: FileDifference[];
+  /**
+   * Expectations, unchanged, that match no difference, or (with `count`) not
+   * exactly `count` differences.
+   */
+  unmatchedExpectations: ExpectedDifference[];
+  /** Every expectation with the number of differences it matched. */
+  expectationMatches: ExpectationMatchCount[];
 }
 
 /**
@@ -25,16 +32,16 @@ export interface ExpectationMatch {
  * the path matches the expectation's path pattern, and `original`/`saved`
  * are equal to the expectation's values when the expectation has them.
  * Every difference must match some expectation, and every expectation must
- * match at least one difference.
+ * match at least one difference, or exactly `count` when it has a `count`.
  */
 export function matchExpectedDifferences(
   differences: readonly FileDifference[],
-  expectations: readonly FileDifference[],
+  expectations: readonly ExpectedDifference[],
 ): ExpectationMatch {
   const matchers = expectations.map(expectation => ({
     expectation,
     pathMatches: compilePathPattern(expectation.path),
-    matched: false,
+    matchedCount: 0,
   }));
 
   const unexpected: FileDifference[] = [];
@@ -45,7 +52,7 @@ export function matchExpectedDifferences(
         matcher.pathMatches(difference.path) &&
         expectationMatches(matcher.expectation, difference)
       ) {
-        matcher.matched = true;
+        matcher.matchedCount += 1;
         expected = true;
       }
     }
@@ -55,13 +62,21 @@ export function matchExpectedDifferences(
   return {
     unexpected,
     unmatchedExpectations: matchers
-      .filter(m => !m.matched)
+      .filter(m =>
+        m.expectation.count === undefined
+          ? m.matchedCount === 0
+          : m.matchedCount !== m.expectation.count,
+      )
       .map(m => m.expectation),
+    expectationMatches: matchers.map(m => ({
+      expectation: m.expectation,
+      matchedCount: m.matchedCount,
+    })),
   };
 }
 
 function expectationMatches(
-  expectation: FileDifference,
+  expectation: ExpectedDifference,
   difference: FileDifference,
 ): boolean {
   if (expectation.domain !== difference.domain) return false;

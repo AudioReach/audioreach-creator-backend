@@ -149,6 +149,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
 
     const [
       headerMetadata,
+      fileHeader,
       usecaseData,
       subgraphData,
       containerData,
@@ -172,6 +173,10 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       subgraphPairLinksResult,
     ] = await Promise.all([
       timed('readFileProperties', this.readFileProperties(fileSystemId)),
+      timed(
+        'readFileHeader',
+        new DbFileQuery(this.dataSource).readFileHeader(fileSystemId),
+      ),
       timed('readUsecaseData', this.readUsecaseData(fileSystemId)),
       timed('readSubgraphData', this.readSubgraphData(fileSystemId)),
       timed('readContainerData', this.readContainerData(fileSystemId)),
@@ -224,6 +229,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
 
     return {
       headerMetadata,
+      fileHeader,
       usecaseData,
       subgraphData,
       containerData,
@@ -339,7 +345,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
   private extractKeyIds(uc: UseCaseRow): number[] {
     const sorted = [...(uc.gkvEntries ?? [])].sort(
       (a, b) =>
-        (a.valueDef?.keys?.naturalId ?? 0) - (b.valueDef?.keys?.naturalId ?? 0),
+        requireJoined(
+          a.valueDef?.keys?.naturalId,
+          'sort key a.valueDef.keys.naturalId',
+        ) -
+        requireJoined(
+          b.valueDef?.keys?.naturalId,
+          'sort key b.valueDef.keys.naturalId',
+        ),
     );
     return [...new Set(sorted.map(g => g.valueDef!.keys.naturalId))];
   }
@@ -350,7 +363,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
   private extractValueIds(uc: UseCaseRow): number[] {
     const sorted = [...(uc.gkvEntries ?? [])].sort(
       (a, b) =>
-        (a.valueDef?.keys?.naturalId ?? 0) - (b.valueDef?.keys?.naturalId ?? 0),
+        requireJoined(
+          a.valueDef?.keys?.naturalId,
+          'sort key a.valueDef.keys.naturalId',
+        ) -
+        requireJoined(
+          b.valueDef?.keys?.naturalId,
+          'sort key b.valueDef.keys.naturalId',
+        ),
     );
     return [...new Set(sorted.map(g => g.valueDef!.naturalId))];
   }
@@ -478,7 +498,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         peer2InstanceNaturalId: cl.peerNodeB!.spfModule!.naturalId,
         peer2PortNaturalId: cl.nodeBPort!.naturalId,
         isInterGraph: false,
-        heapId: cl.heapId ?? undefined,
+        heapId: cl.heapId,
         intentIds,
       });
     }
@@ -609,6 +629,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       .getRepository(ENTITY_NAMES.ControlLink)
       .createQueryBuilder('cl')
       .leftJoinAndSelect('cl.sourceSubgraph', 'sg')
+      .leftJoinAndSelect('cl.destSubgraph', 'dest_sg')
       .leftJoinAndSelect('cl.peerNodeA', 'peer1_node')
       .leftJoinAndSelect('peer1_node.spfModule', 'peer1_mod')
       .leftJoinAndSelect('cl.nodeAPort', 'peer1_port')
@@ -787,7 +808,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       peer2InstanceNaturalId: number;
       peer2PortNaturalId: number;
       isInterGraph: boolean;
-      heapId?: number;
+      heapId: number;
       intentIds: number[];
     }>
   > {
@@ -799,14 +820,20 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         peer2InstanceNaturalId: number;
         peer2PortNaturalId: number;
         isInterGraph: boolean;
-        heapId?: number;
+        heapId: number;
         intentIds: number[];
       }>
     >();
 
     for (const cl of rows) {
-      // All cross-subgraph control links belong to SubgraphPairDataChunk, not per-subgraph blocks
-      if (cl.sourceSubgraphSystemId !== cl.destSubgraphSystemId) continue;
+      // Cross-subgraph Normal links come from SubgraphPairDataChunk and are written there.
+      // Cross-subgraph InterUsecase links come from per-subgraph data (APM param
+      // 0x08001061), where the original ACDB lists them in both peers' subgraphs.
+      if (
+        cl.sourceSubgraphSystemId !== cl.destSubgraphSystemId &&
+        cl.linkType !== CONTROL_LINK_TYPE.InterUsecase
+      )
+        continue;
 
       const sgId = cl.sourceSubgraph!.naturalId;
       if (!map.has(sgId)) map.set(sgId, []);
@@ -821,15 +848,23 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         portBIntentIds.has(id),
       );
 
-      map.get(sgId)!.push({
+      const entry = {
         peer1InstanceNaturalId: cl.peerNodeA!.spfModule!.naturalId,
         peer1PortNaturalId: cl.nodeAPort!.naturalId,
         peer2InstanceNaturalId: cl.peerNodeB!.spfModule!.naturalId,
         peer2PortNaturalId: cl.nodeBPort!.naturalId,
-        isInterGraph: false,
-        heapId: cl.heapId ?? undefined,
+        isInterGraph: cl.linkType === CONTROL_LINK_TYPE.InterUsecase,
+        heapId: cl.heapId,
         intentIds,
-      });
+      };
+      map.get(sgId)!.push(entry);
+
+      // Also emit in the peer's subgraph block, as the original ACDB does.
+      const destSgId = cl.destSubgraph?.naturalId;
+      if (destSgId !== undefined && destSgId !== sgId) {
+        if (!map.has(destSgId)) map.set(destSgId, []);
+        map.get(destSgId)!.push(entry);
+      }
     }
     return map;
   }
@@ -972,28 +1007,61 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       entry: e,
       vals: [...(e.values ?? [])].sort(
         (x, y) =>
-          (x.valueDef?.keys?.naturalId ?? 0) -
-          (y.valueDef?.keys?.naturalId ?? 0),
+          requireJoined(
+            x.valueDef?.keys?.naturalId,
+            'sort key x.valueDef.keys.naturalId',
+          ) -
+          requireJoined(
+            y.valueDef?.keys?.naturalId,
+            'sort key y.valueDef.keys.naturalId',
+          ),
       ),
     }));
 
     prepared.sort((a, b) => {
-      const sgA = a.entry.module?.subgraph?.naturalId ?? 0;
-      const sgB = b.entry.module?.subgraph?.naturalId ?? 0;
+      const sgA = requireJoined(
+        a.entry.module?.subgraph?.naturalId,
+        'sort key a.entry.module.subgraph.naturalId',
+      );
+      const sgB = requireJoined(
+        b.entry.module?.subgraph?.naturalId,
+        'sort key b.entry.module.subgraph.naturalId',
+      );
       if (sgA !== sgB) return sgA - sgB;
 
       const keyDiff = compareNumberArrays(
-        a.vals.map(v => v.valueDef?.keys?.naturalId ?? 0),
-        b.vals.map(v => v.valueDef?.keys?.naturalId ?? 0),
+        a.vals.map(v =>
+          requireJoined(
+            v.valueDef?.keys?.naturalId,
+            'sort key v.valueDef.keys.naturalId',
+          ),
+        ),
+        b.vals.map(v =>
+          requireJoined(
+            v.valueDef?.keys?.naturalId,
+            'sort key v.valueDef.keys.naturalId',
+          ),
+        ),
       );
       if (keyDiff !== 0) return keyDiff;
       const valDiff = compareNumberArrays(
-        a.vals.map(v => v.valueDef?.naturalId ?? 0),
-        b.vals.map(v => v.valueDef?.naturalId ?? 0),
+        a.vals.map(v =>
+          requireJoined(v.valueDef?.naturalId, 'sort key v.valueDef.naturalId'),
+        ),
+        b.vals.map(v =>
+          requireJoined(v.valueDef?.naturalId, 'sort key v.valueDef.naturalId'),
+        ),
       );
       if (valDiff !== 0) return valDiff;
       return (
-        (a.entry.module?.naturalId ?? 0) - (b.entry.module?.naturalId ?? 0)
+        requireJoined(
+          a.entry.module?.naturalId,
+          'sort key a.entry.module.naturalId',
+        ) -
+        requireJoined(
+          b.entry.module?.naturalId,
+          'sort key b.entry.module.naturalId',
+        )
       );
     });
 
@@ -1033,8 +1101,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
 
       const vals = [...(ckv.values ?? [])].sort(
         (x, y) =>
-          (x.valueDef?.keys?.naturalId ?? 0) -
-          (y.valueDef?.keys?.naturalId ?? 0),
+          requireJoined(
+            x.valueDef?.keys?.naturalId,
+            'sort key x.valueDef.keys.naturalId',
+          ) -
+          requireJoined(
+            y.valueDef?.keys?.naturalId,
+            'sort key y.valueDef.keys.naturalId',
+          ),
       );
       const keyIds = vals.map((v: CkvValuesRow) => v.valueDef!.keys.naturalId);
       const valueIds = vals.map((v: CkvValuesRow) => v.valueDef!.naturalId);
@@ -1054,6 +1128,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       for (const val of vals) {
         const keyId = val.valueDef!.keys.naturalId;
         if (!mkMap.has(keyId)) {
+          // AWSP key definitions omit isDynamic when it is false (the same
+          // omit-false encoding as isVoice), so an absent value means false.
           mkMap.set(keyId, val.valueDef!.keys.isDynamic ?? false);
         }
       }
@@ -1161,24 +1237,50 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       entry: e,
       vals: [...(e.values ?? [])].sort(
         (x, y) =>
-          (x.valueDef?.keys?.naturalId ?? 0) -
-          (y.valueDef?.keys?.naturalId ?? 0),
+          requireJoined(
+            x.valueDef?.keys?.naturalId,
+            'sort key x.valueDef.keys.naturalId',
+          ) -
+          requireJoined(
+            y.valueDef?.keys?.naturalId,
+            'sort key y.valueDef.keys.naturalId',
+          ),
       ),
     }));
 
     prepared.sort((a, b) => {
-      const sgA = a.entry.vcpmInstance?.subgraph?.naturalId ?? 0;
-      const sgB = b.entry.vcpmInstance?.subgraph?.naturalId ?? 0;
+      const sgA = requireJoined(
+        a.entry.vcpmInstance?.subgraph?.naturalId,
+        'sort key a.entry.vcpmInstance.subgraph.naturalId',
+      );
+      const sgB = requireJoined(
+        b.entry.vcpmInstance?.subgraph?.naturalId,
+        'sort key b.entry.vcpmInstance.subgraph.naturalId',
+      );
       if (sgA !== sgB) return sgA - sgB;
 
       const keyDiff = compareNumberArrays(
-        a.vals.map(v => v.valueDef?.keys?.naturalId ?? 0),
-        b.vals.map(v => v.valueDef?.keys?.naturalId ?? 0),
+        a.vals.map(v =>
+          requireJoined(
+            v.valueDef?.keys?.naturalId,
+            'sort key v.valueDef.keys.naturalId',
+          ),
+        ),
+        b.vals.map(v =>
+          requireJoined(
+            v.valueDef?.keys?.naturalId,
+            'sort key v.valueDef.keys.naturalId',
+          ),
+        ),
       );
       if (keyDiff !== 0) return keyDiff;
       return compareNumberArrays(
-        a.vals.map(v => v.valueDef?.naturalId ?? 0),
-        b.vals.map(v => v.valueDef?.naturalId ?? 0),
+        a.vals.map(v =>
+          requireJoined(v.valueDef?.naturalId, 'sort key v.valueDef.naturalId'),
+        ),
+        b.vals.map(v =>
+          requireJoined(v.valueDef?.naturalId, 'sort key v.valueDef.naturalId'),
+        ),
       );
     });
 
@@ -1201,7 +1303,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       paramMap.get(row.vcpmCkvSystemId)!.push({
         naturalId: row.vcpmParameter.naturalId,
         payload: row.payload,
-        pidType: '',
+        pidType: row.vcpmParameter.pidType,
       });
     }
 
@@ -1216,8 +1318,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       const subgraphId = ckv.vcpmInstance.subgraph.naturalId;
       const vals = [...(ckv.values ?? [])].sort(
         (x, y) =>
-          (x.valueDef?.keys?.naturalId ?? 0) -
-          (y.valueDef?.keys?.naturalId ?? 0),
+          requireJoined(
+            x.valueDef?.keys?.naturalId,
+            'sort key x.valueDef.keys.naturalId',
+          ) -
+          requireJoined(
+            y.valueDef?.keys?.naturalId,
+            'sort key y.valueDef.keys.naturalId',
+          ),
       );
 
       const keyIds = vals.map(v => v.valueDef!.keys.naturalId);
@@ -1238,6 +1346,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       for (const val of vals) {
         const keyId = val.valueDef!.keys.naturalId;
         if (!mkMap.has(keyId)) {
+          // AWSP key definitions omit isDynamic when it is false (the same
+          // omit-false encoding as isVoice), so an absent value means false.
           mkMap.set(keyId, val.valueDef!.keys.isDynamic ?? false);
         }
       }
@@ -1452,12 +1562,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         current.subgraphNaturalId !== subgraphId ||
         current.tagNaturalId !== tagId
       ) {
-        const firstTkv = (row.tkvs ?? [])[0];
-        const numTagKeyValues = (firstTkv?.values ?? []).length;
         current = {
           subgraphNaturalId: subgraphId,
           tagNaturalId: tagId,
-          numTagKeyValues,
+          // Set from the TKVs below; every TKV of the tag must agree on it.
+          numTagKeyValues: -1,
           tkvs: [],
         };
         result.push(current);
@@ -1466,10 +1575,23 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       for (const tkv of row.tkvs ?? []) {
         const vals = [...(tkv.values ?? [])].sort(
           (a, b) =>
-            (a.valueDef?.keys?.naturalId ?? 0) -
-            (b.valueDef?.keys?.naturalId ?? 0),
+            requireJoined(
+              a.valueDef?.keys?.naturalId,
+              'sort key a.valueDef.keys.naturalId',
+            ) -
+            requireJoined(
+              b.valueDef?.keys?.naturalId,
+              'sort key b.valueDef.keys.naturalId',
+            ),
         );
         const tagKeyValues = vals.map(v => v.valueDef!.naturalId);
+        if (current.numTagKeyValues === -1) {
+          current.numTagKeyValues = tagKeyValues.length;
+        } else if (current.numTagKeyValues !== tagKeyValues.length) {
+          throw new Error(
+            `Save: tag 0x${tagId.toString(16)} in subgraph 0x${subgraphId.toString(16)} has TKVs with ${current.numTagKeyValues} and ${tagKeyValues.length} key values.`,
+          );
+        }
 
         current.tkvs.push({
           tagKeyValues,
@@ -1571,12 +1693,21 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
     const groupOrder: string[] = [];
 
     for (const dkv of dkvEntries) {
-      const moduleDefinitionId = dkv.driverModule?.definition?.naturalId ?? 0;
+      const moduleDefinitionId = requireJoined(
+        dkv.driverModule?.definition?.naturalId,
+        `Driver CKV systemId=${dkv.systemId} module definition`,
+      );
 
       const vals = [...(dkv.values ?? [])].sort(
         (a, b) =>
-          (a.valueDef?.keys?.naturalId ?? 0) -
-          (b.valueDef?.keys?.naturalId ?? 0),
+          requireJoined(
+            a.valueDef?.keys?.naturalId,
+            'sort key a.valueDef.keys.naturalId',
+          ) -
+          requireJoined(
+            b.valueDef?.keys?.naturalId,
+            'sort key b.valueDef.keys.naturalId',
+          ),
       );
       const keyIds = vals.map(v => v.valueDef!.keys.naturalId);
       const valueIds = vals.map(v => v.valueDef!.naturalId);
@@ -1817,7 +1948,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       builtIn: row.builtIn === true ? true : undefined,
       isOffloadable: row.isOffloadable ?? undefined,
       searchKeys: row.modSearchKeys ?? undefined,
-      stackSize: row.stackSize,
+      stackSize: row.stackSize ?? undefined,
       params: paramsMap.get(row.systemId) ?? [],
       portGroups: portGroupsMap.get(row.systemId) ?? [],
       staticControlPorts: staticPortsMap.get(row.systemId) ?? [],
@@ -1839,9 +1970,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         paramNaturalId: row.naturalId,
         name: row.name ?? undefined,
         description: row.description ?? undefined,
-        maxSize: row.maxSize,
+        maxSize: row.maxSize ?? undefined,
         pidType: row.pidType,
-        elementsStructure: row.elementsStructure ?? '[]',
+        elementsStructure: row.elementsStructure ?? undefined,
         isReadOnly: Boolean(row.isReadOnly),
         isHidden: row.isHidden === true ? true : undefined,
         deprecated: row.deprecated ?? undefined,
@@ -1893,7 +2024,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         map.set(row.staticControlPortDefinitionSystemId, []);
       map.get(row.staticControlPortDefinitionSystemId)!.push({
         intentNaturalId: row.naturalId,
-        name: row.name,
+        name: row.name ?? undefined,
         maxPortCount: row.maxPortCount ?? undefined,
       });
     }
@@ -1910,7 +2041,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         map.set(row.moduleDefinitionSystemId, []);
       map.get(row.moduleDefinitionSystemId)!.push({
         portNaturalId: row.naturalId,
-        portName: row.portName ?? '',
+        portName: row.portName ?? undefined,
         intents: staticIntentsMap.get(row.systemId) ?? [],
       });
     }
@@ -1926,8 +2057,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         map.set(row.moduleDefinitionSystemId, []);
       map.get(row.moduleDefinitionSystemId)!.push({
         intentNaturalId: row.naturalId,
-        name: row.name,
-        maxPort: row.maxPort,
+        name: row.name ?? undefined,
+        maxPort: row.maxPort ?? undefined,
       });
     }
     return map;
@@ -1973,7 +2104,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         naturalId: row.naturalId,
         name: row.name ?? undefined,
         description: row.description ?? undefined,
-        maxSize: row.maxSize,
+        maxSize: row.maxSize ?? undefined,
         paramStructure: row.paramStructure,
       });
     }
@@ -1981,6 +2112,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
     return moduleRows.map(row => ({
       naturalId: row.naturalId,
       name: row.name,
+      displayName: row.displayName ?? undefined,
       description: row.description ?? undefined,
       groupName: row.groupName ?? undefined,
       params: paramsMap.get(row.systemId) ?? [],
@@ -2015,7 +2147,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         naturalId: row.naturalId,
         name: row.name ?? undefined,
         description: row.description ?? undefined,
-        maxSize: row.maxSize,
+        maxSize: row.maxSize ?? undefined,
         pidType: row.pidType,
         paramStructure: row.elementsStructure,
         toolPolicies: row.toolPolicies ?? undefined,
@@ -2060,8 +2192,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         propertyNaturalId: row.naturalId,
         name: row.name,
         description: row.description ?? undefined,
-        maxSize: row.maxSize,
-        elementsStructure: row.elementsStructure ?? '[]',
+        maxSize: row.maxSize ?? undefined,
+        elementsStructure: requireJoined(
+          row.elementsStructure,
+          `Subgraph property 0x${row.naturalId.toString(16)} elements`,
+        ),
         categoryName: row.categoryName ?? 'SG_CFG',
         isVoice: Boolean(row.isVoice),
       })),
@@ -2069,8 +2204,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         propertyNaturalId: row.naturalId,
         name: row.name,
         description: row.description ?? undefined,
-        maxSize: row.maxSize,
-        elementsStructure: row.elementsStructure ?? '[]',
+        maxSize: row.maxSize ?? undefined,
+        elementsStructure: requireJoined(
+          row.elementsStructure,
+          `Container property 0x${row.naturalId.toString(16)} elements`,
+        ),
         categoryName: 'CONTAINTER_CFG',
       })),
     ];
@@ -2095,8 +2233,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       propertyNaturalId: row.naturalId,
       name: row.name,
       description: row.description ?? undefined,
-      maxSize: row.maxSize,
-      propertyStructure: row.elementsStructure ?? '[]',
+      maxSize: row.maxSize ?? undefined,
+      propertyStructure: requireJoined(
+        row.elementsStructure,
+        `Driver property 0x${row.naturalId.toString(16)} elements`,
+      ),
     }));
   }
 
@@ -2274,22 +2415,19 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       >
     ).map(uc => {
       const gkvEntries = uc.gkvEntries ?? [];
-      const keyIds = gkvEntries
-        .map(
-          e =>
-            (e.valueDef as {keys?: {naturalId?: number}} | undefined)?.keys
-              ?.naturalId ?? 0,
-        )
-        .filter(Boolean);
-      const valueIds = gkvEntries
-        .map(e => e.valueDef?.naturalId ?? 0)
-        .filter(Boolean);
+      const context = `Usecase systemId=${uc.systemId}`;
+      const keyIds = gkvEntries.map(e =>
+        requireJoined(e.valueDef?.keys?.naturalId, `${context} GKV key`),
+      );
+      const valueIds = gkvEntries.map(e =>
+        requireJoined(e.valueDef?.naturalId, `${context} GKV value`),
+      );
       return {
         systemId: uc.systemId,
         keyIds,
         valueIds,
         aliasNaturalId: uc.aliasId ?? undefined,
-        aliasName: uc.alias ?? '',
+        aliasName: uc.alias ?? undefined,
         type: uc.type,
         orderedKeys: uc.orderedKeys ?? undefined,
         reviewedAt: reviewedAtMap.get(`usecase:${uc.systemId}`),
@@ -2310,12 +2448,18 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       >
     ).map(sg => {
       const sgkvValueIds: number[] = (sg.sgkvs ?? []).flatMap(kv =>
-        (kv.values ?? []).map(v => v.valueDef?.naturalId ?? 0).filter(Boolean),
+        (kv.values ?? []).map(v =>
+          requireJoined(
+            v.valueDef?.naturalId,
+            `Subgraph systemId=${sg.systemId} SGKV value`,
+          ),
+        ),
       );
       return {
         systemId: sg.systemId,
         subgraphNaturalId: sg.naturalId,
-        name: sg.name,
+        name: sg.name ?? undefined,
+        supportedKeyValues: sg.supportedKeyValues ?? undefined,
         reviewedAt: reviewedAtMap.get(`subgraph:${sg.systemId}`),
         sgkvValueIds,
       };
@@ -2337,24 +2481,38 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         }
       >
     ).map(m => {
-      const ckvs: UiCkvDownloadModel[] = (m.ckvs ?? []).map(ckv => ({
-        ckvSystemId: ckv.systemId,
-        moduleSystemId: m.systemId,
-        moduleInstanceNaturalId: m.naturalId,
-        naturalId: m.definition?.naturalId ?? 0,
-        uiPersistence: ckv.uiPersistence ?? null,
-        valueIds: (ckv.values ?? [])
-          .map(
-            (v: {valueDef?: {naturalId?: number}}) =>
-              v.valueDef?.naturalId ?? 0,
-          )
-          .filter(Boolean),
-      }));
+      const context = `Module instance 0x${m.naturalId.toString(16)}`;
+      const definitionNaturalId = requireJoined(
+        m.definition?.naturalId,
+        `${context} definition`,
+      );
+      const ckvs: UiCkvDownloadModel[] = (m.ckvs ?? []).map(ckv => {
+        const values = ckv.values ?? [];
+        return {
+          ckvSystemId: ckv.systemId,
+          moduleSystemId: m.systemId,
+          moduleInstanceNaturalId: m.naturalId,
+          naturalId: definitionNaturalId,
+          uiPersistence: ckv.uiPersistence ?? null,
+          keyIds: values.map(v =>
+            requireJoined(
+              v.valueDef?.keys?.naturalId,
+              `${context} CKV ${ckv.systemId} key`,
+            ),
+          ),
+          valueIds: values.map(v =>
+            requireJoined(
+              v.valueDef?.naturalId,
+              `${context} CKV ${ckv.systemId} value`,
+            ),
+          ),
+        };
+      });
       return {
         systemId: m.systemId,
         instanceNaturalId: m.naturalId,
-        definitionNaturalId: m.definition?.naturalId ?? 0,
-        aliasName: m.alias ?? '',
+        definitionNaturalId,
+        aliasName: m.alias ?? undefined,
         reviewedAt: reviewedAtMap.get(`module:${m.systemId}`),
         ckvs,
       };
@@ -2454,14 +2612,28 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
           destinationPort?: {naturalId?: number};
         }
       >
-    ).map(dl => ({
-      sourceInstanceNaturalId: dl.sourceNode?.spfModule?.naturalId ?? 0,
-      sourcePortNaturalId: dl.sourcePort?.naturalId ?? 0,
-      destinationInstanceNaturalId:
-        dl.destinationNode?.spfModule?.naturalId ?? 0,
-      destinationPortNaturalId: dl.destinationPort?.naturalId ?? 0,
-      linkType: dl.linkType,
-    }));
+    ).map(dl => {
+      const context = `Data link systemId=${dl.systemId}`;
+      return {
+        sourceInstanceNaturalId: requireJoined(
+          dl.sourceNode?.spfModule?.naturalId,
+          `${context} source module`,
+        ),
+        sourcePortNaturalId: requireJoined(
+          dl.sourcePort?.naturalId,
+          `${context} source port`,
+        ),
+        destinationInstanceNaturalId: requireJoined(
+          dl.destinationNode?.spfModule?.naturalId,
+          `${context} destination module`,
+        ),
+        destinationPortNaturalId: requireJoined(
+          dl.destinationPort?.naturalId,
+          `${context} destination port`,
+        ),
+        linkType: dl.linkType,
+      };
+    });
 
     const uiFileExtras: UiFileExtrasDownloadModel = {
       uiSwitchesJson: fileRow?.uiSwitchesJson ?? undefined,
@@ -2477,6 +2649,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       uiFileExtras,
     };
   }
+}
+
+/** A joined row the save needs is missing: the DB is inconsistent, so fail the save. */
+function requireJoined<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Save: ${what} is missing in the database.`);
+  }
+  return value;
 }
 
 function requireSubsystemNaturalId(

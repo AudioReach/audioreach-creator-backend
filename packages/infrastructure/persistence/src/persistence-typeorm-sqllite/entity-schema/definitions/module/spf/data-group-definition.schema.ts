@@ -35,7 +35,6 @@ export const DataPortGroupSchema = new EntitySchema<DataPortGroupRow>({
     ...BaseColumnSchemaPart,
     maxAllowedPortCount: {
       type: 'integer',
-      default: 0,
       name: 'max_allowed_port_count',
     },
     portIoType: {

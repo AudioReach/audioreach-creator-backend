@@ -44,11 +44,11 @@ export const HeaderChunkBuilder = {
 
     // Create and populate chunk
     const chunk = new HeaderChunk();
-    chunk.headerVersion = 1; // Current header version
+    chunk.headerVersion = headerMetadata.headerVersion;
     chunk.version = headerMetadata.version;
-    chunk.codecInfos = headerMetadata.codecInfos || [];
+    chunk.codecInfos = headerMetadata.codecInfos;
     chunk.modifiedDate = headerMetadata.modifiedDate;
-    chunk.oemInfo = headerMetadata.oemInfo || '';
+    chunk.oemInfo = headerMetadata.oemInfo;
 
     return chunk;
   },

@@ -10,7 +10,7 @@ export interface DriverModuleDefinitionInit {
   systemId: number;
   naturalId: number;
   name: string;
-  displayName: string;
+  displayName?: string;
   description?: string;
   groupName?: string;
   parameters: DriverModuleParameterDefinition[];
@@ -26,7 +26,7 @@ export class DriverModuleDefinition {
   readonly naturalId: number;
   fileSystemId: number;
   name: string;
-  displayName: string;
+  displayName?: string;
   description?: string;
   groupName?: string;
   readonly parameters: DriverModuleParameterDefinition[] = [];

@@ -905,7 +905,7 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
 
     return {
       pidFramework: 0, // no column yet
-      stackSize: agg.root.stackSize,
+      stackSize: agg.root.stackSize ?? undefined,
       containerTypeInfo,
       metaData: undefined, // no column yet
       reserved: undefined, // no column yet
@@ -959,7 +959,7 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
     return ports.map(p => ({
       systemId: p.systemId,
       naturalId: p.naturalId,
-      portName: p.portName,
+      portName: p.portName ?? '', // designer DTO requires a string; unnamed in the source
       staticIntents: this.mapStaticIntents(p.staticIntents),
     }));
   }
@@ -970,7 +970,7 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
     return intents.map(i => ({
       systemId: i.systemId,
       naturalId: i.naturalId,
-      name: i.name,
+      name: i.name ?? '', // designer DTO requires a string
     }));
   }
 
@@ -980,8 +980,8 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
     return intents.map(d => ({
       systemId: d.systemId,
       naturalId: d.naturalId,
-      name: d.name,
-      maxPort: d.maxPort,
+      name: d.name ?? '', // designer DTO requires a string
+      maxPort: d.maxPort ?? 0, // absent: no dynamic capacity in the designer
     }));
   }
 

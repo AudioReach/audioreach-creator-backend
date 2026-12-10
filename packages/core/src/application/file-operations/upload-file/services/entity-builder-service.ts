@@ -54,6 +54,7 @@ import {SpfModuleBuilder} from './entity-builders/spf-module-builder.js';
 import {DriverModuleBuilder} from './entity-builders/driver-module-builder.js';
 import {DataLinkBuilder} from './entity-builders/data-link-builder.js';
 import {ControlLinkBuilder} from './entity-builders/control-link-builder.js';
+import type {ControlLinkPairSubgraphs} from './entity-builders/control-link-builder.js';
 import type {SubsystemBuildResult} from './entity-builders/subsystem-builder.js';
 import {PARSED_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
 import {asNaturalId, asSystemId} from '../../../../shared/types/branded-ids.js';
@@ -72,8 +73,10 @@ import type {Logger} from '../../../../shared/types/logger.interface.js';
 import type {ForeignKeyMapper} from './foreign-key-mapper.js';
 import type {BootUpLoadingChunk} from './acdb-chunk-parsers/bootup-loading-chunk-parser.js';
 import type {ModuleManagerChunk} from './acdb-chunk-parsers/module-manager-chunk-parser.js';
-import type {ActiveControlPortInfo} from './entity-builders/spf-module-builder.js';
-import type {PortIoType} from '../../../../domain/entities/common/enums/port-io-type.js';
+import type {
+  ActiveControlPortInfo,
+  ActiveDataPortInfo,
+} from './entity-builders/spf-module-builder.js';
 import {
   ModuleManagerData,
   type ModuleTypeValue,
@@ -359,6 +362,36 @@ export class EntityBuilderService {
   }
 
   /**
+   * Collect the data port IDs each module instance's data links use, from SG
+   * data and SG pairs (the same links buildDataLinks builds).
+   */
+  private analyzeActiveDataPorts(parsedAcdb: ParsedAcdb): ActiveDataPortInfo {
+    const links: DataLinkProperty[] = [
+      ...(parsedAcdb
+        .getChunk<SubgraphDataChunk>(PARSED_CHUNK_TYPES.SUBGRAPH_DATA)
+        ?.getAllDataLinks() ?? []),
+      ...(parsedAcdb
+        .getChunk<SubgraphPairDataChunk>(PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA)
+        ?.getAllDataLinks() ?? []),
+    ];
+    const inputPortIdsPerModule = new Map<number, Set<number>>();
+    const outputPortIdsPerModule = new Map<number, Set<number>>();
+    for (const link of links) {
+      this.addActivePort(
+        link.sourceInstanceId,
+        link.sourcePortId,
+        outputPortIdsPerModule,
+      );
+      this.addActivePort(
+        link.destinationInstanceId,
+        link.destinationPortId,
+        inputPortIdsPerModule,
+      );
+    }
+    return {inputPortIdsPerModule, outputPortIdsPerModule};
+  }
+
+  /**
    * Analyze control links to collect all active control port IDs per module
    */
   private analyzeActiveControlPorts(
@@ -539,6 +572,9 @@ export class EntityBuilderService {
     // Analyze control links to collect active control port IDs
     const activeControlPortInfo = this.analyzeActiveControlPorts(parsedAcdb);
 
+    // Data link port IDs: the only record of which IDs a module's ports have
+    const activeDataPortInfo = this.analyzeActiveDataPorts(parsedAcdb);
+
     // Build domain SPF modules with module properties, definitions, calibration data, and system IDs assigned
     const result = await this.spfModuleBuilder.buildSpfModules(
       spfModuleInfos,
@@ -549,6 +585,7 @@ export class EntityBuilderService {
       awspTagDefinitions,
       this.containerProcessorMap,
       activeControlPortInfo,
+      activeDataPortInfo,
       parsedAcdb,
     );
 
@@ -648,6 +685,29 @@ export class EntityBuilderService {
   }
 
   /**
+   * Collect the SubgraphPairDataChunk control links, each mapped to the SG pair
+   * it was read from. Control links are undirected, so the peers' subgraphs
+   * alone do not say whether a link sat in pair A->B or B->A.
+   */
+  private collectPairControlLinks(
+    subgraphPairChunk: SubgraphPairDataChunk | undefined,
+  ): Map<ControlLinkProperty, ControlLinkPairSubgraphs> {
+    const pairSubgraphs = new Map<
+      ControlLinkProperty,
+      ControlLinkPairSubgraphs
+    >();
+    for (const pair of subgraphPairChunk?.subgraphPairs ?? []) {
+      for (const link of pair.controlLinks ?? []) {
+        pairSubgraphs.set(link, {
+          sourceSubgraphId: pair.sourceSubgraphId,
+          destinationSubgraphId: pair.destinationSubgraphId,
+        });
+      }
+    }
+    return pairSubgraphs;
+  }
+
+  /**
    * Build control links from ACDB data with system IDs assigned
    * Includes both intra-subgraph links (from SubgraphDataChunk) and inter-subgraph links (from SubgraphPairDataChunk)
    * @returns Object containing control links and extracted intents for control ports
@@ -661,7 +721,6 @@ export class EntityBuilderService {
   }> {
     const allControlLinkProperties: ControlLinkProperty[] = [];
     let intraSubgraphCount = 0;
-    let interSubgraphCount = 0;
 
     // 1. Extract intra-subgraph control links from SubgraphDataChunk
     const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
@@ -681,14 +740,9 @@ export class EntityBuilderService {
       PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA,
     );
 
-    if (subgraphPairChunk) {
-      for (const pair of subgraphPairChunk.subgraphPairs) {
-        if (pair.controlLinks && pair.controlLinks.length > 0) {
-          allControlLinkProperties.push(...pair.controlLinks);
-          interSubgraphCount += pair.controlLinks.length;
-        }
-      }
-    }
+    const pairSubgraphs = this.collectPairControlLinks(subgraphPairChunk);
+    allControlLinkProperties.push(...pairSubgraphs.keys());
+    const interSubgraphCount = pairSubgraphs.size;
 
     // 3. Check if we have any control links to process
     if (allControlLinkProperties.length === 0) {
@@ -702,6 +756,7 @@ export class EntityBuilderService {
     const result = await this.controlLinkBuilder.buildControlLinks(
       allControlLinkProperties,
       fileSystemId,
+      pairSubgraphs,
     );
 
     this.logger?.logInfo({
@@ -1300,13 +1355,9 @@ export class EntityBuilderService {
         );
 
       if (processorSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'processor_mapping_not_found_mmgr',
-          description: `Processor definition ID ${processorId} not found in foreign key mapper for module manager entry`,
-          component: 'EntityBuilderService',
-          tag: 'acdb-processing',
-        });
-        continue; // Skip this processor if not found
+        throw new Error(
+          `Module manager: processor 0x${processorId.toString(16)} is not in the AWSP processor definitions`,
+        );
       }
 
       // Iterate through all module registrations for this processor
@@ -1319,13 +1370,9 @@ export class EntityBuilderService {
           );
 
         if (moduleDefinitionSystemId === undefined) {
-          this.logger?.logWarn({
-            eventName: 'module_definition_mapping_not_found_mmgr',
-            description: `Module definition ID ${moduleId} not found in foreign key mapper for module manager entry`,
-            component: 'EntityBuilderService',
-            tag: 'acdb-processing',
-          });
-          continue; // Skip this module if not found
+          throw new Error(
+            `Module manager: module 0x${moduleId.toString(16)} on processor 0x${processorId.toString(16)} is not in the AWSP module definitions`,
+          );
         }
 
         const systemId = await this.idGenerator.getNextId(fileSystemId);
@@ -1438,7 +1485,7 @@ export class EntityBuilderService {
         naturalId: def.id,
         name: def.name,
         description: def.description,
-        maxSize: def.maxSize ?? 0,
+        maxSize: def.maxSize,
         propertyStructure: JSON.stringify(def.elements),
       });
 
@@ -1457,20 +1504,6 @@ export class EntityBuilderService {
     });
 
     return entities;
-  }
-
-  async addDynamicDataPort(
-    module: SpfModule,
-    portNaturalId: number,
-    portIoType: PortIoType,
-    fileSystemId: number,
-  ): Promise<void> {
-    return this.spfModuleBuilder.addDynamicDataPort(
-      module,
-      portNaturalId,
-      portIoType,
-      fileSystemId,
-    );
   }
 
   //TODO: Call this API during upload.

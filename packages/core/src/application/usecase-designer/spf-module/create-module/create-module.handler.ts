@@ -89,7 +89,7 @@ export class CreateModuleHandler implements CommandHandler<
         command,
         fileSystemId,
         processorNaturalId,
-        definition.stackSize,
+        definition.stackSize ?? 0, // absent stack size contributes nothing
         definition.containerTypesSystemIds,
       );
 
@@ -98,7 +98,7 @@ export class CreateModuleHandler implements CommandHandler<
       if (!isNew) {
         await new ContainerStackSizeService(uow).updateOnAdd(
           containerSystemId,
-          definition.stackSize,
+          definition.stackSize ?? 0, // absent stack size contributes nothing
           fileSystemId,
         );
       }

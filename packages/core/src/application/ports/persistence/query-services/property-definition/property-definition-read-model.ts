@@ -14,5 +14,5 @@ export interface PropertyDefinitionSummaryReadModel {
 }
 
 export interface PropertyDefinitionReadModel extends PropertyDefinitionSummaryReadModel {
-  readonly maxSize: number;
+  readonly maxSize?: number;
 }

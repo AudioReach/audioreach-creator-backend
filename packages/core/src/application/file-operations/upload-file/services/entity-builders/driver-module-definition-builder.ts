@@ -104,7 +104,7 @@ export class DriverModuleDefinitionBuilder {
       naturalId: awspDef.id,
       fileSystemId,
       name: awspDef.name,
-      displayName: awspDef.displayName || awspDef.name,
+      displayName: awspDef.displayName,
       description: awspDef.description,
       parameters: [], // Will be built separately
     });
@@ -143,7 +143,7 @@ export class DriverModuleDefinitionBuilder {
           naturalId: awspParam.id,
           name: awspParam.name,
           description: awspParam.description,
-          maxSize: awspParam.maxSize || 0,
+          maxSize: awspParam.maxSize,
           paramStructure: JSON.stringify(awspParam.elements),
           driverModuleDefinitionSystemId: definition.systemId,
           copySrcParamNaturalId: awspParam.copySrcParamId,

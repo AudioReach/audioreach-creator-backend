@@ -8,6 +8,7 @@ import type {QueryHandler} from '../../orchestration/cqrs/queries/query-handler.
 import type {Logger} from '../../../shared/types/logger.interface.js';
 import type {VerifySavedFilesQuery} from './verify-saved-files.query.js';
 import type {
+  ExpectedDifference,
   FileDifference,
   FileVerification,
   SavedFilesVerification,
@@ -59,19 +60,18 @@ export class VerifySavedFilesHandler implements QueryHandler<
 
 function verifyFile(
   differences: FileDifference[],
-  expectations: FileDifference[],
+  expectations: ExpectedDifference[],
   unsupportedDomainNotes: string[],
 ): FileVerification {
-  const {unexpected, unmatchedExpectations} = matchExpectedDifferences(
-    differences,
-    expectations,
-  );
+  const {unexpected, unmatchedExpectations, expectationMatches} =
+    matchExpectedDifferences(differences, expectations);
   return {
     passed: unexpected.length === 0 && unmatchedExpectations.length === 0,
     summary: summarizeDifferences(differences, unexpected),
     differences,
     unexpected,
     unmatchedExpectations,
+    expectationMatches,
     unsupportedDomainNotes,
   };
 }

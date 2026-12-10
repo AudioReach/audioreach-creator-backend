@@ -61,7 +61,14 @@ export class DataLinkBuilder {
 
     for (const property of dataLinkProperties) {
       const key = `${property.sourceInstanceId}:${property.sourcePortId}->${property.destinationInstanceId}:${property.destinationPortId}`;
-      if (uniqueProperties.has(key)) {
+      const existing = uniqueProperties.get(key);
+      if (existing) {
+        // The same link listed twice must agree, or one copy would be lost.
+        if (existing.isInterGraph !== property.isInterGraph) {
+          throw new Error(
+            `Data link ${key} is listed more than once with different isInterGraph (${existing.isInterGraph} vs ${property.isInterGraph})`,
+          );
+        }
         duplicateCount++;
       } else {
         uniqueProperties.set(key, property);
@@ -79,9 +86,6 @@ export class DataLinkBuilder {
     // STEP 2: Build DataLink objects only for unique properties (Efficient Processing)
     const dataLinks: DataLink[] = [];
     const propertyByLink = new Map<DataLink, DataLinkProperty>();
-    let successCount = 0;
-    let failureCount = 0;
-
     for (const property of uniqueProperties.values()) {
       const dataLink = this.convertDataLinkProperty(
         property,
@@ -89,14 +93,8 @@ export class DataLinkBuilder {
         ecLookup,
       );
 
-      if (dataLink === null) {
-        failureCount++;
-        // The specific failure reason was already logged in convertDataLinkProperty
-      } else {
-        dataLinks.push(dataLink);
-        propertyByLink.set(dataLink, property);
-        successCount++;
-      }
+      dataLinks.push(dataLink);
+      propertyByLink.set(dataLink, property);
     }
 
     // STEP 3: Assign system IDs to all successfully built entities
@@ -119,7 +117,7 @@ export class DataLinkBuilder {
     // STEP 5: Performance and results logging
     this.logger?.logInfo({
       eventName: 'data_link_building_complete',
-      description: `Data link building complete: ${dataLinkProperties.length} total → ${uniqueProperties.size} unique → ${successCount} successful, ${failureCount} failed (${duplicateCount} duplicates eliminated), system IDs assigned`,
+      description: `Data link building complete: ${dataLinkProperties.length} total → ${uniqueProperties.size} unique → ${dataLinks.length} built (${duplicateCount} duplicates eliminated), system IDs assigned`,
       component: 'DataLinkBuilder',
       tag: 'data-link-building',
     });
@@ -146,138 +144,84 @@ export class DataLinkBuilder {
   }
 
   /**
-   * Convert single DataLinkProperty to DataLink entity
-   * Returns null if any required mapping fails
+   * Convert single DataLinkProperty to DataLink entity.
+   * Throws when a peer module, port or subgraph cannot be resolved: a link
+   * read from the file must not be dropped.
    */
   private convertDataLinkProperty(
     property: DataLinkProperty,
     fileSystemId: number,
-    ecLookup: Map<string, boolean> = new Map(),
-  ): DataLink | null {
-    try {
-      // Get node systemIds from foreign key mapper
-      const sourceNodeSystemId = this.getSpfModuleSystemId(
-        property.sourceInstanceId,
-      );
-      const destinationNodeSystemId = this.getSpfModuleSystemId(
-        property.destinationInstanceId,
-      );
+    ecLookup: Map<string, boolean>,
+  ): DataLink {
+    const label = `Data link 0x${property.sourceInstanceId.toString(16)}:${property.sourcePortId} -> 0x${property.destinationInstanceId.toString(16)}:${property.destinationPortId}`;
 
-      // Check if module mappings failed
-      if (sourceNodeSystemId === null) {
-        this.logger?.logWarn({
-          eventName: 'source_module_mapping_failed',
-          description: `Failed to map source module instance ID ${property.sourceInstanceId} for data link`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      if (destinationNodeSystemId === null) {
-        this.logger?.logWarn({
-          eventName: 'destination_module_mapping_failed',
-          description: `Failed to map destination module instance ID ${property.destinationInstanceId} for data link`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      // Get port systemIds using the new ForeignKeyMapper methods
-      const sourcePortSystemId = this.getSourcePortSystemId(
-        sourceNodeSystemId,
-        property.sourcePortId,
-      );
-      const destinationPortSystemId = this.getDestinationPortSystemId(
-        destinationNodeSystemId,
-        property.destinationPortId,
-      );
-
-      // Check if port mappings failed
-      if (sourcePortSystemId === null) {
-        this.logger?.logWarn({
-          eventName: 'source_port_mapping_failed',
-          description: `Failed to map source port ID ${property.sourcePortId} for module ${sourceNodeSystemId} in data link`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      if (destinationPortSystemId === null) {
-        this.logger?.logWarn({
-          eventName: 'destination_port_mapping_failed',
-          description: `Failed to map destination port ID ${property.destinationPortId} for module ${destinationNodeSystemId} in data link`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      // Create DataLink entity
-      const sourceSgId =
-        this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
-          asNaturalId(property.sourceInstanceId),
-        );
-      const destSgId =
-        this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
-          asNaturalId(property.destinationInstanceId),
-        );
-
-      if (sourceSgId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'source_subgraph_mapping_failed',
-          description: `Failed to resolve source subgraph for module instance ${property.sourceInstanceId}`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      if (destSgId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'dest_subgraph_mapping_failed',
-          description: `Failed to resolve dest subgraph for module instance ${property.destinationInstanceId}`,
-          component: 'DataLinkBuilder',
-          tag: 'data-link-building',
-        });
-        return null;
-      }
-
-      const isEc =
-        ecLookup.get(
-          `${property.sourceInstanceId}:${property.sourcePortId}:${property.destinationInstanceId}:${property.destinationPortId}`,
-        ) ?? false;
-      let linkType: DataLinkType;
-      if (isEc) {
-        linkType = DATA_LINK_TYPE.Ec;
-      } else if (property.isInterGraph) {
-        linkType = DATA_LINK_TYPE.InterUsecase;
-      } else {
-        linkType = DATA_LINK_TYPE.Normal;
-      }
-
-      return new DataLink({
-        systemId: 0, // Will be generated during insertion
-        sourceNodeSystemId,
-        destinationNodeSystemId,
-        sourcePortSystemId,
-        destinationPortSystemId,
-        linkType,
-        sourceSubgraphSystemId: sourceSgId,
-        destSubgraphSystemId: destSgId,
-        fileSystemId,
-      });
-    } catch (error) {
-      this.logger?.logWarn({
-        eventName: 'data_link_conversion_error',
-        description: `Unexpected error converting data link (${property.sourceInstanceId}:${property.sourcePortId}->${property.destinationInstanceId}:${property.destinationPortId}): ${error instanceof Error ? error.message : 'Unknown error'}`,
-        component: 'DataLinkBuilder',
-        tag: 'data-link-building',
-      });
-      return null;
+    const sourceNodeSystemId = this.getSpfModuleSystemId(
+      property.sourceInstanceId,
+    );
+    if (sourceNodeSystemId === null) {
+      throw new Error(`${label}: source module instance not found`);
     }
+    const destinationNodeSystemId = this.getSpfModuleSystemId(
+      property.destinationInstanceId,
+    );
+    if (destinationNodeSystemId === null) {
+      throw new Error(`${label}: destination module instance not found`);
+    }
+
+    const sourcePortSystemId = this.getSourcePortSystemId(
+      sourceNodeSystemId,
+      property.sourcePortId,
+    );
+    if (sourcePortSystemId === null) {
+      throw new Error(`${label}: source output port not found`);
+    }
+    const destinationPortSystemId = this.getDestinationPortSystemId(
+      destinationNodeSystemId,
+      property.destinationPortId,
+    );
+    if (destinationPortSystemId === null) {
+      throw new Error(`${label}: destination input port not found`);
+    }
+
+    const sourceSgId =
+      this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
+        asNaturalId(property.sourceInstanceId),
+      );
+    if (sourceSgId === undefined) {
+      throw new Error(`${label}: no subgraph found for the source module`);
+    }
+    const destSgId = this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
+      asNaturalId(property.destinationInstanceId),
+    );
+    if (destSgId === undefined) {
+      throw new Error(`${label}: no subgraph found for the destination module`);
+    }
+
+    // Only links that the ui-metadata marks as EC are EC links.
+    const isEc =
+      ecLookup.get(
+        `${property.sourceInstanceId}:${property.sourcePortId}:${property.destinationInstanceId}:${property.destinationPortId}`,
+      ) === true;
+    let linkType: DataLinkType;
+    if (isEc) {
+      linkType = DATA_LINK_TYPE.Ec;
+    } else if (property.isInterGraph) {
+      linkType = DATA_LINK_TYPE.InterUsecase;
+    } else {
+      linkType = DATA_LINK_TYPE.Normal;
+    }
+
+    return new DataLink({
+      systemId: 0, // Will be generated during insertion
+      sourceNodeSystemId,
+      destinationNodeSystemId,
+      sourcePortSystemId,
+      destinationPortSystemId,
+      linkType,
+      sourceSubgraphSystemId: sourceSgId,
+      destSubgraphSystemId: destSgId,
+      fileSystemId,
+    });
   }
 
   /**

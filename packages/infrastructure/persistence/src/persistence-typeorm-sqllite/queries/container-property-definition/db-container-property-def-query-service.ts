@@ -191,7 +191,7 @@ export class DbContainerPropertyDefQueryService implements ContainerPropertyDefQ
   ): PropertyDefinitionReadModel {
     return {
       ...this.toSummaryReadModel(row),
-      maxSize: row.maxSize,
+      maxSize: row.maxSize ?? undefined,
     };
   }
 

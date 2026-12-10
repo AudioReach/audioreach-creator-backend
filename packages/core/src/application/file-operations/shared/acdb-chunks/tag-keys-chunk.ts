@@ -39,6 +39,33 @@ export class TagKeysChunk extends BaseChunk {
   }
 
   /**
+   * Read an MTKL binary payload (inverse of {@link serializeMtklPayload}).
+   */
+  static fromMtklPayload(payload: Uint8Array): TagKeysChunk {
+    const chunk = new TagKeysChunk();
+    const view = new DataView(
+      payload.buffer,
+      payload.byteOffset,
+      payload.byteLength,
+    );
+    const numEntries = BinaryUtils.readUint32(view, 0);
+    let pos = BinaryUtils.SIZEOF_UINT32;
+    for (let i = 0; i < numEntries; i++) {
+      const tagId = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const poolOffset = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      chunk.addTagKeyEntry(tagId, poolOffset);
+    }
+    if (pos !== payload.length) {
+      throw new Error(
+        `MTKL payload has ${payload.length - pos} bytes after ${numEntries} entries`,
+      );
+    }
+    return chunk;
+  }
+
+  /**
    * Serialize to MTKL binary payload.
    */
   serializeMtklPayload(): Uint8Array {

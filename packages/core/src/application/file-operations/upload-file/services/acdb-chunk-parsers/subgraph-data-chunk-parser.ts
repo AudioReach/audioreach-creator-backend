@@ -7,6 +7,7 @@ import {BaseChunkParser} from './base-chunk-parser.js';
 import {
   SubgraphDataChunk,
   type SubgraphDataEntry,
+  type SubgraphOccurrence,
 } from '../../../shared/acdb-chunks/subgraph-data-chunk.js';
 import {UsecaseDataChunk} from '../../../shared/acdb-chunks/usecase-data-chunk.js';
 import {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
@@ -61,9 +62,12 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
     // Process each usecase entry to extract subgraph data
     for (const [index, usecaseEntry] of usecaseChunk.usecases.entries()) {
       try {
+        const occurrences: SubgraphOccurrence[] = [];
+        chunk.usecaseSubgraphs.push(occurrences);
         const subgraphEntries = this.extractSubgraphData(
           datapoolChunk,
           usecaseEntry.sgPropOffset,
+          occurrences,
         );
         // Add each unique subgraph entry
         for (const entry of subgraphEntries) {
@@ -86,6 +90,7 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
   private extractSubgraphData(
     datapoolChunk: DatapoolChunk,
     sgPropOffset: number,
+    occurrences: SubgraphOccurrence[],
   ): SubgraphDataEntry[] {
     if (!datapoolChunk.payloads || datapoolChunk.payloads.length === 0) {
       throw new Error('DATAPOOL chunk has no payloads');
@@ -102,6 +107,7 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
     // Extract subgraph entries from the specific payload
     const subgraphEntries = this.extractSubgraphEntriesFromPayload(
       payloadInfo.payload,
+      occurrences,
     );
 
     return subgraphEntries;
@@ -142,6 +148,7 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
    */
   private extractSubgraphEntriesFromPayload(
     payload: Uint8Array,
+    occurrences: SubgraphOccurrence[],
   ): SubgraphDataEntry[] {
     try {
       const view = new DataView(
@@ -162,8 +169,13 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
 
       // Loop through each subgraph
       for (let j = 0; j < sgCount; j++) {
+        const start = pos;
         const result = this.processSubgraphEntry(payload, view, pos);
         pos = result.newPos;
+        occurrences.push({
+          subgraphId: BinaryUtils.readUint32(view, start),
+          raw: payload.subarray(start, pos),
+        });
 
         if (result.entry) {
           subgraphEntries.push(result.entry);

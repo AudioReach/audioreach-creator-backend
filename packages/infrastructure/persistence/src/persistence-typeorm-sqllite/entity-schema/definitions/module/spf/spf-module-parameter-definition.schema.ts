@@ -18,7 +18,7 @@ export interface SpfModuleParameterDefinitionBase {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number | null;
   pidType: string;
   isPersistent: boolean;
   elementsStructure: string;
@@ -63,6 +63,7 @@ export const SpfModuleParameterDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       pidType: {
         type: 'varchar',

@@ -35,7 +35,7 @@ export class ContainerPropertyDefinitionInserter {
       propertyType: item.type,
       description: item.description,
       elementsStructure: item.elementsStructure,
-      maxSize: item.maxSize ?? 0,
+      maxSize: item.maxSize,
     }));
 
     const {failedEntities} = await BatchInserter.insert(

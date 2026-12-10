@@ -15,12 +15,14 @@ import {EntitySchema} from 'typeorm';
 export interface SubgraphBase {
   systemId: number;
   naturalId: number;
-  name: string;
+  name?: string | null;
   isImported: boolean;
   fileSystemId: number;
 }
 
 export interface SubgraphRow extends EntityBaseRow, SubgraphBase {
+  // JSON-encoded ui-metadata supportedKeyValues, exactly as uploaded (null when absent)
+  supportedKeyValues?: string | null;
   // true: if subgraph is exported from another acdb file — kept on Row, not Base
   // inverse relation for convenience (reads/cascade)
   modules?: SpfModuleRow[];
@@ -34,10 +36,15 @@ export const SubgraphSchema = new EntitySchema<SubgraphRow>({
   tableName: 'subgraphs',
   columns: {
     ...BaseColumnSchemaPart,
-    name: {type: 'varchar', length: 256},
+    name: {type: 'varchar', length: 256, nullable: true},
     naturalId: {name: 'subgraph_id', type: 'integer'},
     isImported: {name: 'is_imported', type: 'integer'}, // SQLite stores boolean as 0/1
     fileSystemId: {name: 'file_system_id', type: 'integer'},
+    supportedKeyValues: {
+      name: 'supported_key_values',
+      type: 'text',
+      nullable: true,
+    },
   },
   relations: {
     // Inverse for convenience.

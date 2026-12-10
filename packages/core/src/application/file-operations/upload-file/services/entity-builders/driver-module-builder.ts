@@ -140,32 +140,23 @@ export class DriverModuleBuilder {
       this.logger,
     );
 
-    try {
-      // Build calibration data grouped by module systemId
-      const dkvDataByModule =
-        await calibrationBuilder.buildCalibrationDataByModule(
-          parsedAcdb,
-          this.foreignKeyMapper,
-          fileSystemId,
-        );
+    // Any error fails the upload rather than dropping all driver calibration.
+    // Build calibration data grouped by module systemId
+    const dkvDataByModule =
+      await calibrationBuilder.buildCalibrationDataByModule(
+        parsedAcdb,
+        this.foreignKeyMapper,
+        fileSystemId,
+      );
 
-      // Attach DkvData to their respective modules
-      for (const driverModule of driverModules) {
-        const moduleDkvData = dkvDataByModule.get(driverModule.systemId);
-        if (moduleDkvData) {
-          for (const dkvData of moduleDkvData) {
-            driverModule.addDkvData(dkvData);
-          }
+    // Attach DkvData to their respective modules
+    for (const driverModule of driverModules) {
+      const moduleDkvData = dkvDataByModule.get(driverModule.systemId);
+      if (moduleDkvData) {
+        for (const dkvData of moduleDkvData) {
+          driverModule.addDkvData(dkvData);
         }
       }
-    } catch (error) {
-      // Log warning but don't fail the entire build
-      this.logger?.logWarn({
-        eventName: 'calibration_attachment_failed',
-        description: `Failed to attach calibration data: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        component: 'DriverModuleBuilder',
-        tag: 'calibration-attachment',
-      });
     }
   }
 }

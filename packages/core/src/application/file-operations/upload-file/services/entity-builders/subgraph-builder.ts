@@ -161,13 +161,9 @@ export class SubgraphBuilder {
         );
 
       if (propertySystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'property_definition_not_found',
-          description: `Subgraph property definition not found for propertyId ${propertyId} in subgraph ${subgraphPropertyData.subgraphId}`,
-          component: 'SubgraphBuilder',
-          tag: 'subgraph-building',
-        });
-        continue;
+        throw new Error(
+          `Subgraph 0x${subgraphPropertyData.subgraphId.toString(16)}: property 0x${propertyId.toString(16)} is not in the AWSP subgraph property definitions`,
+        );
       }
 
       properties.push(
@@ -176,9 +172,13 @@ export class SubgraphBuilder {
     }
 
     const uiEntry = uiSubgraphMap.get(subgraphPropertyData.subgraphId);
-    const name = uiEntry?.name ?? `Subgraph_${subgraphPropertyData.subgraphId}`;
+    // A subgraph without a ui-metadata name stays unnamed; save omits it.
+    const name = uiEntry?.name;
 
-    const sgkvs = this.buildSgkvs(uiEntry, name);
+    const sgkvs = this.buildSgkvs(
+      uiEntry,
+      name ?? `0x${subgraphPropertyData.subgraphId.toString(16)}`,
+    );
 
     return new Subgraph({
       systemId: 0,
@@ -186,6 +186,10 @@ export class SubgraphBuilder {
       name,
       isImported: false, //TODO: get from workspace
       fileSystemId: 0,
+      supportedKeyValues:
+        uiEntry?.supportedKeyValues !== undefined
+          ? JSON.stringify(uiEntry.supportedKeyValues)
+          : undefined,
       properties,
       sgkvs,
     });
@@ -206,33 +210,27 @@ export class SubgraphBuilder {
           asNaturalId(valueId),
         );
         if (vsId === undefined) {
-          this.logger?.logWarn({
-            eventName: 'sgkv_value_not_found',
-            description: `SGKV value not found for key=0x${keyId.toString(16)} value=0x${valueId.toString(16)} in subgraph ${subgraphName}`,
-            component: 'SubgraphBuilder',
-            tag: 'subgraph-building',
-          });
-        } else {
-          valueSystemIds.push(vsId);
+          throw new Error(
+            `Subgraph ${subgraphName} supported key value "${kv.keyValue}": key 0x${keyId.toString(16)} has no value 0x${valueId.toString(16)}`,
+          );
         }
+        valueSystemIds.push(vsId);
       }
-      if (valueSystemIds.length > 0 || pairs.length === 0) {
-        //TODO: Remove this logic once files are corrected
-        const fingerprint = [...valueSystemIds].sort((a, b) => a - b).join(',');
-        if (seenFingerprints.has(fingerprint)) {
-          this.logger?.logWarn({
-            eventName: 'sgkv_duplicate_skipped',
-            description: `Duplicate SGKV skipped for subgraph ${subgraphName} (keyValue="${kv.keyValue}")`,
-            component: 'SubgraphBuilder',
-            tag: 'subgraph-building',
-          });
-          continue;
-        }
-        seenFingerprints.add(fingerprint);
-        sgkvs.push(
-          new Sgkv({systemId: 0, valueDefinitionSystemIds: valueSystemIds}),
-        );
+      //TODO: Remove this logic once files are corrected
+      const fingerprint = [...valueSystemIds].sort((a, b) => a - b).join(',');
+      if (seenFingerprints.has(fingerprint)) {
+        this.logger?.logWarn({
+          eventName: 'sgkv_duplicate_skipped',
+          description: `Duplicate SGKV skipped for subgraph ${subgraphName} (keyValue="${kv.keyValue}")`,
+          component: 'SubgraphBuilder',
+          tag: 'subgraph-building',
+        });
+        continue;
       }
+      seenFingerprints.add(fingerprint);
+      sgkvs.push(
+        new Sgkv({systemId: 0, valueDefinitionSystemIds: valueSystemIds}),
+      );
     }
     return sgkvs;
   }
@@ -255,13 +253,14 @@ export class SubgraphBuilder {
   private deduplicateNames(subgraphs: Subgraph[]): void {
     const counts = new Map<string, number>();
     for (const s of subgraphs) {
+      if (s.name === undefined) continue;
       counts.set(s.name, (counts.get(s.name) ?? 0) + 1);
     }
 
     const duplicateGroups = new Map<string, string[]>();
     const counters = new Map<string, number>();
     for (const s of subgraphs) {
-      if ((counts.get(s.name) ?? 1) > 1) {
+      if (s.name !== undefined && (counts.get(s.name) ?? 1) > 1) {
         const originalName = s.name;
         const n = (counters.get(originalName) ?? 0) + 1;
         counters.set(originalName, n);

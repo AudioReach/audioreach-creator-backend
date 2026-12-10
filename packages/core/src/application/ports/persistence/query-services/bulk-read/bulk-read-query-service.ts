@@ -15,10 +15,20 @@ import type {DataLinkType} from '../../../../../domain/entities/usecase-data/lin
  * ACDB project header metadata from database.
  */
 export interface ProjectHeaderMetadata {
+  headerVersion: number;
   version: ACDBVersionInfo;
   codecInfos: CodecInfo[];
   modifiedDate: number;
   oemInfo: string;
+}
+
+/** ACDB file header and AWSP envelope header, as stored on upload. */
+export interface FileHeaderDownloadModel {
+  /** ACDB file header fileType. */
+  acdbFileType: number;
+  awspVersion: {major: number; minor: number};
+  awspAcdbFilePath: string;
+  awspEacFilePath: string;
 }
 
 /**
@@ -103,7 +113,7 @@ export interface ControlLinkDownloadModel {
   /** Whether link crosses subgraph boundaries */
   isInterGraph: boolean;
   /** Heap ID for control link */
-  heapId?: number;
+  heapId: number;
   /** Intent IDs for control link */
   intentIds: number[];
 }
@@ -351,9 +361,9 @@ export interface SpfParamDefDownloadModel {
   paramNaturalId: number;
   name?: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   pidType: string;
-  elementsStructure: string; // raw JSON
+  elementsStructure?: string; // raw JSON; absent when the source param had no elements
   isReadOnly: boolean;
   isHidden?: boolean;
   deprecated?: boolean;
@@ -383,7 +393,7 @@ export interface DataPortGroupDownloadModel {
  */
 export interface StaticIntentDownloadModel {
   intentNaturalId: number;
-  name: string;
+  name?: string;
   maxPortCount?: number;
 }
 
@@ -392,7 +402,7 @@ export interface StaticIntentDownloadModel {
  */
 export interface StaticControlPortDownloadModel {
   portNaturalId: number;
-  portName: string;
+  portName?: string;
   intents: StaticIntentDownloadModel[];
 }
 
@@ -401,8 +411,8 @@ export interface StaticControlPortDownloadModel {
  */
 export interface DynamicIntentDownloadModel {
   intentNaturalId: number;
-  name: string;
-  maxPort: number;
+  name?: string;
+  maxPort?: number;
 }
 
 /**
@@ -418,7 +428,7 @@ export interface SpfModuleDefinitionDownloadModel {
   builtIn?: boolean;
   isOffloadable?: boolean;
   searchKeys?: string;
-  stackSize: number;
+  stackSize?: number;
   params: SpfParamDefDownloadModel[];
   portGroups: DataPortGroupDownloadModel[];
   staticControlPorts: StaticControlPortDownloadModel[];
@@ -434,7 +444,7 @@ export interface DriverParamDefDownloadModel {
   naturalId: number;
   name?: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   paramStructure: string; // raw JSON (elements array)
 }
 
@@ -444,6 +454,7 @@ export interface DriverParamDefDownloadModel {
 export interface DriverModuleDefinitionDownloadModel {
   naturalId: number;
   name: string;
+  displayName?: string;
   description?: string;
   groupName?: string;
   params: DriverParamDefDownloadModel[];
@@ -456,7 +467,7 @@ export interface VcpmParamDefDownloadModel {
   naturalId: number;
   name?: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   pidType: string;
   paramStructure: string; // raw JSON (elements array)
   toolPolicies?: string;
@@ -484,7 +495,7 @@ export interface SpfPropertyDefinitionDownloadModel {
   propertyNaturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   elementsStructure: string; // raw JSON
   categoryName: string; // 'SG_CFG' or 'CONTAINTER_CFG'
   isVoice?: boolean;
@@ -498,7 +509,7 @@ export interface DriverPropertyDefinitionDownloadModel {
   propertyNaturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   propertyStructure: string; // raw JSON (elements)
 }
 
@@ -532,7 +543,7 @@ export interface UiUsecaseDownloadModel {
   keyIds: number[];
   valueIds: number[];
   aliasNaturalId?: number;
-  aliasName: string;
+  aliasName?: string;
   type: UsecaseType;
   orderedKeys?: string;
   reviewedAt?: string;
@@ -543,9 +554,11 @@ export interface UiUsecaseDownloadModel {
 export interface UiSubgraphDownloadModel {
   systemId: number;
   subgraphNaturalId: number;
-  name: string;
+  name?: string;
   reviewedAt?: string;
   sgkvValueIds: number[];
+  /** JSON-encoded supportedKeyValues exactly as uploaded; undefined when the source had none. */
+  supportedKeyValues?: string;
 }
 
 /** CKV uiPersistence blob for payloadMap + calViewUiPersistences reconstruction. */
@@ -555,6 +568,8 @@ export interface UiCkvDownloadModel {
   moduleInstanceNaturalId: number;
   naturalId: number;
   uiPersistence: Uint8Array | null;
+  /** Key ids paired index-by-index with valueIds (from the value's own key). */
+  keyIds: number[];
   valueIds: number[];
 }
 
@@ -563,7 +578,7 @@ export interface UiModuleDownloadModel {
   systemId: number;
   instanceNaturalId: number;
   definitionNaturalId: number;
-  aliasName: string;
+  aliasName?: string;
   reviewedAt?: string;
   ckvs: UiCkvDownloadModel[];
 }
@@ -600,6 +615,7 @@ export interface UiFileExtrasDownloadModel {
  */
 export interface DownloadEntities {
   headerMetadata: ProjectHeaderMetadata;
+  fileHeader: FileHeaderDownloadModel;
   usecaseData?: UsecaseDataDownloadModel[];
   subgraphData?: SubgraphDownloadModel[];
   containerData?: ContainerDownloadModel[];
@@ -696,7 +712,7 @@ export interface BulkReadQueryService {
    * passed directly to VoiceCalibrationChunkBuilder.
    *
    * moduleInstanceId is always SPF_VCPM_MODULE_ID (4) for all returned entries.
-   * pidType is '' (unused by voice builder).
+   * pidType is the stored VCPM parameter pidType.
    *
    * Sorting order (must match voice-CKV contract):
    * 1. subgraphId ASC

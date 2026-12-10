@@ -206,7 +206,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
             naturalId: param.naturalId,
             name: param.name,
             description: param.description,
-            maxSize: param.maxSize ?? 0,
+            maxSize: param.maxSize,
             pidType: param.pidType,
             isPersistent: param.isPersistent,
             elementsStructure: param.elementsStructure,

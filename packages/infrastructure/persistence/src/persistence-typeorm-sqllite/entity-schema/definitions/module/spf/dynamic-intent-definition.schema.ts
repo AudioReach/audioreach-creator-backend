@@ -14,8 +14,8 @@ import type {SpfModuleDefinitionRow} from './spf-module-definition.schema.js';
 export interface DynamicIntentDefinitionBase {
   systemId: number;
   naturalId: number;
-  name: string;
-  maxPort: number;
+  name?: string | null;
+  maxPort?: number | null;
   moduleDefinitionSystemId: number;
 }
 

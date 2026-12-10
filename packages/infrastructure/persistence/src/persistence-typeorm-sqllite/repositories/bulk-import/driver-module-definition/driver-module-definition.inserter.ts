@@ -66,6 +66,7 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
       systemId: mod.systemId,
       naturalId: mod.naturalId,
       name: mod.name,
+      displayName: mod.displayName,
       description: mod.description,
       groupName: mod.groupName,
       fileSystemId: mod.fileSystemId,

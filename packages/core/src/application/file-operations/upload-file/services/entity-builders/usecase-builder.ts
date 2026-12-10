@@ -38,7 +38,6 @@ export class UsecaseBuilder {
 
     const usecases: UseCase[] = [];
     let successCount = 0;
-    let errorCount = 0;
 
     // Pre-resolve each ui-metadata usecase keyValue into a sorted set of valueSystemIds.
     // The UI metadata type is ignored: import derives the type from the data links.
@@ -83,19 +82,16 @@ export class UsecaseBuilder {
         usecases.push(usecase);
         successCount++;
       } catch (error) {
-        errorCount++;
-        this.logger?.logWarn({
-          eventName: 'usecase_conversion_failed',
-          description: `Failed to convert usecase entry ${i}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'UsecaseBuilder',
-          tag: 'usecase-building',
-        });
+        throw new Error(
+          `Use case entry ${i}: ${error instanceof Error ? error.message : String(error)}`,
+          {cause: error},
+        );
       }
     }
 
     this.logger?.logInfo({
       eventName: 'usecase_conversion_complete',
-      description: `Converted ${successCount} usecases successfully, ${errorCount} failed, system IDs assigned`,
+      description: `Converted ${successCount} usecases, system IDs assigned`,
       component: 'UsecaseBuilder',
       tag: 'usecase-building',
     });
@@ -196,36 +192,16 @@ export class UsecaseBuilder {
     const valueSystemIds: number[] = [];
 
     for (const keyValue of entry.keyValuePairList.keyValueList) {
-      try {
-        const valueSystemId = this.foreignKeyMapper?.getValueSystemId(
-          asNaturalId(keyValue.keyId),
-          asNaturalId(keyValue.value),
-        );
-
-        if (valueSystemId) {
-          valueSystemIds.push(valueSystemId);
-        } else {
-          this.logger?.logWarn({
-            eventName: 'missing_value_mapping',
-            description: `No foreign key mapping found for key-value pair (${keyValue.keyId}:${keyValue.value}) in usecase ${index}`,
-            component: 'UsecaseBuilder',
-            tag: 'foreign-key-mapping',
-          });
-        }
-      } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'key_value_mapping_failed',
-          description: `Failed to map key-value pair (${keyValue.keyId}:${keyValue.value}) in usecase ${index}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'UsecaseBuilder',
-          tag: 'usecase-building',
-        });
-      }
-    }
-
-    if (valueSystemIds.length === 0) {
-      throw new Error(
-        `No valid value systemIds found for usecase entry ${index}. All ${entry.keyValuePairList.keyValueList.length} key-value pairs failed to map.`,
+      const valueSystemId = this.foreignKeyMapper?.getValueSystemId(
+        asNaturalId(keyValue.keyId),
+        asNaturalId(keyValue.value),
       );
+      if (valueSystemId === undefined) {
+        throw new Error(
+          `GKV key 0x${keyValue.keyId.toString(16)} has no value 0x${keyValue.value.toString(16)} in the workspace key definitions`,
+        );
+      }
+      valueSystemIds.push(valueSystemId);
     }
 
     return {valueSystemIds};

@@ -216,14 +216,9 @@ export class KeyDefinitionBuilder {
       const task = tasks[i];
 
       if (!result.success || result.error) {
-        this.logger?.logError({
-          eventName: 'parallel_task_failed',
-          description: `Failed to build ${task.input.taskName}: ${result.error}`,
-          component: 'KeyDefinitionBuilderService',
-          tag: 'key-definitions',
-          error: new Error(String(result.error || 'Unknown error')),
-        });
-        continue;
+        throw new Error(
+          `Failed to build ${task.input.taskName}: ${String(result.error ?? 'Unknown error')}`,
+        );
       }
 
       const output = result.data as KeyDefinitionBuildOutput;

@@ -5,8 +5,8 @@
 
 import type {MigrationInterface, QueryRunner} from 'typeorm';
 
-export class InitialCreate1795576256392 implements MigrationInterface {
-  name = 'InitialCreate1795576256392';
+export class InitialCreate1796739729041 implements MigrationInterface {
+  name = 'InitialCreate1796739729041';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
@@ -16,7 +16,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE TABLE "container_types" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(255) NOT NULL, "value" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `CREATE TABLE "container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text)`,
+      `CREATE TABLE "container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text)`,
     );
     await queryRunner.query(
       `CREATE TABLE "arc_keys" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "key_id" integer NOT NULL, "name" text NOT NULL, "enum_member" text, "enum_name" text, "description" text, "is_voice" boolean, "is_dynamic" boolean, "is_calibration_key" boolean, "is_graph_key" boolean, "is_spf_key" boolean, "speciality_key_value" text, "cal_key_enum_member" text, "graph_key_enum_member" text)`,
@@ -28,16 +28,16 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE INDEX "idx_arc_values_keys_system_id" ON "arc_values" ("keys_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL)`,
+      `CREATE TABLE "driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `CREATE TABLE "driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer)`,
+      `CREATE TABLE "driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `CREATE INDEX "idx_module_param_defs_driver_module_def_id" ON "driver_module_parameter_definitions" ("driver_module_definition_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL DEFAULT (0), "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL)`,
+      `CREATE TABLE "data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL, "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
       `CREATE INDEX "idx_data_port_groups_module_def_id" ON "data_port_groups" ("module_definition_system_id") `,
@@ -70,13 +70,13 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE TABLE "module_parameter_attributes" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(255) NOT NULL, "value" text NOT NULL, "module_parameter_definition_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `CREATE TABLE "module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_category_type" varchar(255), "property_structure" text NOT NULL)`,
+      `CREATE TABLE "module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_category_type" varchar(255), "property_structure" text NOT NULL)`,
     );
     await queryRunner.query(
-      `CREATE TABLE "spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer NOT NULL DEFAULT (0), "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"))`,
+      `CREATE TABLE "spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer, "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"))`,
     );
     await queryRunner.query(
-      `CREATE TABLE "spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer)`,
+      `CREATE TABLE "spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `CREATE INDEX "idx_module_param_defs_spf_module_def_id" ON "spf_module_parameter_definitions" ("spf_module_definition_system_id") `,
@@ -106,13 +106,13 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE INDEX "idx_static_intent_defs_port_id" ON "static_intent_definitions" ("static_control_port_definition_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50))`,
+      `CREATE TABLE "subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50))`,
     );
     await queryRunner.query(
       `CREATE TABLE "vcpm_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "file_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `CREATE TABLE "vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer)`,
+      `CREATE TABLE "vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `CREATE INDEX "idx_module_param_defs_vcpm_module_def_id" ON "vcpm_module_parameter_definitions" ("vcpm_module_definition_system_id") `,
@@ -169,7 +169,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE UNIQUE INDEX "uq_module_manager_data_module_definition" ON "module_manager_data" ("module_definition_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
+      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uk_files_project_filename" ON "files" ("project_system_id", "file_name") `,
@@ -367,7 +367,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE UNIQUE INDEX "uq_vcpm_ckv_values_ckv_value_definition" ON "vcpm_ckv_values" ("vcpm_ckv_system_id", "value_def_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256) NOT NULL, "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL)`,
+      `CREATE TABLE "subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256), "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL, "supported_key_values" text)`,
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uq_subgraphs_name_file_system_id" ON "subgraphs" ("name", "file_system_id") `,
@@ -509,7 +509,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "temporary_processor_definitions" RENAME TO "processor_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, CONSTRAINT "FK_2974b503ed9831b09a91e42b9c1" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, CONSTRAINT "FK_2974b503ed9831b09a91e42b9c1" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_container_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure" FROM "container_property_definitions"`,
@@ -543,10 +543,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE INDEX "idx_arc_values_keys_system_id" ON "arc_values" ("keys_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL, CONSTRAINT "FK_03023f7fbca50f3127e1d95d04e" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL, CONSTRAINT "FK_03023f7fbca50f3127e1d95d04e" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_driver_module_definitions"("system_id", "version", "module_definition_id", "name", "description", "group_name", "file_system_id") SELECT "system_id", "version", "module_definition_id", "name", "description", "group_name", "file_system_id" FROM "driver_module_definitions"`,
+      `INSERT INTO "temporary_driver_module_definitions"("system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "file_system_id") SELECT "system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "file_system_id" FROM "driver_module_definitions"`,
     );
     await queryRunner.query(`DROP TABLE "driver_module_definitions"`);
     await queryRunner.query(
@@ -556,7 +556,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `DROP INDEX "idx_module_param_defs_driver_module_def_id"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer, CONSTRAINT "FK_7bd56233a099d7f9cc447b54ee5" FOREIGN KEY ("driver_module_definition_system_id") REFERENCES "driver_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer, CONSTRAINT "FK_7bd56233a099d7f9cc447b54ee5" FOREIGN KEY ("driver_module_definition_system_id") REFERENCES "driver_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_driver_module_parameter_definitions"("system_id", "version", "parameter_id", "name", "description", "max_size", "param_structure", "copy_src_param_id", "driver_module_definition_system_id") SELECT "system_id", "version", "parameter_id", "name", "description", "max_size", "param_structure", "copy_src_param_id", "driver_module_definition_system_id" FROM "driver_module_parameter_definitions"`,
@@ -570,7 +570,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
     );
     await queryRunner.query(`DROP INDEX "idx_data_port_groups_module_def_id"`);
     await queryRunner.query(
-      `CREATE TABLE "temporary_data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL DEFAULT (0), "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL, CONSTRAINT "FK_abc032c4c82f928b76c026cb6ec" FOREIGN KEY ("module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL, "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL, CONSTRAINT "FK_abc032c4c82f928b76c026cb6ec" FOREIGN KEY ("module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_data_port_groups"("system_id", "version", "max_allowed_port_count", "port_io_type", "module_definition_system_id") SELECT "system_id", "version", "max_allowed_port_count", "port_io_type", "module_definition_system_id" FROM "data_port_groups"`,
@@ -651,7 +651,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "temporary_module_parameter_attributes" RENAME TO "module_parameter_attributes"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_category_type" varchar(255), "property_structure" text NOT NULL, CONSTRAINT "FK_b8a46d29befa654418e6e5f8ada" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_category_type" varchar(255), "property_structure" text NOT NULL, CONSTRAINT "FK_b8a46d29befa654418e6e5f8ada" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_module_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_category_type", "property_structure") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_category_type", "property_structure" FROM "module_property_definitions"`,
@@ -661,7 +661,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "temporary_module_property_definitions" RENAME TO "module_property_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer NOT NULL DEFAULT (0), "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"), CONSTRAINT "FK_e62091f259a92cc55156fdc0101" FOREIGN KEY ("processor_system_id") REFERENCES "processor_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_e5a9714fba21e5202c09bcfb7e4" FOREIGN KEY ("module_definition_system_id") REFERENCES "module_definition_meta_data" ("system_id") ON DELETE NO ACTION ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer, "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"), CONSTRAINT "FK_e62091f259a92cc55156fdc0101" FOREIGN KEY ("processor_system_id") REFERENCES "processor_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_e5a9714fba21e5202c09bcfb7e4" FOREIGN KEY ("module_definition_system_id") REFERENCES "module_definition_meta_data" ("system_id") ON DELETE NO ACTION ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_spf_module_definitions"("system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "replaced_by", "built_in", "is_offloadable", "deprecated", "vocoder_module_type", "direction_type", "mdf_module_type", "major_module_type", "build_type", "island_friendly", "rtm_log_code", "has_neural_net_param", "mod_search_keys", "stack_size", "file_system_id", "metadata", "is_loaded_at_bootup", "processor_system_id", "module_definition_system_id") SELECT "system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "replaced_by", "built_in", "is_offloadable", "deprecated", "vocoder_module_type", "direction_type", "mdf_module_type", "major_module_type", "build_type", "island_friendly", "rtm_log_code", "has_neural_net_param", "mod_search_keys", "stack_size", "file_system_id", "metadata", "is_loaded_at_bootup", "processor_system_id", "module_definition_system_id" FROM "spf_module_definitions"`,
@@ -674,7 +674,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `DROP INDEX "idx_module_param_defs_spf_module_def_id"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer, CONSTRAINT "FK_ef02bfa739e94a283a1726b2d22" FOREIGN KEY ("spf_module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer, CONSTRAINT "FK_ef02bfa739e94a283a1726b2d22" FOREIGN KEY ("spf_module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_spf_module_parameter_definitions"("system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "elements_structure", "is_read_only", "is_hidden", "is_deprecated", "tool_policies", "copy_src_param_id", "spf_module_definition_system_id") SELECT "system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "elements_structure", "is_read_only", "is_hidden", "is_deprecated", "tool_policies", "copy_src_param_id", "spf_module_definition_system_id" FROM "spf_module_parameter_definitions"`,
@@ -749,7 +749,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `CREATE INDEX "idx_static_intent_defs_port_id" ON "static_intent_definitions" ("static_control_port_definition_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50), CONSTRAINT "FK_03245d64859911ba5749f1ad3a8" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50), CONSTRAINT "FK_03245d64859911ba5749f1ad3a8" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_subgraph_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure", "is_voice", "category_name") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure", "is_voice", "category_name" FROM "subgraph_property_definitions"`,
@@ -772,7 +772,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `DROP INDEX "idx_module_param_defs_vcpm_module_def_id"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer, CONSTRAINT "FK_5b700b594556357857f7f1c7822" FOREIGN KEY ("vcpm_module_definition_system_id") REFERENCES "vcpm_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer, CONSTRAINT "FK_5b700b594556357857f7f1c7822" FOREIGN KEY ("vcpm_module_definition_system_id") REFERENCES "vcpm_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
       `INSERT INTO "temporary_vcpm_module_parameter_definitions"("system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "is_read_only", "is_deprecated", "tool_policies", "elements_structure", "copy_src_param_id", "vcpm_module_definition_system_id") SELECT "system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "is_read_only", "is_deprecated", "tool_policies", "elements_structure", "copy_src_param_id", "vcpm_module_definition_system_id" FROM "vcpm_module_parameter_definitions"`,
@@ -910,10 +910,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
     );
     await queryRunner.query(`DROP INDEX "uk_files_project_filename"`);
     await queryRunner.query(
-      `CREATE TABLE "temporary_files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL, CONSTRAINT "FK_aac4841c3940d3251cc25b6c3be" FOREIGN KEY ("project_system_id") REFERENCES "projects" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL, CONSTRAINT "FK_aac4841c3940d3251cc25b6c3be" FOREIGN KEY ("project_system_id") REFERENCES "projects" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "files"`,
+      `INSERT INTO "temporary_files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "files"`,
     );
     await queryRunner.query(`DROP TABLE "files"`);
     await queryRunner.query(`ALTER TABLE "temporary_files" RENAME TO "files"`);
@@ -1333,10 +1333,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `DROP INDEX "uq_subgraphs_subgraph_id_file_system_id"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256) NOT NULL, "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL, CONSTRAINT "FK_8f5322ebd0fbec146a71ab8a365" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256), "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL, "supported_key_values" text, CONSTRAINT "FK_8f5322ebd0fbec146a71ab8a365" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_subgraphs"("system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id") SELECT "system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id" FROM "subgraphs"`,
+      `INSERT INTO "temporary_subgraphs"("system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id", "supported_key_values") SELECT "system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id", "supported_key_values" FROM "subgraphs"`,
     );
     await queryRunner.query(`DROP TABLE "subgraphs"`);
     await queryRunner.query(
@@ -1895,10 +1895,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "subgraphs" RENAME TO "temporary_subgraphs"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256) NOT NULL, "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL)`,
+      `CREATE TABLE "subgraphs" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "name" varchar(256), "subgraph_id" integer NOT NULL, "is_imported" integer NOT NULL, "file_system_id" integer NOT NULL, "supported_key_values" text)`,
     );
     await queryRunner.query(
-      `INSERT INTO "subgraphs"("system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id") SELECT "system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id" FROM "temporary_subgraphs"`,
+      `INSERT INTO "subgraphs"("system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id", "supported_key_values") SELECT "system_id", "version", "name", "subgraph_id", "is_imported", "file_system_id", "supported_key_values" FROM "temporary_subgraphs"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_subgraphs"`);
     await queryRunner.query(
@@ -2320,10 +2320,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
     await queryRunner.query(`DROP INDEX "uk_files_project_filename"`);
     await queryRunner.query(`ALTER TABLE "files" RENAME TO "temporary_files"`);
     await queryRunner.query(
-      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
+      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `INSERT INTO "files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "temporary_files"`,
+      `INSERT INTO "files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "temporary_files"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_files"`);
     await queryRunner.query(
@@ -2460,7 +2460,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "vcpm_module_parameter_definitions" RENAME TO "temporary_vcpm_module_parameter_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer)`,
+      `CREATE TABLE "vcpm_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "is_read_only" boolean NOT NULL, "is_deprecated" boolean, "tool_policies" text, "elements_structure" text, "copy_src_param_id" integer, "vcpm_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `INSERT INTO "vcpm_module_parameter_definitions"("system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "is_read_only", "is_deprecated", "tool_policies", "elements_structure", "copy_src_param_id", "vcpm_module_definition_system_id") SELECT "system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "is_read_only", "is_deprecated", "tool_policies", "elements_structure", "copy_src_param_id", "vcpm_module_definition_system_id" FROM "temporary_vcpm_module_parameter_definitions"`,
@@ -2485,7 +2485,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "subgraph_property_definitions" RENAME TO "temporary_subgraph_property_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50))`,
+      `CREATE TABLE "subgraph_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text, "is_voice" boolean NOT NULL, "category_name" varchar(50))`,
     );
     await queryRunner.query(
       `INSERT INTO "subgraph_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure", "is_voice", "category_name") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure", "is_voice", "category_name" FROM "temporary_subgraph_property_definitions"`,
@@ -2566,7 +2566,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "spf_module_parameter_definitions" RENAME TO "temporary_spf_module_parameter_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer)`,
+      `CREATE TABLE "spf_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "param_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "pid_type" varchar(100) NOT NULL, "is_persistent" boolean NOT NULL, "elements_structure" text, "is_read_only" boolean NOT NULL, "is_hidden" boolean, "is_deprecated" boolean, "tool_policies" text, "copy_src_param_id" integer, "spf_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `INSERT INTO "spf_module_parameter_definitions"("system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "elements_structure", "is_read_only", "is_hidden", "is_deprecated", "tool_policies", "copy_src_param_id", "spf_module_definition_system_id") SELECT "system_id", "version", "param_id", "name", "description", "max_size", "pid_type", "is_persistent", "elements_structure", "is_read_only", "is_hidden", "is_deprecated", "tool_policies", "copy_src_param_id", "spf_module_definition_system_id" FROM "temporary_spf_module_parameter_definitions"`,
@@ -2581,7 +2581,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "spf_module_definitions" RENAME TO "temporary_spf_module_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer NOT NULL DEFAULT (0), "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"))`,
+      `CREATE TABLE "spf_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "replaced_by" integer, "built_in" boolean, "is_offloadable" boolean, "deprecated" boolean, "vocoder_module_type" varchar(50), "direction_type" varchar(50), "mdf_module_type" varchar(50), "major_module_type" varchar(50), "build_type" varchar(50), "island_friendly" boolean, "rtm_log_code" integer, "has_neural_net_param" boolean, "mod_search_keys" text, "stack_size" integer, "file_system_id" integer NOT NULL, "metadata" text, "is_loaded_at_bootup" boolean NOT NULL DEFAULT (0), "processor_system_id" integer NOT NULL, "module_definition_system_id" integer, CONSTRAINT "REL_e5a9714fba21e5202c09bcfb7e" UNIQUE ("module_definition_system_id"))`,
     );
     await queryRunner.query(
       `INSERT INTO "spf_module_definitions"("system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "replaced_by", "built_in", "is_offloadable", "deprecated", "vocoder_module_type", "direction_type", "mdf_module_type", "major_module_type", "build_type", "island_friendly", "rtm_log_code", "has_neural_net_param", "mod_search_keys", "stack_size", "file_system_id", "metadata", "is_loaded_at_bootup", "processor_system_id", "module_definition_system_id") SELECT "system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "replaced_by", "built_in", "is_offloadable", "deprecated", "vocoder_module_type", "direction_type", "mdf_module_type", "major_module_type", "build_type", "island_friendly", "rtm_log_code", "has_neural_net_param", "mod_search_keys", "stack_size", "file_system_id", "metadata", "is_loaded_at_bootup", "processor_system_id", "module_definition_system_id" FROM "temporary_spf_module_definitions"`,
@@ -2591,7 +2591,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "module_property_definitions" RENAME TO "temporary_module_property_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_category_type" varchar(255), "property_structure" text NOT NULL)`,
+      `CREATE TABLE "module_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_category_type" varchar(255), "property_structure" text NOT NULL)`,
     );
     await queryRunner.query(
       `INSERT INTO "module_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_category_type", "property_structure") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_category_type", "property_structure" FROM "temporary_module_property_definitions"`,
@@ -2678,7 +2678,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "data_port_groups" RENAME TO "temporary_data_port_groups"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL DEFAULT (0), "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL)`,
+      `CREATE TABLE "data_port_groups" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "max_allowed_port_count" integer NOT NULL, "port_io_type" varchar CHECK( "port_io_type" IN ('INPUT','OUTPUT','INPUT_OUTPUT','OUTPUT_INPUT') ) NOT NULL, "module_definition_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
       `INSERT INTO "data_port_groups"("system_id", "version", "max_allowed_port_count", "port_io_type", "module_definition_system_id") SELECT "system_id", "version", "max_allowed_port_count", "port_io_type", "module_definition_system_id" FROM "temporary_data_port_groups"`,
@@ -2694,7 +2694,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "driver_module_parameter_definitions" RENAME TO "temporary_driver_module_parameter_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer NOT NULL, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer)`,
+      `CREATE TABLE "driver_module_parameter_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "parameter_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "max_size" integer, "param_structure" text NOT NULL, "copy_src_param_id" integer, "driver_module_definition_system_id" integer)`,
     );
     await queryRunner.query(
       `INSERT INTO "driver_module_parameter_definitions"("system_id", "version", "parameter_id", "name", "description", "max_size", "param_structure", "copy_src_param_id", "driver_module_definition_system_id") SELECT "system_id", "version", "parameter_id", "name", "description", "max_size", "param_structure", "copy_src_param_id", "driver_module_definition_system_id" FROM "temporary_driver_module_parameter_definitions"`,
@@ -2709,10 +2709,10 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "driver_module_definitions" RENAME TO "temporary_driver_module_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL)`,
+      `CREATE TABLE "driver_module_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_id" integer NOT NULL, "name" varchar(255) NOT NULL, "display_name" varchar(255), "description" text, "group_name" varchar(255), "file_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `INSERT INTO "driver_module_definitions"("system_id", "version", "module_definition_id", "name", "description", "group_name", "file_system_id") SELECT "system_id", "version", "module_definition_id", "name", "description", "group_name", "file_system_id" FROM "temporary_driver_module_definitions"`,
+      `INSERT INTO "driver_module_definitions"("system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "file_system_id") SELECT "system_id", "version", "module_definition_id", "name", "display_name", "description", "group_name", "file_system_id" FROM "temporary_driver_module_definitions"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_driver_module_definitions"`);
     await queryRunner.query(`DROP INDEX "idx_arc_values_keys_system_id"`);
@@ -2743,7 +2743,7 @@ export class InitialCreate1795576256392 implements MigrationInterface {
       `ALTER TABLE "container_property_definitions" RENAME TO "temporary_container_property_definitions"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer NOT NULL, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text)`,
+      `CREATE TABLE "container_property_definitions" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "file_system_id" integer NOT NULL, "property_id" integer NOT NULL, "name" varchar(255), "description" text, "max_size" integer, "property_type" varchar CHECK( "property_type" IN ('SPF','DRIVER') ) NOT NULL, "elements_structure" text)`,
     );
     await queryRunner.query(
       `INSERT INTO "container_property_definitions"("system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure") SELECT "system_id", "version", "file_system_id", "property_id", "name", "description", "max_size", "property_type", "elements_structure" FROM "temporary_container_property_definitions"`,
