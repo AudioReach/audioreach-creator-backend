@@ -105,7 +105,7 @@ export const UseCaseQueryMappers = {
       | 'sourcePortSystemId'
       | 'destinationPortSystemId'
       | 'linkType'
-    > & {dataLinkSystemId?: number | null},
+    > & {dataLinkSystemId: number | null},
   ): SubsystemDataLinkReadModel {
     return {
       systemId: dl.systemId,

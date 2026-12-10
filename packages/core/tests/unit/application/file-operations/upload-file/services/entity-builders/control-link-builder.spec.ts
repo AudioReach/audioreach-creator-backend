@@ -391,7 +391,7 @@ describe('ControlLinkBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should skip control link when peer1 module mapping fails', async () => {
+      it('should fail the build when peer1 module mapping fails', async () => {
         mockForeignKeyMapper.getSpfModuleSystemId = jest
           .fn()
           .mockImplementation(() => {
@@ -410,23 +410,15 @@ describe('ControlLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildControlLinks(
-          controlLinkProperties,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildControlLinks(controlLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Control link 0x65:1 <-> 0x66:2: Module mapping not found',
         );
-
-        expect(result.controlLinks).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'control_link_conversion_failed',
-            description: expect.stringContaining(
-              'Failed to convert control link',
-            ),
-          }),
-        );
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
 
-      it('should skip control link when control port mapping fails', async () => {
+      it('should fail the build when control port mapping fails', async () => {
         mockForeignKeyMapper.getControlPortSystemId = jest
           .fn()
           .mockImplementation(() => {
@@ -445,56 +437,11 @@ describe('ControlLinkBuilder', () => {
           },
         ];
 
-        const result = await builder.buildControlLinks(
-          controlLinkProperties,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          builder.buildControlLinks(controlLinkProperties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Control link 0x65:1 <-> 0x66:2: Port mapping not found',
         );
-
-        expect(result.controlLinks).toHaveLength(0);
-      });
-
-      it('should continue processing after a conversion failure', async () => {
-        let callCount = 0;
-        mockForeignKeyMapper.getSpfModuleSystemId = jest
-          .fn()
-          .mockImplementation((...args: any[]) => {
-            callCount++;
-            if (callCount === 1) {
-              throw new Error('First link fails');
-            }
-            // Return valid system IDs for other calls
-            const instanceId = args[0] as any;
-            return asSystemId(instanceId.valueOf() * 10);
-          }) as any;
-
-        const controlLinkProperties: ControlLinkProperty[] = [
-          {
-            peer1InstanceId: 101,
-            peer2InstanceId: 102,
-            peer1PortId: 1,
-            peer2PortId: 2,
-            intents: [1001],
-            heapId: 5,
-            isInterGraph: false,
-          },
-          {
-            peer1InstanceId: 103,
-            peer2InstanceId: 104,
-            peer1PortId: 3,
-            peer2PortId: 4,
-            intents: [1002],
-            heapId: 6,
-            isInterGraph: true,
-          },
-        ];
-
-        const result = await builder.buildControlLinks(
-          controlLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(result.controlLinks).toHaveLength(1);
-        expect(result.controlLinks[0].heapId).toBe(6);
       });
     });
 
@@ -595,33 +542,6 @@ describe('ControlLinkBuilder', () => {
         expect(mockIdGenerator.getNextId).toHaveBeenCalledWith(
           TEST_FILE_SYSTEM_ID,
         );
-      });
-
-      it('should not call idGenerator when all links fail conversion', async () => {
-        mockForeignKeyMapper.getSpfModuleSystemId = jest
-          .fn()
-          .mockImplementation(() => {
-            throw new Error('Mapping failed');
-          }) as any;
-
-        const controlLinkProperties: ControlLinkProperty[] = [
-          {
-            peer1InstanceId: 101,
-            peer2InstanceId: 102,
-            peer1PortId: 1,
-            peer2PortId: 2,
-            intents: [1001],
-            heapId: 5,
-            isInterGraph: false,
-          },
-        ];
-
-        await builder.buildControlLinks(
-          controlLinkProperties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
     });
 

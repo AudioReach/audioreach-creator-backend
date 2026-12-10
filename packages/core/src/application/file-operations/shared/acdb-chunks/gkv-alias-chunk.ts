@@ -27,4 +27,9 @@ export class GkvAliasChunk extends BaseChunk {
   getAlias(kvpl: KeyValuePairList): GkvAliasEntry | undefined {
     return this.aliasMap.get(this.toKey(kvpl));
   }
+
+  /** Every alias keyed by its GKV, in the order the GKVs were first stored. */
+  entries(): Array<{key: string; entry: GkvAliasEntry}> {
+    return [...this.aliasMap].map(([key, entry]) => ({key, entry}));
+  }
 }

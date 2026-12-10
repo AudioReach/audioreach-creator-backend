@@ -15,11 +15,11 @@ export interface VcpmModuleParameterDefinitionRow extends EntityBaseRow {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize: number | null;
   pidType: string;
   isPersistent: boolean;
   isReadOnly: boolean;
-  deprecated?: boolean | null;
+  deprecated: boolean | null;
   toolPolicies?: string;
   elementsStructure: string; // JSON
   copySrcParamNaturalId?: number;
@@ -55,6 +55,7 @@ export const VcpmModuleParameterDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       pidType: {
         type: 'varchar',

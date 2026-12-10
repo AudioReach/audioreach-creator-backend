@@ -176,6 +176,7 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
           destinationNodeSystemId: segment.destinationNodeSystemId,
           sourcePortSystemId: segment.sourcePortSystemId,
           destinationPortSystemId: segment.destinationPortSystemId,
+          dataLinkSystemId: segment.dataLinkSystemId,
         }),
       ];
     });

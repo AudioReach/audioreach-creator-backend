@@ -19,6 +19,7 @@ const noQueryServicesInCommandHandler = require('./no-query-services-in-command-
 const handlerMustImplementInterface = require('./handler-must-implement-interface.cjs');
 const noSystemIdInLogDescription = require('./no-system-id-in-log-description.cjs');
 const issuesThroughRenderer = require('./issues-through-renderer.cjs');
+const noOptionalNullableProperty = require('./no-optional-nullable-property.cjs');
 
 export default {
   rules: {
@@ -35,5 +36,6 @@ export default {
     'handler-must-implement-interface': handlerMustImplementInterface,
     'no-system-id-in-log-description': noSystemIdInLogDescription,
     'issues-through-renderer': issuesThroughRenderer,
+    'no-optional-nullable-property': noOptionalNullableProperty,
   },
 };

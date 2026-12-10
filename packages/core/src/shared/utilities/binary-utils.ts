@@ -134,6 +134,15 @@ export class BinaryUtils {
     view.setUint8(offset, value);
   }
 
+  /** Whether two byte arrays hold the same bytes. */
+  static bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+    if (a.length !== b.length) return false;
+    for (const [i, byte] of a.entries()) {
+      if (byte !== b[i]) return false;
+    }
+    return true;
+  }
+
   /**
    * Convert a number to hexadecimal string with 0x prefix.
    * Useful for logging and debugging binary data.

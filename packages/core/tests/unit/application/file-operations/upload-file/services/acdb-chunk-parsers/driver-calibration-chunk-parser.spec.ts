@@ -377,8 +377,8 @@ describe('DriverCalibrationChunkParser', () => {
   });
 
   describe('Error Handling', () => {
-    it('should continue parsing after individual module entry failure', () => {
-      // Create malformed data that will cause parsing error for first module
+    it('should fail when a module lookup entry is unreadable', () => {
+      // Malformed LUT: the first module entry points outside the key table
       const keyTableData = createKeyTableBuffer([1]);
       const ckvLutData = createCkvLookupTableBuffer(1, [
         {calKeyValues: [100], offsetCalDef: 0, offsetCalDot: 0},
@@ -405,12 +405,9 @@ describe('DriverCalibrationChunkParser', () => {
         ]),
       };
 
-      const result = parser.parse(context);
-
-      // Should log warning but not throw
-      expect(mockLogger.logWarn).toHaveBeenCalled();
-      // Result should still be valid (empty in this case due to error)
-      expect(result.chunkType).toBe('DRIVER_CALIBRATION_DATA');
+      expect(() => parser.parse(context)).toThrow(
+        'Driver calibration module lookup entry 0 at offset 0x4 is unreadable',
+      );
     });
   });
 });

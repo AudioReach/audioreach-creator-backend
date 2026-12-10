@@ -36,7 +36,6 @@ import type {
   PersistedSwitch,
   PersistedSwitchMetaLink,
 } from '../../shared/awsp-serializers/v1/ui-metadata/index.js';
-import type {Logger} from '../../../../shared/types/logger.interface.js';
 import {
   USECASE_TYPE,
   type UsecaseType,
@@ -51,12 +50,9 @@ import {v4 as uuidv4} from 'uuid';
  * Reconstructs UiMetadata from DownloadEntities for .awsp file generation.
  */
 export class UiMetadataBuilder {
-  constructor(private readonly logger?: Logger) {}
-
   build(entities: DownloadEntities): UiMetadata {
     const {payloadMap, moduleUiPersistenceMap} = this.buildPayloadMap(
       entities.uiModules ?? [],
-      entities.keyDefinitions ?? [],
     );
 
     const metadata = new UiMetadata();
@@ -80,39 +76,27 @@ export class UiMetadataBuilder {
       entities.uiFileExtras,
       entities.uiModules ?? [],
     );
-    if (entities.uiFileExtras?.uiSrsMetadataJson) {
-      try {
-        metadata.srsMetadata = JSON.parse(
-          entities.uiFileExtras.uiSrsMetadataJson,
-        ) as typeof metadata.srsMetadata;
-      } catch (error) {
-        this.logger?.logWarn({
-          component: 'UiMetadataBuilder',
-          eventName: 'parseSrsMetadata',
-          description: `Failed to parse uiSrsMetadataJson — srsMetadata will be omitted`,
-          error: error instanceof Error ? error : new Error(String(error)),
-          tag: 'download-file',
-        });
-      }
+    const srsJson = entities.uiFileExtras?.uiSrsMetadataJson;
+    if (srsJson !== undefined) {
+      metadata.srsMetadata = parseStoredJson(
+        srsJson,
+        'ui-metadata srsMetadata',
+      ) as typeof metadata.srsMetadata;
     }
     return metadata;
   }
 
-  private buildPayloadMap(
-    uiModules: UiModuleDownloadModel[],
-    keyDefs: KeyDefinitionDownloadModel[],
-  ): {
+  private buildPayloadMap(uiModules: UiModuleDownloadModel[]): {
     payloadMap: UiPayloadMapEntry[];
     moduleUiPersistenceMap: Map<number, UiCalViewUiPersistence[]>;
   } {
     const payloadMap: UiPayloadMapEntry[] = [];
     const moduleUiPersistenceMap = new Map<number, UiCalViewUiPersistence[]>();
-    const valueIdToKeyId = this.buildValueIdToKeyIdMap(keyDefs);
-
     for (const mod of uiModules) {
-      const calViews = mod.ckvs.map(ckv =>
-        this.buildCalView(ckv, payloadMap, valueIdToKeyId),
-      );
+      const calViews = mod.ckvs.flatMap(ckv => {
+        const calView = this.buildCalView(ckv, payloadMap);
+        return calView ? [calView] : [];
+      });
       if (calViews.length > 0) {
         moduleUiPersistenceMap.set(mod.systemId, calViews);
       }
@@ -121,43 +105,33 @@ export class UiMetadataBuilder {
     return {payloadMap, moduleUiPersistenceMap};
   }
 
-  private buildValueIdToKeyIdMap(
-    keyDefs: KeyDefinitionDownloadModel[],
-  ): Map<number, number> {
-    const map = new Map<number, number>();
-    for (const kd of keyDefs) {
-      for (const v of kd.values) {
-        map.set(v.valueNaturalId, kd.keyNaturalId);
-      }
-    }
-    return map;
-  }
-
   private buildCalView(
     ckv: UiCkvDownloadModel,
     payloadMap: UiPayloadMapEntry[],
-    valueIdToKeyId: Map<number, number>,
-  ): UiCalViewUiPersistence {
-    const calView = new UiCalViewUiPersistence();
-
-    const payloadId = uuidv4();
-    const entry = new UiPayloadMapEntry();
-    entry.id = payloadId;
-    if (ckv.uiPersistence === null) {
-      entry.data = '';
-    } else if (ckv.uiPersistence.length === 0) {
+  ): UiCalViewUiPersistence | undefined {
+    // Upload stores a payload only for CKVs the source gave a cal view (payloadId is
+    // required there), so a null payload means the source had no cal view: write none.
+    if (ckv.uiPersistence === null) return undefined;
+    if (ckv.uiPersistence.length === 0) {
       throw new Error(
         `CKV systemId=${ckv.ckvSystemId} has a non-null but empty uiPersistence buffer`,
       );
-    } else {
-      entry.data = Buffer.from(ckv.uiPersistence).toString('base64');
     }
+    const calView = new UiCalViewUiPersistence();
+    const payloadId = uuidv4();
+    const entry = new UiPayloadMapEntry();
+    entry.id = payloadId;
+    entry.data = Buffer.from(ckv.uiPersistence).toString('base64');
     payloadMap.push(entry);
     calView.payloadId = payloadId;
 
+    if (ckv.keyIds.length !== ckv.valueIds.length) {
+      throw new Error(
+        `CKV systemId=${ckv.ckvSystemId}: ${ckv.keyIds.length} key ids but ${ckv.valueIds.length} value ids`,
+      );
+    }
     if (ckv.valueIds.length > 0) {
-      const keyIds = ckv.valueIds.map(vid => valueIdToKeyId.get(vid) ?? 0);
-      calView.calKeyValue = this.buildKeyValueString(keyIds, ckv.valueIds);
+      calView.calKeyValue = this.buildKeyValueString(ckv.keyIds, ckv.valueIds);
     }
 
     return calView;
@@ -170,15 +144,23 @@ export class UiMetadataBuilder {
     return uiUsecases.map(uc => {
       const usecase = new UiUsecase();
       usecase.keyValue = this.buildKeyValueString(uc.keyIds, uc.valueIds);
-      usecase.aliasId = uc.aliasNaturalId
-        ? `0x${uc.aliasNaturalId.toString(16).toUpperCase().padStart(8, '0')}`
-        : undefined;
-      usecase.aliasName = uc.aliasName || undefined;
+      usecase.aliasId =
+        uc.aliasNaturalId !== undefined
+          ? `0x${uc.aliasNaturalId.toString(16).toUpperCase().padStart(8, '0')}`
+          : undefined;
+      usecase.aliasName = uc.aliasName;
       usecase.categoryName = uc.categoryName;
       usecase.type = mapUsecaseTypeToAwspType(uc.type);
-      usecase.orderedKeys = uc.orderedKeys
-        ? (JSON.parse(uc.orderedKeys) as Array<{id: number}>)
-        : [];
+      // Stored as [{naturalId}] by upload; written back as [{id}], only when stored.
+      usecase.orderedKeys =
+        uc.orderedKeys !== undefined
+          ? (
+              parseStoredJson(
+                uc.orderedKeys,
+                `Usecase systemId=${uc.systemId} orderedKeys`,
+              ) as Array<{naturalId: number}>
+            ).map(k => ({id: k.naturalId}))
+          : undefined;
       usecase.reviewedAt = uc.reviewedAt ?? undefined;
       return usecase;
     });
@@ -193,10 +175,18 @@ export class UiMetadataBuilder {
       subgraph.id = sg.subgraphNaturalId;
       subgraph.name = sg.name;
       subgraph.reviewedAt = sg.reviewedAt ?? undefined;
-      // supportedKeyValues: reconstruct from sgkvValueIds grouped by SGKV
-      // For now emit empty — SGKV grouping requires knowing which valueIds belong to which SGKV entry
-      // This is a known limitation: we store flat valueIds, not per-SGKV groups
-      subgraph.supportedKeyValues = [];
+      // supportedKeyValues is carried verbatim from upload; absent stays absent.
+      if (sg.supportedKeyValues !== undefined) {
+        try {
+          subgraph.supportedKeyValues = JSON.parse(
+            sg.supportedKeyValues,
+          ) as Array<{keyValue: string}>;
+        } catch (error) {
+          throw new Error(
+            `Subgraph 0x${sg.subgraphNaturalId.toString(16)}: stored supportedKeyValues is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       return subgraph;
     });
   }
@@ -209,7 +199,7 @@ export class UiMetadataBuilder {
       const module = new UiModule();
       module.definitionId = mod.definitionNaturalId;
       module.instanceId = mod.instanceNaturalId;
-      module.aliasName = mod.aliasName || undefined;
+      module.aliasName = mod.aliasName;
       module.reviewedAt = mod.reviewedAt ?? undefined;
       module.calViewUiPersistences =
         moduleUiPersistenceMap.get(mod.systemId) ?? [];
@@ -252,14 +242,12 @@ export class UiMetadataBuilder {
     uiModules: UiModuleDownloadModel[],
   ): UiSwitch[] {
     const raw = fileExtras?.uiSwitchesJson;
-    if (!raw) return [];
+    if (raw === undefined) return [];
 
-    let storedSwitches: PersistedSwitch[];
-    try {
-      storedSwitches = JSON.parse(raw) as PersistedSwitch[];
-    } catch {
-      return [];
-    }
+    const storedSwitches = parseStoredJson(
+      raw,
+      'ui-metadata switches',
+    ) as PersistedSwitch[];
 
     // Build live set from current DB state
     const liveSystemIds = new Set(uiModules.map(m => m.systemId));
@@ -415,5 +403,16 @@ function mapUsecaseTypeToAwspType(t: UsecaseType): AwspUsecaseType {
       return AWSP_USECASE_TYPE.Island;
     default:
       return AWSP_USECASE_TYPE.Linked;
+  }
+}
+
+/** Parse JSON the upload stored. A parse error means the DB is corrupt: fail the save. */
+function parseStoredJson(json: string, what: string): unknown {
+  try {
+    return JSON.parse(json) as unknown;
+  } catch (error) {
+    throw new Error(
+      `Save: stored ${what} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }

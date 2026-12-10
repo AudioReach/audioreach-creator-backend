@@ -20,6 +20,8 @@ import type {
  * The subgraph pairs to emit come from usecaseData.subgraphPairs.
  * The actual data/control links come from subgraphPairs (cross-subgraph links
  * that are not InterUsecase type, stored during upload from SubgraphPairDataChunk).
+ * Each stored (src, dst) group goes to pair src->dst when listed, else to
+ * dst->src when that is listed, so no link is written into two pairs.
  *
  * Pairs with no data links AND no control links are omitted (matching reference behavior).
  */
@@ -60,10 +62,13 @@ export function buildSubgraphPairDataChunk(
   for (const {srcId, dstId} of uniquePairs) {
     const key = `${srcId}:${dstId}`;
     const revKey = `${dstId}:${srcId}`;
-    // Check both directions: the stored source/dest subgraph may be swapped
-    // relative to the SCLU pair direction.
+    // Uploaded links are stored in their SCLU pair's direction. Links whose
+    // stored direction is not a listed pair (e.g. created in the designer)
+    // fall back to the reverse pair. Each stored group is emitted into exactly
+    // one pair: when both A->B and B->A are listed, each takes only its own
+    // links, so no link is duplicated into the reverse pair.
     const fwd = pairsByKey.get(key);
-    const rev = pairsByKey.get(revKey);
+    const rev = seenPairs.has(revKey) ? undefined : pairsByKey.get(revKey);
 
     const dataLinks: DataLink[] = [
       ...(fwd?.dataLinks.map(dl => ({
@@ -89,7 +94,7 @@ export function buildSubgraphPairDataChunk(
         peer2InstanceId: cl.peer2InstanceNaturalId,
         peer2PortId: cl.peer2PortNaturalId,
         isInterGraph: false,
-        heapId: cl.heapId ?? 1,
+        heapId: cl.heapId,
         intents: cl.intentIds,
       })) ?? []),
       ...(rev?.controlLinks.map(cl => ({
@@ -98,7 +103,7 @@ export function buildSubgraphPairDataChunk(
         peer2InstanceId: cl.peer2InstanceNaturalId,
         peer2PortId: cl.peer2PortNaturalId,
         isInterGraph: false,
-        heapId: cl.heapId ?? 1,
+        heapId: cl.heapId,
         intents: cl.intentIds,
       })) ?? []),
     ];

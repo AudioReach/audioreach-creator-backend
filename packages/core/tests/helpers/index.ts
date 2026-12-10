@@ -59,3 +59,6 @@ export {
 
 // Batch read results
 export {batchOf, notFoundBatch} from './batch-read.js';
+
+// Download file header fixture
+export {makeFileHeader} from './download-file-header.js';

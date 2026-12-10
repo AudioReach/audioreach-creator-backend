@@ -33,7 +33,7 @@ export interface DriverPropertyDefinitionData {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   propertyStructure: string;
 }
 

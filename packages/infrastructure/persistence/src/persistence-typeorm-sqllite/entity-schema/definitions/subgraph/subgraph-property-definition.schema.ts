@@ -15,11 +15,11 @@ export interface SubgraphPropertyBase {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize: number | null;
   propertyType: PropertyType;
   elementsStructure: string; // JSON
   isVoice: boolean;
-  categoryName?: string | null;
+  categoryName: string | null;
 }
 
 export interface SubgraphPropertyRow
@@ -56,6 +56,7 @@ export const SubgraphPropertyDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       propertyType: {
         type: 'simple-enum',

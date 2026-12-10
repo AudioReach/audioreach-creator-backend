@@ -4,6 +4,7 @@
  */
 
 import {describe, it, expect} from '@jest/globals';
+import {makeFileHeader} from '../../../../helpers/index.js';
 import {AcdbFileSerializer} from '../../../../../src/application/file-operations/download-file/services/acdb-file-serializer.js';
 import type {DownloadEntities} from '../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import {DriverCalibrationChunkParser} from '../../../../../src/application/file-operations/upload-file/services/acdb-chunk-parsers/driver-calibration-chunk-parser.js';
@@ -33,7 +34,9 @@ describe('Driver Calibration Download Integration', () => {
     const payload2 = new Uint8Array([0xca, 0xfe, 0xba, 0xbe]);
 
     const entities: DownloadEntities = {
+      fileHeader: makeFileHeader(),
       headerMetadata: {
+        headerVersion: 1,
         version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
         codecInfos: [],
         modifiedDate: 0,
@@ -163,7 +166,9 @@ describe('Driver Calibration Download Integration', () => {
 
   it('emits no driver calibration chunks when driverCalibrationData is empty', async () => {
     const entities: DownloadEntities = {
+      fileHeader: makeFileHeader(),
       headerMetadata: {
+        headerVersion: 1,
         version: {major: 1, minor: 0, revision: 0, cplInfo: 0},
         codecInfos: [],
         modifiedDate: 0,

@@ -608,6 +608,14 @@ export default [
     rules: {'no-restricted-imports': ['error', noResultInPersistence]},
   },
 
+  // Persistence types: a nullable column is `prop: T | null`, never
+  // `prop?: T | null`. TypeORM reads NULL as null; read mappers turn it into
+  // undefined for the domain (row null -> `?? undefined` -> domain undefined).
+  {
+    files: ['packages/infrastructure/persistence/src/**/*.ts'],
+    rules: {'custom/no-optional-nullable-property': 'error'},
+  },
+
   // Prettier integration - must be last
   prettierConfig,
 ];

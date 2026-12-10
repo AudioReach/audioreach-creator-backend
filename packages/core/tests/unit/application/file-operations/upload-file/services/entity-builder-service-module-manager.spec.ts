@@ -241,7 +241,7 @@ describe('EntityBuilderService - buildModuleManagerData', () => {
         expect(result).toHaveLength(0);
       });
 
-      it('should skip processor when processor mapping not found', async () => {
+      it('should fail when processor mapping not found', async () => {
         const parsedAcdb = new ParsedAcdb();
         const mmgrChunk: ModuleManagerChunk = {
           chunkType: 'MODULE_MANAGER',
@@ -260,16 +260,14 @@ describe('EntityBuilderService - buildModuleManagerData', () => {
           undefined,
         );
 
-        const result = await service.buildModuleManagerData(
-          parsedAcdb,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          service.buildModuleManagerData(parsedAcdb, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Module manager: processor 0x64 is not in the AWSP processor definitions',
         );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should skip module when module definition mapping not found', async () => {
+      it('should fail when module definition mapping not found', async () => {
         const parsedAcdb = new ParsedAcdb();
         const mmgrChunk: ModuleManagerChunk = {
           chunkType: 'MODULE_MANAGER',
@@ -291,16 +289,14 @@ describe('EntityBuilderService - buildModuleManagerData', () => {
           undefined,
         );
 
-        const result = await service.buildModuleManagerData(
-          parsedAcdb,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          service.buildModuleManagerData(parsedAcdb, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Module manager: module 0xc8 on processor 0x64 is not in the AWSP module definitions',
         );
-
-        expect(result).toHaveLength(0);
-        expect(mockLogger.logWarn).toHaveBeenCalled();
       });
 
-      it('should continue processing after skipping invalid entries', async () => {
+      it('should stop at the first unresolved module', async () => {
         const parsedAcdb = new ParsedAcdb();
         const mmgrChunk: ModuleManagerChunk = {
           chunkType: 'MODULE_MANAGER',
@@ -323,20 +319,18 @@ describe('EntityBuilderService - buildModuleManagerData', () => {
         mockForeignKeyMapper.getModuleDefinitionSystemId.mockImplementation(
           (processorId: any, moduleId: any) => {
             const modId = Number(moduleId);
-            if (modId === 200) return undefined; // This will be skipped
+            if (modId === 200) return undefined; // Fails the build
             if (modId === 201) return 2001 as any;
             return undefined;
           },
         );
 
-        const result = await service.buildModuleManagerData(
-          parsedAcdb,
-          TEST_FILE_SYSTEM_ID,
+        await expect(
+          service.buildModuleManagerData(parsedAcdb, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow(
+          'Module manager: module 0xc8 on processor 0x64 is not in the AWSP module definitions',
         );
-
-        expect(result).toHaveLength(1); // Only module 201 succeeds
-        expect(result[0].moduleDefinitionSystemId).toBe(2001);
-        expect(mockLogger.logWarn).toHaveBeenCalled();
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
       });
     });
   });
