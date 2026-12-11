@@ -4,6 +4,7 @@
  */
 
 import type {EntityManager} from 'typeorm';
+import {In} from 'typeorm';
 import type {
   BatchRead,
   FailedEntity,
@@ -20,9 +21,11 @@ import type {
   UsecaseChangeDescriptor,
   UsecaseFilteredTopologyData,
   SubsystemFilterEntry,
+  ChangeStatus,
 } from '@arc/core';
 import {
   CHANGE_OPERATION,
+  CHANGE_STATUS,
   FAILED_ENTITY_REASON,
   ENTITY_TYPE,
   READ_MODE,
@@ -34,6 +37,7 @@ import {inRequestOrder} from '../../utils/in-request-order.js';
 import {withCommittedFallback} from '../../utils/with-committed-fallback.js';
 import {resolveActiveSessionId} from '../shared/session-resolver.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
+import {EditActionSchema} from '../../entity-schema/edit-session/edit-action.schema.js';
 import {USECASE_PARAM_FILTER} from './usecase-param-filter.js';
 import {UseCaseQueryMappers} from './usecase-query-mappers.js';
 import {
@@ -288,6 +292,7 @@ export class DbUseCaseQueryService implements UseCaseQueryService {
       afterDataLinks,
       beforeControlLinks,
       afterControlLinks,
+      pendingActions,
     ] = await Promise.all([
       this.usecaseFetcher.getUsecases(fileSystemId, null, usecaseIds),
       this.usecaseFetcher.getUsecases(fileSystemId, sessionId, usecaseIds),
@@ -295,7 +300,19 @@ export class DbUseCaseQueryService implements UseCaseQueryService {
       this.linkFetcher.loadDataLinkRows(fileSystemId, sessionId),
       this.linkFetcher.loadControlLinkRows(fileSystemId, null),
       this.linkFetcher.loadControlLinkRows(fileSystemId, sessionId),
+      sessionId === null
+        ? []
+        : this.manager.getRepository(EditActionSchema).find({
+            select: ['aggregateId', 'changeStatus'],
+            where: {sessionId, aggregateId: In(usecaseIds)},
+          }),
     ]);
+    const changeStatuses = new Map<number, ChangeStatus>();
+    for (const action of pendingActions) {
+      if (changeStatuses.get(action.aggregateId) !== CHANGE_STATUS.Unstaged) {
+        changeStatuses.set(action.aggregateId, action.changeStatus);
+      }
+    }
     const gkvDefsByValueId = await this.getGkvDefsByValueId(
       [...beforeUsecases, ...afterUsecases],
       fileSystemId,
@@ -325,7 +342,13 @@ export class DbUseCaseQueryService implements UseCaseQueryService {
       const before = beforeSnapshots.get(change.systemId) ?? null;
       const after = afterSnapshots.get(change.systemId) ?? null;
       this.assertSnapshotBoundary(change, before, after);
-      return {...change, before, after};
+      return {
+        ...change,
+        changeStatus:
+          changeStatuses.get(change.systemId) ?? CHANGE_STATUS.Unstaged,
+        before,
+        after,
+      };
     });
     return details;
   }

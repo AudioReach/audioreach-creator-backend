@@ -4,7 +4,11 @@
  */
 
 import {z} from 'zod';
-import {CHANGE_OPERATION, SOURCE} from '../../../shared/change-vocabulary.js';
+import {
+  CHANGE_OPERATION,
+  CHANGE_STATUS,
+  SOURCE,
+} from '../../../shared/change-vocabulary.js';
 import type {
   UsecaseChangeDetails,
   UsecaseChangeSnapshot,
@@ -41,6 +45,11 @@ export const UsecaseChangeDetailsDtoSchema = z.object({
     CHANGE_OPERATION.Delete,
   ]),
   source: z.enum([SOURCE.Manual, SOURCE.DiffTool, SOURCE.AutoRouting]),
+  changeStatus: z
+    .enum([CHANGE_STATUS.Staged, CHANGE_STATUS.Unstaged])
+    .describe(
+      'STAGED when every pending change for this usecase is staged; otherwise UNSTAGED and requires staging before commit',
+    ),
   before: UsecaseChangeSnapshotDtoSchema.nullable(),
   after: UsecaseChangeSnapshotDtoSchema.nullable(),
 });
@@ -76,6 +85,7 @@ export function mapUsecaseChangeDetails(
     changeId: String(change.changeId),
     operation: change.operation,
     source: change.source,
+    changeStatus: change.changeStatus,
     before: mapSnapshot(change.before),
     after: mapSnapshot(change.after),
   };
