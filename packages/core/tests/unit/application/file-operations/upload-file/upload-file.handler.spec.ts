@@ -1,0 +1,185 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals';
+import {UploadFileHandler} from '../../../../../src/application/file-operations/upload-file/upload-file.handler.js';
+import type {UploadFileCommand} from '../../../../../src/application/file-operations/upload-file/upload-file.command.js';
+import {UploadFileOrchestrator} from '../../../../../src/application/file-operations/upload-file/services/upload-file-orchestrator.js';
+import {IssueRenderer} from '../../../../../src/application/issues/issue-renderer.js';
+import type {Issue} from '../../../../../src/application/issues/issue.js';
+import type {IssueFact} from '../../../../../src/domain/issues/issue-fact.js';
+import {Result} from '../../../../../src/application/shared/result/result.js';
+import type {UnitOfWork} from '../../../../../src/application/ports/persistence/unit-of-work.js';
+import {FILE_OPEN_STATUS} from '../../../../../src/domain/entities/usecase-data/project/arc-db-file.js';
+import {
+  IssueCategory,
+  IssueSeverity,
+} from '../../../../../src/shared/issues/severity.js';
+
+const FILE_SYSTEM_ID = 7;
+
+function renderedIssue(
+  code: string,
+  category: string,
+  severity: string,
+  uploadIssueKey: string,
+): Issue {
+  return {
+    code,
+    severity,
+    category,
+    message: `${code} message`,
+    relatedEntities: {},
+    params: {uploadIssueKey},
+    fixOptions: [],
+  } as unknown as Issue;
+}
+
+const ERROR_ISSUE = renderedIssue(
+  'ARC-LINK-006',
+  IssueCategory.Blocking,
+  IssueSeverity.Error,
+  'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+);
+const DATA_LOSS_ISSUE = renderedIssue(
+  'ARC-INSERT-MOD-001',
+  IssueCategory.DataLoss,
+  IssueSeverity.Fatal,
+  'ARC-INSERT-MOD-001:0x00004001',
+);
+const FACTS = [{code: 'ARC-LINK-006'}] as unknown as IssueFact[];
+
+describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
+  let projectRepo: {
+    createOfflineProject: jest.Mock;
+    updateFileStatus: jest.Mock;
+    updateFileHeader: jest.Mock;
+    updateFileUiMetadataExtras: jest.Mock;
+    deleteProject: jest.Mock;
+  };
+  let uow: UnitOfWork;
+  const command = {
+    acdb: {name: 'demo.acdb', path: '/tmp/demo.acdb'},
+    awsp: {name: 'demo.awsp', path: '/tmp/demo.awsp'},
+  } as unknown as UploadFileCommand;
+
+  function mockUpload(
+    uploadIssueFacts: IssueFact[],
+    legacyInsertFailureIssues: unknown[],
+  ): void {
+    jest
+      .spyOn(UploadFileOrchestrator.prototype, 'orchestrate')
+      .mockResolvedValue({
+        success: uploadIssueFacts.length === 0,
+        issues: [],
+        uploadIssueFacts,
+        legacyInsertFailureIssues,
+        headerData: undefined,
+        uiSwitchesJson: undefined,
+        uiSrsMetadataJson: undefined,
+      } as never);
+  }
+
+  function newHandler(): UploadFileHandler {
+    return new UploadFileHandler(uow, {} as never, {} as never, {} as never);
+  }
+
+  beforeEach(() => {
+    projectRepo = {
+      createOfflineProject: jest.fn().mockResolvedValue(
+        Result.ok({
+          project: {systemId: 1, name: 'demo', description: 'd'},
+          file: {systemId: FILE_SYSTEM_ID},
+        } as never) as never,
+      ),
+      updateFileStatus: jest.fn().mockResolvedValue(undefined as never),
+      updateFileHeader: jest.fn().mockResolvedValue(undefined as never),
+      updateFileUiMetadataExtras: jest
+        .fn()
+        .mockResolvedValue(undefined as never),
+      deleteProject: jest.fn().mockResolvedValue(undefined as never),
+    };
+    uow = {
+      startTransaction: jest.fn().mockResolvedValue(undefined as never),
+      commit: jest.fn().mockResolvedValue(undefined as never),
+      rollback: jest.fn().mockResolvedValue(undefined as never),
+      isInTransaction: jest.fn().mockReturnValue(false),
+      getProjectRepository: jest.fn().mockReturnValue(projectRepo),
+    } as unknown as UnitOfWork;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('renders the upload issue facts without reads and stores the rendered issues with READY', async () => {
+    mockUpload(FACTS, []);
+    const render = jest
+      .spyOn(IssueRenderer, 'renderWithoutReads')
+      .mockReturnValue([ERROR_ISSUE] as never);
+
+    const result = await newHandler().handle(command);
+
+    expect(render).toHaveBeenCalledWith(FACTS);
+    expect(projectRepo.updateFileStatus).toHaveBeenCalledWith(
+      FILE_SYSTEM_ID,
+      FILE_OPEN_STATUS.Ready,
+      [ERROR_ISSUE],
+    );
+    expect(result.openStatus).toBe(FILE_OPEN_STATUS.Ready);
+    expect(result.issues).toEqual([ERROR_ISSUE]);
+  });
+
+  it('sets PENDING_DATA_LOSS_ACK when a rendered issue is DATA_LOSS', async () => {
+    mockUpload(FACTS, []);
+    jest
+      .spyOn(IssueRenderer, 'renderWithoutReads')
+      .mockReturnValue([ERROR_ISSUE, DATA_LOSS_ISSUE] as never);
+
+    const result = await newHandler().handle(command);
+
+    expect(projectRepo.updateFileStatus).toHaveBeenCalledWith(
+      FILE_SYSTEM_ID,
+      FILE_OPEN_STATUS.PendingDataLossAck,
+      [ERROR_ISSUE, DATA_LOSS_ISSUE],
+    );
+    expect(result.openStatus).toBe(FILE_OPEN_STATUS.PendingDataLossAck);
+  });
+
+  it('stores nothing and sets READY when the upload found no issues', async () => {
+    mockUpload([], []);
+
+    const result = await newHandler().handle(command);
+
+    expect(projectRepo.updateFileStatus).toHaveBeenCalledWith(
+      FILE_SYSTEM_ID,
+      FILE_OPEN_STATUS.Ready,
+      [],
+    );
+    expect(result.issues).toBeUndefined();
+  });
+
+  // Bridge test: delete it with the bridge in the Type 3 issue facts chapter (Task 41+).
+  it('stores legacy insert failures after the rendered issues', async () => {
+    const legacy = {
+      code: 'ARC-INSERT-MOD-001',
+      message: 'refused',
+      severity: IssueSeverity.Fatal,
+      category: IssueCategory.DataLoss,
+    };
+    mockUpload(FACTS, [legacy]);
+    jest
+      .spyOn(IssueRenderer, 'renderWithoutReads')
+      .mockReturnValue([ERROR_ISSUE] as never);
+
+    await newHandler().handle(command);
+
+    expect(projectRepo.updateFileStatus).toHaveBeenCalledWith(
+      FILE_SYSTEM_ID,
+      FILE_OPEN_STATUS.PendingDataLossAck,
+      [ERROR_ISSUE, legacy],
+    );
+  });
+});

@@ -9,8 +9,8 @@ import type {
   FileOpenStatus,
 } from '../../../../../domain/entities/usecase-data/project/arc-db-file.js';
 import type {Project} from '../../../../../domain/entities/usecase-data/project/project.js';
-import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
 import type {Result} from '../../../../shared/result/result.js';
+import type {Issue} from '../../../../issues/issue.js';
 import type {ModulePortStrategy} from '../../../../../domain/entities/common/enums/module-port-strategy.js';
 
 export interface ProjectCreationResult {
@@ -43,14 +43,23 @@ export interface ProjectRepository {
   ): Promise<Result<ProjectCreationResult>>;
 
   /**
-   * Update open_status and data_loss_issues for a file after bulk-insert.
-   * Always called by the upload handler after Phase 2, regardless of whether
-   * there are data loss issues. Transitions the file out of LOADING state.
+   * Sets the file's open status and replaces its stored upload issues
+   * (`files.upload_issues`, §5.9.2); an empty list stores null.
    */
   updateFileStatus(
     fileSystemId: number,
     openStatus: FileOpenStatus,
-    dataLossIssues: ValidationIssue[],
+    uploadIssues: readonly Issue[],
+  ): Promise<void>;
+
+  /**
+   * Removes the one stored upload issue whose `params.uploadIssueKey` matches
+   * (§5.9.3), writes the rest back (null when empty), and sets the file to
+   * READY when no DATA_LOSS issue is left. Changes nothing for an unknown key.
+   */
+  removeUploadIssue(
+    fileSystemId: number,
+    uploadIssueKey: string,
   ): Promise<void>;
 
   projectExists(systemId: number): Promise<boolean>;

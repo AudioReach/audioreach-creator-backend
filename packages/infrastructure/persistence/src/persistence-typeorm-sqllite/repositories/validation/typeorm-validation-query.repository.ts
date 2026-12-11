@@ -7,7 +7,7 @@ import type {DataSource} from 'typeorm';
 import type {
   ValidationQueryRepository,
   ValidationPreferences,
-  ValidationIssue,
+  Issue,
   UseCase,
   Subgraph,
   DataLink,
@@ -207,20 +207,18 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
       .catch(() => EMPTY_PREFERENCES);
   }
 
-  async findStoredDataLossIssues(
-    fileSystemId: number,
-  ): Promise<ValidationIssue[]> {
+  async findStoredUploadIssues(fileSystemId: number): Promise<Issue[]> {
     const row = await this.dataSource
       .getRepository<ArcDbFileRow>(ArcDbFileSchema)
       .findOne({
         where: {systemId: fileSystemId},
-        select: ['dataLossIssues'],
+        select: ['uploadIssues'],
       });
 
-    if (!row?.dataLossIssues) return [];
+    if (!row?.uploadIssues) return [];
 
     try {
-      return JSON.parse(row.dataLossIssues) as ValidationIssue[];
+      return JSON.parse(row.uploadIssues) as Issue[];
     } catch {
       return [];
     }

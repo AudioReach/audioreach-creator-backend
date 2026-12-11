@@ -16,7 +16,7 @@ import {
  *
  * The produced issue is:
  *   - severity=WARNING, defaultSeverity=WARNING (so preference-enforcer treats it uniformly)
- *   - category=DATA_LOSS (drives acknowledgment gate + files.data_loss_issues storage)
+ *   - category=DATA_LOSS (drives acknowledgment gate + files.upload_issues storage)
  *   - impactedEntity populated from the catalog entry's entityType + caller's systemId
  *   - fixOptions omitted when empty/undefined (structural equivalence with LegacyIssue base type)
  *

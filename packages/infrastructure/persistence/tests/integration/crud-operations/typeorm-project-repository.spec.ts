@@ -5,16 +5,17 @@
 
 import {
   FILE_OPEN_STATUS,
-  type ValidationIssue,
   IssueCategory,
   IssueSeverity,
   RESULT_KIND,
+  type Issue,
 } from '@arc/core';
 import {
   ArcDbFileSchema,
   type ArcDbFileRow,
 } from '../../../src/persistence-typeorm-sqllite/entity-schema/project-data/arc-db-file.schema.js';
 import {TypeOrmProjectRepository} from '../../../src/persistence-typeorm-sqllite/repositories/project/typeorm-project.repository.js';
+import {TypeOrmValidationQueryRepository} from '../../../src/persistence-typeorm-sqllite/repositories/validation/typeorm-validation-query.repository.js';
 import {
   setupIntegrationTest,
   teardownIntegrationTest,
@@ -24,6 +25,57 @@ import {
   commitTestTransaction,
   rollbackTestTransaction,
 } from '../helpers/test-database-setup.js';
+
+/** A rendered issue as the upload stores it; the repository does not depend on the code. */
+function storedIssue(
+  code: string,
+  category: string,
+  severity: string,
+  uploadIssueKey: string,
+): Issue {
+  return {
+    code,
+    severity,
+    category,
+    message: `${code} message`,
+    relatedEntities: {},
+    params: {uploadIssueKey},
+    fixOptions: [],
+  } as unknown as Issue;
+}
+
+const DATA_LOSS_ISSUE = storedIssue(
+  'ARC-INSERT-MOD-001',
+  IssueCategory.DataLoss,
+  IssueSeverity.Fatal,
+  'ARC-INSERT-MOD-001:0x00004001',
+);
+const ERROR_ISSUE = storedIssue(
+  'ARC-LINK-006',
+  IssueCategory.Blocking,
+  IssueSeverity.Error,
+  'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+);
+
+async function createFile(repo: TypeOrmProjectRepository): Promise<number> {
+  const result = await repo.createOfflineProject('p', 'd', {
+    description: 'upload',
+    metadata: 'upload',
+    fileName: 'demo',
+    isTarget: true,
+    openStatus: FILE_OPEN_STATUS.Loading,
+    uploadIssues: [],
+  });
+  if (result.kind === RESULT_KIND.Fail)
+    throw new Error('project creation failed');
+  return result.data.file.systemId;
+}
+
+async function readFileRow(fileSystemId: number): Promise<ArcDbFileRow> {
+  return getTestDataSource()
+    .getRepository<ArcDbFileRow>(ArcDbFileSchema)
+    .findOneByOrFail({systemId: fileSystemId});
+}
 
 describe('TypeOrmProjectRepository', () => {
   beforeAll(async () => {
@@ -53,7 +105,7 @@ describe('TypeOrmProjectRepository', () => {
             fileName: 'test.acdb',
             isTarget: true,
             openStatus: FILE_OPEN_STATUS.Loading,
-            dataLossIssues: [],
+            uploadIssues: [],
           },
         );
 
@@ -67,7 +119,7 @@ describe('TypeOrmProjectRepository', () => {
         expect(result.data.file.systemId).toBeGreaterThan(0);
         expect(result.data.file.fileName).toBe('test.acdb');
         expect(result.data.file.openStatus).toBe(FILE_OPEN_STATUS.Loading);
-        expect(result.data.file.dataLossIssues).toHaveLength(0);
+        expect(result.data.file.uploadIssues).toHaveLength(0);
 
         await commitTestTransaction(queryRunner);
       } catch (e) {
@@ -85,7 +137,7 @@ describe('TypeOrmProjectRepository', () => {
         fileName: 'first.acdb',
         isTarget: true,
         openStatus: FILE_OPEN_STATUS.Loading,
-        dataLossIssues: [],
+        uploadIssues: [],
       });
       expect(first.kind).toBe(RESULT_KIND.Ok);
       await commitTestTransaction(qr1);
@@ -102,7 +154,7 @@ describe('TypeOrmProjectRepository', () => {
             fileName: 'second.acdb',
             isTarget: true,
             openStatus: FILE_OPEN_STATUS.Loading,
-            dataLossIssues: [],
+            uploadIssues: [],
           },
         );
 
@@ -118,7 +170,7 @@ describe('TypeOrmProjectRepository', () => {
   });
 
   describe('updateFileStatus', () => {
-    it('updates open_status to READY and clears data_loss_issues', async () => {
+    it('updates open_status to READY and clears upload_issues', async () => {
       const qr = await createTestTransaction();
       const repo = new TypeOrmProjectRepository(qr.manager);
       const createResult = await repo.createOfflineProject(
@@ -130,7 +182,7 @@ describe('TypeOrmProjectRepository', () => {
           fileName: 'status.acdb',
           isTarget: true,
           openStatus: FILE_OPEN_STATUS.Loading,
-          dataLossIssues: [],
+          uploadIssues: [],
         },
       );
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
@@ -141,15 +193,15 @@ describe('TypeOrmProjectRepository', () => {
       await commitTestTransaction(qr);
 
       const dataSource = getTestDataSource();
-      const rows: Pick<ArcDbFileRow, 'openStatus' | 'dataLossIssues'>[] =
+      const rows: Pick<ArcDbFileRow, 'openStatus' | 'uploadIssues'>[] =
         await dataSource
           .getRepository<ArcDbFileRow>(ArcDbFileSchema)
-          .find({select: ['openStatus', 'dataLossIssues']});
+          .find({select: ['openStatus', 'uploadIssues']});
       expect(rows[0].openStatus).toBe(FILE_OPEN_STATUS.Ready);
-      expect(rows[0].dataLossIssues).toBeNull();
+      expect(rows[0].uploadIssues).toBeNull();
     });
 
-    it('stores serialised ValidationIssue[] and sets PENDING_DATA_LOSS_ACK status', async () => {
+    it('stores serialised Issue[] and sets PENDING_DATA_LOSS_ACK status', async () => {
       const qr = await createTestTransaction();
       const repo = new TypeOrmProjectRepository(qr.manager);
       const createResult = await repo.createOfflineProject(
@@ -161,41 +213,28 @@ describe('TypeOrmProjectRepository', () => {
           fileName: 'dataloss.acdb',
           isTarget: true,
           openStatus: FILE_OPEN_STATUS.Loading,
-          dataLossIssues: [],
+          uploadIssues: [],
         },
       );
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
       if (createResult.kind !== RESULT_KIND.Ok) return;
       const fileSystemId = createResult.data.file.systemId;
 
-      const issue: ValidationIssue = {
-        code: 'ARC-INSERT-001',
-        name: 'Insert failed',
-        description: 'A module could not be inserted',
-        defaultSeverity: IssueSeverity.Fatal,
-        effectiveSeverity: IssueSeverity.Fatal,
-        category: IssueCategory.DataLoss,
-        fixOptions: [],
-        impactedEntity: {entityType: 'SpfModule', systemId: 8388610},
-        impactedUsecases: [],
-      };
-
       await repo.updateFileStatus(
         fileSystemId,
         FILE_OPEN_STATUS.PendingDataLossAck,
-        [issue],
+        [DATA_LOSS_ISSUE],
       );
       await commitTestTransaction(qr);
 
       const dataSource = getTestDataSource();
-      const rows: Pick<ArcDbFileRow, 'openStatus' | 'dataLossIssues'>[] =
+      const rows: Pick<ArcDbFileRow, 'openStatus' | 'uploadIssues'>[] =
         await dataSource
           .getRepository<ArcDbFileRow>(ArcDbFileSchema)
-          .find({select: ['openStatus', 'dataLossIssues']});
+          .find({select: ['openStatus', 'uploadIssues']});
       expect(rows[0].openStatus).toBe(FILE_OPEN_STATUS.PendingDataLossAck);
-      const parsed = JSON.parse(rows[0].dataLossIssues!) as ValidationIssue[];
-      expect(parsed).toHaveLength(1);
-      expect(parsed[0].code).toBe('ARC-INSERT-001');
+      const parsed = JSON.parse(rows[0].uploadIssues!) as Issue[];
+      expect(parsed).toEqual([DATA_LOSS_ISSUE]);
     });
   });
 
@@ -209,7 +248,7 @@ describe('TypeOrmProjectRepository', () => {
         fileName: 'delete.acdb',
         isTarget: true,
         openStatus: FILE_OPEN_STATUS.Loading,
-        dataLossIssues: [],
+        uploadIssues: [],
       });
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
       if (createResult.kind !== RESULT_KIND.Ok) return;
@@ -241,7 +280,7 @@ describe('TypeOrmProjectRepository', () => {
           fileName: 'header.acdb',
           isTarget: true,
           openStatus: FILE_OPEN_STATUS.Loading,
-          dataLossIssues: [],
+          uploadIssues: [],
         },
       );
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
@@ -306,7 +345,7 @@ describe('TypeOrmProjectRepository', () => {
           fileName: 'partial.acdb',
           isTarget: true,
           openStatus: FILE_OPEN_STATUS.Loading,
-          dataLossIssues: [],
+          uploadIssues: [],
         },
       );
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
@@ -371,7 +410,7 @@ describe('TypeOrmProjectRepository', () => {
           fileName: 'multiupdate.acdb',
           isTarget: true,
           openStatus: FILE_OPEN_STATUS.Loading,
-          dataLossIssues: [],
+          uploadIssues: [],
         },
       );
       expect(createResult.kind).toBe(RESULT_KIND.Ok);
@@ -415,6 +454,158 @@ describe('TypeOrmProjectRepository', () => {
       expect(rows[0].acdbVersionMajor).toBe(2);
       expect(rows[0].acdbVersionMinor).toBe(5);
       expect(rows[0].oemInfo).toBe('Second OEM');
+    });
+  });
+  describe('stored upload issues', () => {
+    it('saves a mix of DATA_LOSS and ERROR issues and reads them back unchanged', async () => {
+      const dataSource = getTestDataSource();
+      const repo = new TypeOrmProjectRepository(dataSource.manager);
+      const fileSystemId = await createFile(repo);
+
+      await repo.updateFileStatus(
+        fileSystemId,
+        FILE_OPEN_STATUS.PendingDataLossAck,
+        [DATA_LOSS_ISSUE, ERROR_ISSUE],
+      );
+
+      const stored = await new TypeOrmValidationQueryRepository(
+        dataSource,
+      ).findStoredUploadIssues(fileSystemId);
+      expect(stored).toEqual([DATA_LOSS_ISSUE, ERROR_ISSUE]);
+      expect((await readFileRow(fileSystemId)).openStatus).toBe(
+        FILE_OPEN_STATUS.PendingDataLossAck,
+      );
+    });
+
+    it('writes null for an empty list and reads it back as no issues', async () => {
+      const dataSource = getTestDataSource();
+      const repo = new TypeOrmProjectRepository(dataSource.manager);
+      const fileSystemId = await createFile(repo);
+
+      await repo.updateFileStatus(fileSystemId, FILE_OPEN_STATUS.Ready, []);
+
+      expect((await readFileRow(fileSystemId)).uploadIssues).toBeNull();
+      expect(
+        await new TypeOrmValidationQueryRepository(
+          dataSource,
+        ).findStoredUploadIssues(fileSystemId),
+      ).toEqual([]);
+    });
+  });
+
+  describe('removeUploadIssue', () => {
+    const SECOND_ERROR_ISSUE = storedIssue(
+      'ARC-LINK-006',
+      IssueCategory.Blocking,
+      IssueSeverity.Error,
+      'ARC-LINK-006:0x1003:0x2->0x1004:0x1',
+    );
+
+    async function fileWith(issues: Issue[]): Promise<{
+      repo: TypeOrmProjectRepository;
+      fileSystemId: number;
+    }> {
+      const repo = new TypeOrmProjectRepository(getTestDataSource().manager);
+      const fileSystemId = await createFile(repo);
+      const hasDataLoss = issues.some(
+        issue => issue.category === IssueCategory.DataLoss,
+      );
+      await repo.updateFileStatus(
+        fileSystemId,
+        hasDataLoss
+          ? FILE_OPEN_STATUS.PendingDataLossAck
+          : FILE_OPEN_STATUS.Ready,
+        issues,
+      );
+      return {repo, fileSystemId};
+    }
+
+    async function storedOf(fileSystemId: number): Promise<Issue[]> {
+      return new TypeOrmValidationQueryRepository(
+        getTestDataSource(),
+      ).findStoredUploadIssues(fileSystemId);
+    }
+
+    it('removes only the issue with the matching key, even when another issue has the same code', async () => {
+      const {repo, fileSystemId} = await fileWith([
+        ERROR_ISSUE,
+        SECOND_ERROR_ISSUE,
+      ]);
+
+      await repo.removeUploadIssue(
+        fileSystemId,
+        'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+      );
+
+      expect(await storedOf(fileSystemId)).toEqual([SECOND_ERROR_ISSUE]);
+    });
+
+    it('writes null when the last issue is removed', async () => {
+      const {repo, fileSystemId} = await fileWith([ERROR_ISSUE]);
+
+      await repo.removeUploadIssue(
+        fileSystemId,
+        'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+      );
+
+      expect((await readFileRow(fileSystemId)).uploadIssues).toBeNull();
+      expect((await readFileRow(fileSystemId)).openStatus).toBe(
+        FILE_OPEN_STATUS.Ready,
+      );
+    });
+
+    it('sets READY when the last DATA_LOSS issue is removed and other issues remain', async () => {
+      const {repo, fileSystemId} = await fileWith([
+        DATA_LOSS_ISSUE,
+        ERROR_ISSUE,
+      ]);
+
+      await repo.removeUploadIssue(
+        fileSystemId,
+        'ARC-INSERT-MOD-001:0x00004001',
+      );
+
+      expect(await storedOf(fileSystemId)).toEqual([ERROR_ISSUE]);
+      expect((await readFileRow(fileSystemId)).openStatus).toBe(
+        FILE_OPEN_STATUS.Ready,
+      );
+    });
+
+    it('keeps PENDING_DATA_LOSS_ACK while another DATA_LOSS issue remains', async () => {
+      const OTHER_DATA_LOSS = storedIssue(
+        'ARC-INSERT-MOD-001',
+        IssueCategory.DataLoss,
+        IssueSeverity.Fatal,
+        'ARC-INSERT-MOD-001:0x00004002',
+      );
+      const {repo, fileSystemId} = await fileWith([
+        DATA_LOSS_ISSUE,
+        OTHER_DATA_LOSS,
+      ]);
+
+      await repo.removeUploadIssue(
+        fileSystemId,
+        'ARC-INSERT-MOD-001:0x00004001',
+      );
+
+      expect(await storedOf(fileSystemId)).toEqual([OTHER_DATA_LOSS]);
+      expect((await readFileRow(fileSystemId)).openStatus).toBe(
+        FILE_OPEN_STATUS.PendingDataLossAck,
+      );
+    });
+
+    it('changes nothing for a key that no stored issue has', async () => {
+      const {repo, fileSystemId} = await fileWith([DATA_LOSS_ISSUE]);
+
+      await repo.removeUploadIssue(
+        fileSystemId,
+        'ARC-LINK-006:0x9999:0x1->0x9998:0x1',
+      );
+
+      expect(await storedOf(fileSystemId)).toEqual([DATA_LOSS_ISSUE]);
+      expect((await readFileRow(fileSystemId)).openStatus).toBe(
+        FILE_OPEN_STATUS.PendingDataLossAck,
+      );
     });
   });
 });

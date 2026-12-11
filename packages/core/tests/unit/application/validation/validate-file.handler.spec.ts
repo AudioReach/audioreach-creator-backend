@@ -19,7 +19,7 @@ import {KvData} from '../../../../src/domain/entities/common/entities/kv-data.js
 import {VALIDATION_RULE_GROUP} from '../../../../src/domain/validation/validation-rule.js';
 import {EMPTY_PREFERENCES} from '../../../../src/domain/validation/validation-preferences.js';
 import {ResourceNotFoundException} from '../../../../src/application/shared/exceptions/resource-not-found.exception.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
+import type {Issue} from '../../../../src/application/issues/issue.js';
 import {
   IssueCategory,
   IssueSeverity,
@@ -60,7 +60,7 @@ function makeServices(
   options: {
     getFileId?: ReturnType<typeof jest.fn>;
     modules?: SpfModule[];
-    storedIssues?: ValidationIssue[];
+    storedIssues?: Issue[];
   } = {},
 ) {
   const {
@@ -80,7 +80,7 @@ function makeServices(
       findContainersByFile: jest.fn().mockResolvedValue([]),
       findContainerPropertyDefinitionsByFile: jest.fn().mockResolvedValue([]),
       getPreferences: jest.fn().mockResolvedValue(EMPTY_PREFERENCES),
-      findStoredDataLossIssues: jest.fn().mockResolvedValue(storedIssues),
+      findStoredUploadIssues: jest.fn().mockResolvedValue(storedIssues),
     },
     nodeQueryService: {
       findSpfModuleIdentities: jest.fn().mockResolvedValue({
@@ -195,7 +195,7 @@ describe('ValidateFileQueryHandler', () => {
   });
 
   it('adds the stored data-loss issues after the rule issues', async () => {
-    const stored: ValidationIssue = {
+    const stored = {
       code: 'ARC-INSERT-MOD-001',
       name: 'ARC-INSERT-MOD-001',
       message: 'Module row was not inserted.',
@@ -205,7 +205,7 @@ describe('ValidateFileQueryHandler', () => {
       fixOptions: [],
       impactedEntity: {entityType: 'SpfModule', systemId: 77},
       impactedUsecases: [],
-    };
+    } as unknown as Issue;
     const {services} = makeServices({modules: [], storedIssues: [stored]});
     const handler = new ValidateFileQueryHandler(services);
 
@@ -216,6 +216,35 @@ describe('ValidateFileQueryHandler', () => {
     expect(result.issues).toEqual([stored]);
     expect(dataOf(result).summary.dataLoss).toBe(1);
     expect(dataOf(result).blockedSave).toBe(false);
+  });
+
+  it('UPLOAD_FILE reports only the stored upload issues (FR-REST-001)', async () => {
+    const stored = {
+      code: 'ARC-LINK-006',
+      message: 'ARC-LINK-006 message',
+      severity: IssueSeverity.Error,
+      category: IssueCategory.Blocking,
+      relatedEntities: {},
+      params: {uploadIssueKey: 'ARC-LINK-006:0x1001:0x2->0x1002:0x1'},
+      fixOptions: [],
+    } as unknown as Issue;
+    const {services} = makeServices({storedIssues: [stored]});
+    const handler = new ValidateFileQueryHandler(services);
+
+    const result = await handler.handle(
+      new ValidateFileQuery('7', VALIDATION_RULE_GROUP.UploadFile, 'client-1'),
+    );
+
+    expect(result.issues).toEqual([stored]);
+    expect(dataOf(result).blockedSave).toBe(true);
+    expect(dataOf(result).summary.blocking).toBe(1);
+    expect(
+      (
+        services.validationQueryService as unknown as {
+          findModulesByFile: jest.Mock;
+        }
+      ).findModulesByFile,
+    ).not.toHaveBeenCalled();
   });
 
   it('propagates ResourceNotFoundException when the project has no file', async () => {

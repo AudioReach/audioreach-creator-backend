@@ -9,7 +9,7 @@ import {ValidationEngine} from '../../../../src/application/validation/validatio
 import {ValidationContextBuilder} from '../../../../src/application/validation/validation-context-builder.js';
 import type {ValidationQueryRepository} from '../../../../src/application/ports/persistence/repositories/validation/validation-query.repository.js';
 import type {IssueFact} from '../../../../src/domain/issues/issue-fact.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
+import type {Issue} from '../../../../src/application/issues/issue.js';
 import type {FileValidationContext} from '../../../../src/domain/validation/validation-context.js';
 import {EMPTY_PREFERENCES} from '../../../../src/domain/validation/validation-preferences.js';
 import {VALIDATION_RULE_GROUP} from '../../../../src/domain/validation/validation-rule.js';
@@ -34,7 +34,7 @@ const FACT: IssueFact = {
   },
 };
 
-const STORED_ISSUE: ValidationIssue = {
+const STORED_ISSUE = {
   code: 'ARC-INSERT-MOD-001',
   name: 'ARC-INSERT-MOD-001',
   message: 'Module row was not inserted.',
@@ -44,7 +44,7 @@ const STORED_ISSUE: ValidationIssue = {
   fixOptions: [],
   impactedEntity: {entityType: ENTITY_TYPE.SpfModule, systemId: 1},
   impactedUsecases: [],
-};
+} as unknown as Issue;
 
 const RULE: ValidationRule<FileValidationContext> = {
   code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
@@ -55,7 +55,7 @@ const RULE: ValidationRule<FileValidationContext> = {
 };
 
 function makeMockQueryRepo(
-  storedIssues: ValidationIssue[] = [],
+  storedIssues: Issue[] = [],
 ): ValidationQueryRepository {
   return {
     findModulesByFile: jest.fn().mockResolvedValue([]),
@@ -67,7 +67,7 @@ function makeMockQueryRepo(
     findContainersByFile: jest.fn().mockResolvedValue([]),
     findContainerPropertyDefinitionsByFile: jest.fn().mockResolvedValue([]),
     getPreferences: jest.fn().mockResolvedValue(EMPTY_PREFERENCES),
-    findStoredDataLossIssues: jest.fn().mockResolvedValue(storedIssues),
+    findStoredUploadIssues: jest.fn().mockResolvedValue(storedIssues),
   } as unknown as ValidationQueryRepository;
 }
 
@@ -97,5 +97,45 @@ describe('ValidationOrchestrator', () => {
 
     expect(run.facts).toEqual([]);
     expect(run.storedIssues).toEqual([]);
+  });
+
+  it('UPLOAD_FILE runs no rules and returns only the stored upload issues (FR-REST-001)', async () => {
+    const validate = jest.fn(() => [FACT]);
+    const uploadRule: ValidationRule<FileValidationContext> = {
+      code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
+      defaultSeverity: IssueSeverity.Error,
+      groups: [VALIDATION_RULE_GROUP.UploadFile],
+      requiredEntityTypes: [ENTITY_TYPE.Container],
+      validate,
+    };
+    const queryRepo = makeMockQueryRepo([STORED_ISSUE]);
+    const orchestrator = new ValidationOrchestrator(
+      new ValidationEngine([uploadRule]),
+      new ValidationContextBuilder(queryRepo),
+    );
+
+    const run = await orchestrator.validate(
+      7,
+      VALIDATION_RULE_GROUP.UploadFile,
+    );
+
+    expect(run.facts).toEqual([]);
+    expect(run.storedIssues).toEqual([STORED_ISSUE]);
+    expect(queryRepo.findStoredUploadIssues).toHaveBeenCalledWith(7);
+    expect(validate).not.toHaveBeenCalled();
+    expect(queryRepo.findContainersByFile).not.toHaveBeenCalled();
+  });
+
+  it('SAVE_FILE still runs the rules and returns the stored upload issues apart', async () => {
+    const queryRepo = makeMockQueryRepo([STORED_ISSUE]);
+    const orchestrator = new ValidationOrchestrator(
+      new ValidationEngine([RULE]),
+      new ValidationContextBuilder(queryRepo),
+    );
+
+    const run = await orchestrator.validate(7, VALIDATION_RULE_GROUP.SaveFile);
+
+    expect(run.facts).toEqual([FACT]);
+    expect(run.storedIssues).toEqual([STORED_ISSUE]);
   });
 });

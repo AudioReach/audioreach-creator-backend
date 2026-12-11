@@ -532,10 +532,10 @@ describe('UploadFileOrchestrator', () => {
 
         // Verify insertion error was surfaced as a DATA_LOSS issue
         expect(mockBulkRepo.insertSpfModuleDefinitions).toHaveBeenCalled();
-        const dataLossIssues = (orchestrator as any)
-          .dataLossIssues as unknown[];
-        expect(dataLossIssues).toHaveLength(1);
-        expect(dataLossIssues[0]).toMatchObject({
+        const legacyInsertFailureIssues = (orchestrator as any)
+          .legacyInsertFailureIssues as unknown[];
+        expect(legacyInsertFailureIssues).toHaveLength(1);
+        expect(legacyInsertFailureIssues[0]).toMatchObject({
           category: 'DATA_LOSS',
           code: expect.any(String),
           impactedEntity: {
@@ -543,6 +543,8 @@ describe('UploadFileOrchestrator', () => {
             systemId: 100,
           },
         });
+        // Insert failures are not issue facts yet (bridge until Task 41+).
+        expect((orchestrator as any).uploadIssueFacts).toEqual([]);
       });
     });
 

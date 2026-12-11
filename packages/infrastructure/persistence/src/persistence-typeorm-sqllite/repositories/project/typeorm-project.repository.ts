@@ -6,6 +6,8 @@
 import type {EntityManager} from 'typeorm';
 import {
   ArcDbFile,
+  FILE_OPEN_STATUS,
+  IssueCategory,
   IssueFactory,
   Project,
   PROJECT_TYPE,
@@ -16,7 +18,7 @@ import {
   type ModulePortStrategy,
   type ProjectCreationResult,
   type ProjectRepository,
-  type ValidationIssue,
+  type Issue,
 } from '@arc/core';
 import {ProjectSchema} from '../../entity-schema/project-data/project.schema.js';
 import {ArcDbFileSchema} from '../../entity-schema/project-data/arc-db-file.schema.js';
@@ -49,7 +51,7 @@ export class TypeOrmProjectRepository implements ProjectRepository {
         fileName: file.fileName,
         isTarget: file.isTarget,
         openStatus: file.openStatus,
-        dataLossIssues: null,
+        uploadIssues: null,
         projectSystemId: projectRow.systemId,
         lastReservedId: 0,
       });
@@ -68,7 +70,7 @@ export class TypeOrmProjectRepository implements ProjectRepository {
           fileName: file.fileName,
           isTarget: Boolean(fileRow.isTarget),
           openStatus: fileRow.openStatus,
-          dataLossIssues: [],
+          uploadIssues: [],
         }),
       });
     } catch (error) {
@@ -83,15 +85,44 @@ export class TypeOrmProjectRepository implements ProjectRepository {
   async updateFileStatus(
     fileSystemId: number,
     openStatus: FileOpenStatus,
-    dataLossIssues: ValidationIssue[],
+    uploadIssues: readonly Issue[],
   ): Promise<void> {
     await this.manager.update(
       ArcDbFileSchema,
       {systemId: fileSystemId},
       {
         openStatus,
-        dataLossIssues:
-          dataLossIssues.length > 0 ? JSON.stringify(dataLossIssues) : null,
+        uploadIssues:
+          uploadIssues.length > 0 ? JSON.stringify(uploadIssues) : null,
+      },
+    );
+  }
+
+  async removeUploadIssue(
+    fileSystemId: number,
+    uploadIssueKey: string,
+  ): Promise<void> {
+    const row = await this.manager
+      .getRepository<ArcDbFileRow>(ArcDbFileSchema)
+      .findOne({
+        where: {systemId: fileSystemId},
+        select: ['uploadIssues'],
+      });
+    const issues = parseUploadIssues(row?.uploadIssues ?? null);
+    const remaining = issues.filter(
+      issue => uploadIssueKeyOf(issue) !== uploadIssueKey,
+    );
+    if (remaining.length === issues.length) return;
+
+    const hasDataLoss = remaining.some(
+      issue => issue.category === IssueCategory.DataLoss,
+    );
+    await this.manager.update(
+      ArcDbFileSchema,
+      {systemId: fileSystemId},
+      {
+        uploadIssues: remaining.length > 0 ? JSON.stringify(remaining) : null,
+        ...(!hasDataLoss && {openStatus: FILE_OPEN_STATUS.Ready}),
       },
     );
   }
@@ -156,4 +187,26 @@ export class TypeOrmProjectRepository implements ProjectRepository {
       update,
     );
   }
+}
+
+/** Parses `files.upload_issues`; null or unreadable JSON gives no issues. */
+function parseUploadIssues(json: string | null): Issue[] {
+  if (!json) return [];
+  try {
+    return JSON.parse(json) as Issue[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The stored issue's `params.uploadIssueKey`, or undefined when it has none
+ * (bridged insert failures until Task 41+ have no `params`).
+ */
+function uploadIssueKeyOf(issue: Issue): string | undefined {
+  const params = (issue as unknown as {params?: {uploadIssueKey?: unknown}})
+    .params;
+  return typeof params?.uploadIssueKey === 'string'
+    ? params.uploadIssueKey
+    : undefined;
 }

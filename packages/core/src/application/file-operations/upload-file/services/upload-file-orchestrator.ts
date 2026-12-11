@@ -31,7 +31,7 @@ import {
 import {IssueCollector} from '../types/issue-collection.js';
 import {type LegacyIssue} from '../../../../shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {ValidationIssue} from '../../../../domain/validation/issue.js';
+import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {newInsertFailureIssue} from '../../../../domain/validation/insert-failures/insert-failure.factory.js';
 import type {
   InsertedEntityType,
@@ -77,12 +77,13 @@ export interface AcdbHeaderData {
 export interface UploadOrchestratorResult {
   success: boolean;
   issues: readonly LegacyIssue[];
+  /** Upload issue facts of all three types (§5.9.1), rendered and stored by the upload handler (§5.9.2). */
+  uploadIssueFacts: IssueFact[];
   /**
-   * DATA_LOSS issues collected during bulk-insert.
-   * Each entry represents an entity that failed to insert into the DB.
-   * Empty array when all inserts succeeded.
+   * Bridge until the Type 3 issue facts chapter (Task 41+): insert failures
+   * still made by newInsertFailureIssue(), stored after the rendered facts.
    */
-  dataLossIssues: ValidationIssue[];
+  legacyInsertFailureIssues: ReturnType<typeof newInsertFailureIssue>[];
   /**
    * ACDB header metadata extracted from the parsed file.
    * Undefined if header chunk was not found or failed to parse.
@@ -116,12 +117,12 @@ export class UploadFileOrchestrator {
   private preparedSubsystems: Subsystem[] = [];
   private builtUsecases: UseCase[] = [];
 
-  /**
-   * DATA_LOSS issues collected during bulk-insert.
-   * Entity builders push to this array when an insertion fails.
-   * Exposed via orchestrate() result after all phases complete.
-   */
-  private readonly dataLossIssues: ValidationIssue[] = [];
+  /** Issue facts found during this upload, of all three types (§5.9.1); builders, upload rules and the insert step add to it. */
+  private readonly uploadIssueFacts: IssueFact[] = [];
+  /** Bridge until Task 41+: insert failures that are not issue facts yet. */
+  private readonly legacyInsertFailureIssues: ReturnType<
+    typeof newInsertFailureIssue
+  >[] = [];
 
   /* -------------------------------------*/
 
@@ -308,10 +309,13 @@ export class UploadFileOrchestrator {
 
     return {
       success: !(
-        this.dataLossIssues.length > 0 || this.issueCollector.hasIssues()
+        this.uploadIssueFacts.length > 0 ||
+        this.legacyInsertFailureIssues.length > 0 ||
+        this.issueCollector.hasIssues()
       ),
       issues: this.issueCollector.getIssues(),
-      dataLossIssues: [...this.dataLossIssues],
+      uploadIssueFacts: [...this.uploadIssueFacts],
+      legacyInsertFailureIssues: [...this.legacyInsertFailureIssues],
       headerData: this.extractHeaderData(),
       uiSwitchesJson: this.uiSwitchesJson,
       uiSrsMetadataJson: this.uiSrsMetadataJson,
@@ -594,7 +598,7 @@ export class UploadFileOrchestrator {
 
     const failureType = this.resolveInsertFailureType(entityType);
     for (const err of insertResult.errors) {
-      this.dataLossIssues.push(
+      this.legacyInsertFailureIssues.push(
         newInsertFailureIssue(failureType, err.systemId, err.details),
       );
     }
