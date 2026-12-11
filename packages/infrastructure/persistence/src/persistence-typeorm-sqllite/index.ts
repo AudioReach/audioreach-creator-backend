@@ -23,6 +23,7 @@ export {
 export {TypeOrmApplyChangesService} from './services/apply-changes/typeorm-apply-changes.service.js';
 export {TypeOrmDiscardChangesService} from './services/apply-changes/typeorm-discard-changes.service.js';
 export {TypeOrmCommitProjectionQuery} from './services/apply-changes/typeorm-commit-projection.query.js';
+export {OverlayMergeImpl} from './queries/edit-session/overlay-merge.js';
 
 // Session repository
 export {TypeOrmSessionRepository} from './repositories/session/typeorm-session.repository.js';

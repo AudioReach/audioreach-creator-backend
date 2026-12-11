@@ -17,14 +17,18 @@ import type {
   ConfigurationIncludes,
   VcpmAggregateOptions,
   VcpmAggregateReadModel,
-  VcpmInstance,
+  CreateVcpmParameterPayload,
+  UpdateVcpmCalDataPayload,
+  VcpmInstanceData,
 } from '@arc/core';
 import {
   ENTITY_TYPE,
   Sgkv,
+  KvData,
   Subgraph,
   SubgraphPropertyData,
   SubgraphPropertyDefinition,
+  VcpmInstance,
 } from '@arc/core';
 import type {PendingChangeWriter} from '../../services/pending-change-writer.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
@@ -39,6 +43,10 @@ import {SubgraphVcpmDataFetcher} from '../../fetchers/subgraph-vcpm-data-fetcher
 import type {DbSubgraphQueryService} from '../../queries/subgraph/db-subgraph-query-service.js';
 import {createSubgraphQueryService} from '../../queries/subgraph/create-subgraph-query-service.js';
 import {withNotFound} from '../../utils/with-not-found.js';
+import {VcpmInstanceFetcher} from '../../fetchers/vcpm-instance-fetcher.js';
+import {VcpmCkvFetcher} from '../../fetchers/vcpm-ckv-fetcher.js';
+import {VcpmParameterPayloadFetcher} from '../../fetchers/vcpm-parameter-payload-fetcher.js';
+import type {VcpmQueryContext} from '../../fetchers/vcpm-query-context.js';
 
 export class TypeOrmSubgraphRepository implements SubgraphRepository {
   private readonly subgraphFetcher: SubgraphOverlayFetcher;
@@ -47,6 +55,10 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
   private readonly sgkvFetcher: SubgraphSgkvFetcher;
   /** Query reads, run on the unit-of-work manager. */
   private readonly queries: DbSubgraphQueryService;
+  private readonly editActionsQueryService: EditActionsQueryService;
+  private readonly vcpmInstanceFetcher: VcpmInstanceFetcher;
+  private readonly vcpmCkvFetcher: VcpmCkvFetcher;
+  private readonly vcpmParameterPayloadFetcher: VcpmParameterPayloadFetcher;
 
   constructor(
     private readonly writer: PendingChangeWriter,
@@ -56,6 +68,7 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
   ) {
     const editActionsQs = new EditActionsQueryService(manager);
     this.sgkvFetcher = new SubgraphSgkvFetcher(manager, editActionsQs);
+    this.editActionsQueryService = editActionsQs;
     this.subgraphFetcher = new SubgraphOverlayFetcher(
       manager,
       editActionsQs,
@@ -66,6 +79,9 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
       manager,
       editActionsQs,
     );
+    this.vcpmInstanceFetcher = new VcpmInstanceFetcher(manager);
+    this.vcpmCkvFetcher = new VcpmCkvFetcher(manager, this.vcpmInstanceFetcher);
+    this.vcpmParameterPayloadFetcher = new VcpmParameterPayloadFetcher(manager);
     this.vcpmDataFetcher = new SubgraphVcpmDataFetcher(manager, editActionsQs);
     this.queries = createSubgraphQueryService(manager);
   }
@@ -143,6 +159,19 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
     return subgraphs.some(
       subgraph => subgraph.systemId !== excludedSubgraphSystemId,
     );
+  }
+
+  async subgraphExists(
+    subgraphSystemId: number,
+    fileSystemId: number,
+  ): Promise<boolean> {
+    const sessionId = this.uow.getWriteContext().session.sessionId;
+    const subgraphs = await this.subgraphFetcher.fetchMany(
+      fileSystemId,
+      sessionId,
+      {systemId: subgraphSystemId},
+    );
+    return subgraphs.length > 0;
   }
 
   async deleteSubgraph(
@@ -587,5 +616,215 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
           ),
       ),
     });
+  }
+
+  async getAllVcpmCkvs(subgraphSystemId: number): Promise<VcpmInstance | null> {
+    const {session} = this.uow.getWriteContext();
+    const context: VcpmQueryContext = {
+      sessionId: session.sessionId,
+      editActions: await this.editActionsQueryService.getByAggregateId(
+        session.sessionId,
+        subgraphSystemId,
+      ),
+    };
+    const vcpmInstances = await this.vcpmInstanceFetcher.fetchMany(
+      subgraphSystemId,
+      session.fileSystemId,
+      context,
+    );
+    if (vcpmInstances.length === 0) return null;
+    if (vcpmInstances.length > 1) {
+      throw new Error(
+        `Expected exactly one VCPM instance for subgraph ${subgraphSystemId}, found ${vcpmInstances.length}`,
+      );
+    }
+
+    const instance = new VcpmInstance({
+      systemId: vcpmInstances[0].systemId,
+      subgraphSystemId,
+      vcpmModuleDefinitionSystemId: Number(vcpmInstances[0].vcpmDefinitionId),
+    });
+    const ckvRows = await this.vcpmCkvFetcher.fetchMany(
+      subgraphSystemId,
+      session.fileSystemId,
+      context,
+    );
+    for (const row of ckvRows) instance.addCkv(this.toKvData(row));
+
+    return instance;
+  }
+
+  async getVcpmCkvData(
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<VcpmInstanceData | null> {
+    const {session} = this.uow.getWriteContext();
+    const context: VcpmQueryContext = {
+      sessionId: session.sessionId,
+      editActions: await this.editActionsQueryService.getByAggregateId(
+        session.sessionId,
+        subgraphSystemId,
+      ),
+    };
+    const vcpmInstances = await this.vcpmInstanceFetcher.fetchMany(
+      subgraphSystemId,
+      session.fileSystemId,
+      context,
+    );
+    if (vcpmInstances.length === 0) return null;
+    if (vcpmInstances.length > 1) {
+      throw new Error(
+        `Expected exactly one VCPM instance for subgraph ${subgraphSystemId}, found ${vcpmInstances.length}`,
+      );
+    }
+
+    const ckvRow = await this.vcpmCkvFetcher.fetchOne(
+      ckvSystemId,
+      subgraphSystemId,
+      session.fileSystemId,
+      context,
+    );
+    const effectiveCkvSystemIds = new Set(
+      ckvRow === null ? [] : [ckvRow.systemId],
+    );
+    const payloadRows =
+      ckvRow === null
+        ? []
+        : await this.vcpmParameterPayloadFetcher.fetchMany(
+            ckvSystemId,
+            subgraphSystemId,
+            session.fileSystemId,
+            context,
+            effectiveCkvSystemIds,
+          );
+
+    const instance = new VcpmInstance({
+      systemId: vcpmInstances[0].systemId,
+      subgraphSystemId,
+      vcpmModuleDefinitionSystemId: Number(vcpmInstances[0].vcpmDefinitionId),
+    });
+    if (ckvRow !== null) instance.addCkv(this.toKvData(ckvRow));
+
+    return {
+      instance,
+      payloads: new Map(
+        payloadRows.map(row => [
+          row.systemId,
+          Number(row.vcpmParameterSystemId),
+        ]),
+      ),
+    };
+  }
+
+  private toKvData(row: {
+    systemId: number;
+    values?: Array<{valueDefSystemId: number}>;
+    valueDefSystemIds?: number[];
+  }): KvData {
+    const valueDefSystemIds = Array.isArray(row.valueDefSystemIds)
+      ? row.valueDefSystemIds
+      : (row.values ?? []).map(value => value.valueDefSystemId);
+
+    return new KvData({
+      systemId: row.systemId,
+      valueDefinitionSystemIds: valueDefSystemIds.map(Number),
+      uiPersistence: null,
+    });
+  }
+
+  async createVcpmCkv(
+    subgraphSystemId: number,
+    newCkvSystemId: number,
+    vcpmInstanceSystemId: number,
+    valueSystemIds: number[],
+    payloads: CreateVcpmParameterPayload[],
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+
+    await this.writer.writeCreate(
+      {
+        targetTable: ENTITY_NAMES.VcpmCkv,
+        targetSystemId: newCkvSystemId,
+        aggregateId: subgraphSystemId,
+        payload: {
+          vcpmInstanceSystemId,
+          valueDefSystemIds: valueSystemIds,
+        },
+      },
+      session.sessionId,
+      this.manager,
+    );
+
+    for (const payload of payloads) {
+      await this.writer.writeCreate(
+        {
+          targetTable: ENTITY_NAMES.VcpmParameterPayload,
+          targetSystemId: payload.payloadSystemId,
+          aggregateId: subgraphSystemId,
+          payload: {
+            vcpmCkvSystemId: newCkvSystemId,
+            vcpmParameterSystemId: payload.parameterDefinitionSystemId,
+            payload: payload.payload,
+          },
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+  }
+
+  async deleteVcpmCkv(
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+    const aggregate = await this.getVcpmCkvData(subgraphSystemId, ckvSystemId);
+    if (aggregate === null) {
+      throw new Error(
+        `VCPM instance not found for subgraph ${subgraphSystemId}`,
+      );
+    }
+    const payloads = aggregate.payloads;
+
+    for (const payloadSystemId of payloads.keys()) {
+      await this.writer.writeDelete(
+        {
+          targetTable: ENTITY_NAMES.VcpmParameterPayload,
+          targetSystemId: payloadSystemId,
+          aggregateId: subgraphSystemId,
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
+
+    await this.writer.writeDelete(
+      {
+        targetTable: ENTITY_NAMES.VcpmCkv,
+        targetSystemId: ckvSystemId,
+        aggregateId: subgraphSystemId,
+      },
+      session.sessionId,
+      this.manager,
+    );
+  }
+
+  async updateVcpmCalData(
+    subgraphSystemId: number,
+    updates: UpdateVcpmCalDataPayload[],
+  ): Promise<void> {
+    const {session} = this.uow.getWriteContext();
+    for (const update of updates) {
+      await this.writer.writeDelta(
+        {
+          targetTable: ENTITY_NAMES.VcpmParameterPayload,
+          targetSystemId: update.payloadSystemId,
+          aggregateId: subgraphSystemId,
+          delta: {payload: update.payload},
+        },
+        session.sessionId,
+        this.manager,
+      );
+    }
   }
 }

@@ -10,5 +10,15 @@ import type {KeyValueDefQueryService} from '../../query-services/key-value/key-v
  * come from the query service; write methods belong here once commands
  * add keys or values.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- Write methods are added when commands change key/value definitions
-export interface KeyValueDefinitionRepository extends KeyValueDefQueryService {}
+export interface KeyValueSummary {
+  keyId: number;
+  valueId: number;
+}
+
+export interface KeyValueDefinitionRepository extends KeyValueDefQueryService {
+  getSummariesForValues(
+    fileSystemId: number,
+    sessionId: number,
+    valueSystemIds: readonly number[],
+  ): Promise<KeyValueSummary[]>;
+}

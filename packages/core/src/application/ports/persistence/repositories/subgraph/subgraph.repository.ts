@@ -12,6 +12,7 @@ import type {SubgraphPropertyDefinition} from '../../../../../domain/entities/de
 import type {SessionChanged} from '../shared/session-changed.js';
 import type {SubgraphQueryService} from '../../query-services/subgraph/subgraph-query-service.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
+import type {ModuleParameterPayload} from '../../../../shared/module-parameter-payload.js';
 
 /**
  * `Subgraph` writes, plus the reads that only commands need.
@@ -19,7 +20,27 @@ import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
  * Inherits every `SubgraphQueryService` read so commands run them inside
  * their own transaction and see their uncommitted writes.
  */
+export interface CreateVcpmParameterPayload extends ModuleParameterPayload {
+  payloadSystemId: number;
+}
+
+export interface UpdateVcpmCalDataPayload extends CreateVcpmParameterPayload {
+  vcpmCkvSystemId: number;
+}
+
+export interface VcpmInstanceData {
+  instance: VcpmInstance;
+  /** Effective payload mapping: payloadSystemId → parameterDefinitionSystemId. */
+  payloads: Map<number, number>;
+}
+
 export interface SubgraphRepository extends SubgraphQueryService {
+  /** Returns whether the subgraph exists in the effective session state. */
+  subgraphExists(
+    subgraphSystemId: number,
+    fileSystemId: number,
+  ): Promise<boolean>;
+
   nameExists(
     name: string,
     fileSystemId: number,
@@ -124,4 +145,28 @@ export interface SubgraphRepository extends SubgraphQueryService {
     subgraphSystemId: number,
     valueDefinitionSystemIds: readonly number[],
   ): Promise<number>;
+
+  /** Returns the effective VCPM instance and all of its effective CKVs. */
+  getAllVcpmCkvs(subgraphSystemId: number): Promise<VcpmInstance | null>;
+
+  /** Returns one effective CKV and its payload-to-parameter mapping. */
+  getVcpmCkvData(
+    subgraphSystemId: number,
+    ckvSystemId: number,
+  ): Promise<VcpmInstanceData | null>;
+
+  createVcpmCkv(
+    subgraphSystemId: number,
+    newCkvSystemId: number,
+    vcpmInstanceSystemId: number,
+    valueSystemIds: number[],
+    payloads: CreateVcpmParameterPayload[],
+  ): Promise<void>;
+
+  deleteVcpmCkv(subgraphSystemId: number, ckvSystemId: number): Promise<void>;
+
+  updateVcpmCalData(
+    subgraphSystemId: number,
+    updates: UpdateVcpmCalDataPayload[],
+  ): Promise<void>;
 }
