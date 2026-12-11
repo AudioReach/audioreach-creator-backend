@@ -4,27 +4,31 @@
  */
 
 import type {RawFailure} from './batch-inserter.js';
+import {classifyDbError} from './classify-db-error.js';
 import {okBulkInsert, errBulkInsert} from '@arc/core';
-import type {BulkInsertResult} from '@arc/core';
+import type {BulkInsertResult, InsertRowFailure} from '@arc/core';
 
-export function groupRawFailures<T>(
-  rawFailures: RawFailure[],
-  aggregateById: Map<number, T>,
-  describeAggregate: (item: T) => string,
-): BulkInsertResult {
+/**
+ * Groups the raw failures of every insert step by aggregate, keeping each
+ * refused row as an `InsertRowFailure` in insert order (§5.9.6).
+ */
+export function groupRawFailures(rawFailures: RawFailure[]): BulkInsertResult {
   if (rawFailures.length === 0) return okBulkInsert();
 
-  const byAggregate = new Map<number, string[]>();
+  const byAggregate = new Map<number, InsertRowFailure[]>();
   for (const f of rawFailures) {
-    const lines = byAggregate.get(f.systemId) ?? [];
-    lines.push(`${f.entityLabel}: ${f.dbError}\n  ${f.failedRowJson}`);
-    byAggregate.set(f.systemId, lines);
+    const failures = byAggregate.get(f.systemId) ?? [];
+    failures.push({
+      ...(f.part !== undefined && {part: f.part}),
+      reason: classifyDbError(f.dbError),
+      dbText: f.dbError,
+    });
+    byAggregate.set(f.systemId, failures);
   }
 
-  const errors = [...byAggregate.entries()].map(([systemId, lines]) => ({
+  const errors = [...byAggregate.entries()].map(([systemId, failures]) => ({
     systemId,
-    message: `Failed to insert ${describeAggregate(aggregateById.get(systemId)!)}`,
-    details: lines.join('\n'),
+    failures,
   }));
 
   return errBulkInsert(errors);

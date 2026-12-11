@@ -8,6 +8,13 @@ import type {
   IssueFactCode,
 } from '../../domain/issues/issue-context-map.js';
 import {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
+import {BinaryUtils} from '../../shared/utilities/binary-utils.js';
+import {
+  INSERT_FAILURE_PART,
+  INSERT_FAILURE_REASON,
+  type InsertFailurePart,
+  type InsertFailureReason,
+} from '../ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
 import type {IssueOf, RenderedEntityRef, RenderedFixOptionOf} from './issue.js';
 
 /** A rendered issue without its text: what a message template reads. */
@@ -75,6 +82,117 @@ function missingKinds(missing: {
       missing.controlLinks.length > 0 && 'control links',
     ].filter((kind): kind is string => kind !== false),
   );
+}
+
+/** What an ARC-INSERT-* message reads from its issue (§5.9.6). */
+interface InsertFailureDraft {
+  /** The refused row, when its entity type has an identity type. */
+  readonly impactedEntity?: RenderedEntityRef;
+  /** The refusal reason, the refused child part (if a child row), and naming params. */
+  readonly params: {
+    /** Why the DB refused the row; picks the reason phrase. */
+    readonly reason: InsertFailureReason;
+    /** The refused child part; picks the sentence subject. */
+    readonly part?: InsertFailurePart;
+    /** The row's name from the file, when no reference names it. */
+    readonly name?: string;
+    /** The row's natural ID from the file, shown next to `name`. */
+    readonly naturalId?: number;
+  };
+}
+
+/**
+ * Names a refused row: its reference when there is one, else its name (and
+ * natural ID) from the file, else only its type, e.g. `A driver module`.
+ */
+function refusedRowSubject(
+  issue: InsertFailureDraft,
+  label: string,
+  noun: string,
+): string {
+  if (issue.impactedEntity) return issue.impactedEntity.displayName;
+  const {name, naturalId} = issue.params;
+  if (name === undefined) return `A ${noun}`;
+  return naturalId === undefined
+    ? `${label} '${name}'`
+    : `${label} '${name}' (${BinaryUtils.toHexString(naturalId)})`;
+}
+
+/** The sentence subject for each refused child part, e.g. "its CKV data" (§5.9.6). */
+const PART_SUBJECTS: Readonly<Record<InsertFailurePart, string>> = {
+  [INSERT_FAILURE_PART.DATA_PORT]: 'its data port',
+  [INSERT_FAILURE_PART.CONTROL_PORT]: 'its control port',
+  [INSERT_FAILURE_PART.INTENT]: 'its intent',
+  [INSERT_FAILURE_PART.MODULE_TAG]: 'its tag',
+  [INSERT_FAILURE_PART.CKV]: 'its CKV',
+  [INSERT_FAILURE_PART.CKV_DATA]: 'its CKV data',
+  [INSERT_FAILURE_PART.TKV]: 'its TKV',
+  [INSERT_FAILURE_PART.TKV_DATA]: 'its TKV data',
+  [INSERT_FAILURE_PART.FILTERED_KEY]: 'its filtered key',
+  [INSERT_FAILURE_PART.DKV]: 'its DKV',
+  [INSERT_FAILURE_PART.DKV_DATA]: 'its DKV data',
+  [INSERT_FAILURE_PART.PROPERTY_DATA]: 'its property data',
+  [INSERT_FAILURE_PART.VCPM_INSTANCE]: 'its VCPM module',
+  [INSERT_FAILURE_PART.VCPM_CKV]: 'its VCPM CKV',
+  [INSERT_FAILURE_PART.VCPM_CKV_DATA]: 'its VCPM CKV data',
+  [INSERT_FAILURE_PART.SGKV]: 'its SGKV',
+  [INSERT_FAILURE_PART.KEY_VALUE]: 'its value',
+  [INSERT_FAILURE_PART.TAG_KEY]: 'its key',
+  [INSERT_FAILURE_PART.PARAMETER_DEFINITION]: 'its parameter definition',
+  [INSERT_FAILURE_PART.MODULE_ATTRIBUTE]: 'its attribute',
+  [INSERT_FAILURE_PART.DATA_PORT_GROUP]: 'its data port group',
+  [INSERT_FAILURE_PART.DATA_PORT_DEFINITION]: 'its data port definition',
+  [INSERT_FAILURE_PART.CONTROL_PORT_DEFINITION]: 'its control port definition',
+  [INSERT_FAILURE_PART.STATIC_INTENT_DEFINITION]: 'its static intent',
+  [INSERT_FAILURE_PART.DYNAMIC_INTENT_DEFINITION]: 'its dynamic intent',
+  [INSERT_FAILURE_PART.SUPPORTED_CONTAINER_TYPE]:
+    'its supported container type',
+  [INSERT_FAILURE_PART.GKV]: 'its GKV',
+  [INSERT_FAILURE_PART.SUBGRAPH]: 'its subgraph list',
+  [INSERT_FAILURE_PART.SUBGRAPH_CONNECTION]: 'its subgraph connection',
+  [INSERT_FAILURE_PART.CATEGORY]: 'its category',
+};
+
+/** The reason phrase for each `InsertFailureReason` (§5.9.6). */
+function insertReasonPhrase(reason: InsertFailureReason): string {
+  switch (reason) {
+    case INSERT_FAILURE_REASON.DUPLICATE:
+      return 'has a duplicate entry';
+    case INSERT_FAILURE_REASON.MISSING_REFERENCE:
+      return 'refers to something that was not loaded';
+    case INSERT_FAILURE_REASON.INVALID_VALUE:
+      return 'has a value that is not allowed';
+    case INSERT_FAILURE_REASON.UNKNOWN:
+      return 'could not be stored';
+    default: {
+      const unhandled: never = reason;
+      return String(unhandled);
+    }
+  }
+}
+
+/**
+ * The message template of an ARC-INSERT-* code. `noun` is the entity type in
+ * words, e.g. `processor`; its first letter is raised for the label used when
+ * the row is named through params.
+ */
+function insertFailureMessage(
+  noun: string,
+): (issue: InsertFailureDraft) => string {
+  const label = noun.charAt(0).toUpperCase() + noun.slice(1);
+  return issue => {
+    const entity = refusedRowSubject(issue, label, noun);
+    const subject = issue.params.part ? PART_SUBJECTS[issue.params.part] : 'it';
+    return `${entity} was not loaded: ${subject} ${insertReasonPhrase(issue.params.reason)}.`;
+  };
+}
+
+/** The RESOLVE fix-option template of an ARC-INSERT-* code (§5.9.7). */
+function resolveInsertFailure(noun: string): {readonly RESOLVE: () => string} {
+  return {
+    RESOLVE: () =>
+      `Accept that this ${noun} is not loaded and remove the issue.`,
+  };
 }
 
 /**
@@ -276,6 +394,40 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: issue =>
     `The payload of ${name(issue.relatedEntities.property)} on ` +
     `${impacted(issue, 'a container')} does not parse.`,
+
+  [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: insertFailureMessage('key'),
+  [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: insertFailureMessage('tag'),
+  [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]:
+    insertFailureMessage('processor'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_TYPE]:
+    insertFailureMessage('container type'),
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION]:
+    insertFailureMessage('module definition'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE_DEFINITION]: insertFailureMessage(
+    'driver module definition',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_VCPM_MODULE_DEFINITION]: insertFailureMessage(
+    'VCPM module definition',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH_PROPERTY_DEFINITION]:
+    insertFailureMessage('subgraph property'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_PROPERTY_DEFINITION]:
+    insertFailureMessage('container property'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_PROPERTY_DEFINITION]:
+    insertFailureMessage('driver property'),
+  [ISSUE_CODE.INSERT_FAILURE_MODULE_MANAGER_DATA]: insertFailureMessage(
+    'module manager file',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH]: insertFailureMessage('subgraph'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER]: insertFailureMessage('container'),
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE]: insertFailureMessage('module'),
+  [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: insertFailureMessage('subsystem'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]:
+    insertFailureMessage('driver module'),
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: insertFailureMessage('data link'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]:
+    insertFailureMessage('control link'),
+  [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: insertFailureMessage('use case'),
 };
 
 /** Description templates of the fix options. */
@@ -301,4 +453,37 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
     REMOVE_ZERO_CKV: ({relatedEntities: {module}}) =>
       `Remove the zero-key CKV entry from ${name(module)}.`,
   },
+  [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: resolveInsertFailure('key'),
+  [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: resolveInsertFailure('tag'),
+  [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]:
+    resolveInsertFailure('processor'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_TYPE]:
+    resolveInsertFailure('container type'),
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION]:
+    resolveInsertFailure('module definition'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE_DEFINITION]: resolveInsertFailure(
+    'driver module definition',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_VCPM_MODULE_DEFINITION]: resolveInsertFailure(
+    'VCPM module definition',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH_PROPERTY_DEFINITION]:
+    resolveInsertFailure('subgraph property'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_PROPERTY_DEFINITION]:
+    resolveInsertFailure('container property'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_PROPERTY_DEFINITION]:
+    resolveInsertFailure('driver property'),
+  [ISSUE_CODE.INSERT_FAILURE_MODULE_MANAGER_DATA]: resolveInsertFailure(
+    'module manager file',
+  ),
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH]: resolveInsertFailure('subgraph'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER]: resolveInsertFailure('container'),
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE]: resolveInsertFailure('module'),
+  [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: resolveInsertFailure('subsystem'),
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]:
+    resolveInsertFailure('driver module'),
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: resolveInsertFailure('data link'),
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]:
+    resolveInsertFailure('control link'),
+  [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: resolveInsertFailure('use case'),
 };

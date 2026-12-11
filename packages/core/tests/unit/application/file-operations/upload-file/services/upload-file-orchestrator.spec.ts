@@ -499,7 +499,7 @@ describe('UploadFileOrchestrator', () => {
 
       it('should collect insertion errors when insert result is not ok', async () => {
         const mockModuleDef = {
-          systemId: 0,
+          systemId: 100,
           naturalId: 100,
           fileSystemId: 1,
           name: 'Test Module',
@@ -524,27 +524,90 @@ describe('UploadFileOrchestrator', () => {
         mockBulkRepo.insertSpfModuleDefinitions.mockResolvedValue({
           ok: false,
           errors: [
-            {systemId: 100, message: 'UNIQUE constraint failed', details: ''},
+            {
+              systemId: 100,
+              failures: [{reason: 'DUPLICATE', dbText: '', part: undefined}],
+            },
           ],
         });
 
         await buildAndInsertSpfModuleDefinitions(mockBulkRepo);
 
-        // Verify insertion error was surfaced as a DATA_LOSS issue
+        // Verify insertion error was surfaced as a DATA_LOSS issue fact
         expect(mockBulkRepo.insertSpfModuleDefinitions).toHaveBeenCalled();
-        const legacyInsertFailureIssues = (orchestrator as any)
-          .legacyInsertFailureIssues as unknown[];
-        expect(legacyInsertFailureIssues).toHaveLength(1);
-        expect(legacyInsertFailureIssues[0]).toMatchObject({
+        const uploadIssueFacts = (orchestrator as any)
+          .uploadIssueFacts as unknown[];
+        expect(uploadIssueFacts).toHaveLength(1);
+        expect(uploadIssueFacts[0]).toMatchObject({
+          code: 'ARC-INSERT-MODDEF-001',
           category: 'DATA_LOSS',
-          code: expect.any(String),
           impactedEntity: {
             entityType: 'SpfModuleDefinition',
             systemId: 100,
+            identity: {name: 'Test Module', naturalId: 100},
+          },
+          params: {
+            reason: 'DUPLICATE',
+            uploadIssueKey: 'ARC-INSERT-MODDEF-001:0x00000064',
           },
         });
-        // Insert failures are not issue facts yet (bridge until Task 41+).
-        expect((orchestrator as any).uploadIssueFacts).toEqual([]);
+      });
+
+      it('names the refused row in the upload.insert_row.refused log line', async () => {
+        const logger = {
+          logError: jest.fn(),
+          logWarning: jest.fn(),
+          logInfo: jest.fn(),
+          logDebug: jest.fn(),
+        };
+        (orchestrator as any).logger = logger;
+        const mockModuleDef = {
+          systemId: 100,
+          naturalId: 100,
+          fileSystemId: 1,
+          name: 'Test Module',
+          displayName: 'Test Module',
+          description: '',
+          parameters: [],
+          dataPortGroups: [],
+          stackSize: 0,
+          staticControlPorts: [],
+          dynamicIntents: [],
+          processorSystemId: 1,
+          containerTypesSystemIds: [],
+        };
+        jest
+          .spyOn(mockBuilderService, 'buildSpfModuleDefinitions')
+          .mockResolvedValue({entities: [mockModuleDef as any], issues: []});
+        mockBulkRepo.insertSpfModuleDefinitions.mockResolvedValue({
+          ok: false,
+          errors: [
+            {
+              systemId: 100,
+              failures: [
+                {
+                  reason: 'DUPLICATE',
+                  dbText: 'UNIQUE constraint failed: x.y',
+                  part: undefined,
+                },
+              ],
+            },
+          ],
+        });
+
+        await buildAndInsertSpfModuleDefinitions(mockBulkRepo);
+
+        const refusedLines = logger.logError.mock.calls
+          .map(([data]) => data)
+          .filter(data => data.eventName === 'upload.insert_row.refused');
+        expect(refusedLines).toHaveLength(1);
+        const {description} = refusedLines[0];
+        // The readable name, as in the issue's message (§5.9.6 "Log").
+        expect(description).toContain("'Test Module'");
+        expect(description).toContain('was not loaded');
+        // The builder's systemId in hex and the DB text, for developers.
+        expect(description).toContain('0x00000064');
+        expect(description).toContain('UNIQUE constraint failed: x.y');
       });
     });
 

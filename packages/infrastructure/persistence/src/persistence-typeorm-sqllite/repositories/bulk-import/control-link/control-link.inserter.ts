@@ -32,8 +32,6 @@ export class ControlLinkInserter {
   async insert(items: ControlLink[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(items.map(i => [i.systemId, i]));
-
     const rootStep = await this.insertControlLinks(items);
 
     const activeItems = items.filter(
@@ -42,12 +40,7 @@ export class ControlLinkInserter {
 
     const sclStep = await this.insertSubsystemControlLinks(activeItems);
 
-    return groupRawFailures(
-      [...rootStep.rawFailures, ...sclStep.rawFailures],
-      bySystemId,
-      item =>
-        `ControlLink (peerNodeA=${BinaryUtils.toHexString(item.peerNodeASystemId)}, peerNodeB=${BinaryUtils.toHexString(item.peerNodeBSystemId)})`,
-    );
+    return groupRawFailures([...rootStep.rawFailures, ...sclStep.rawFailures]);
   }
 
   private async insertControlLinks(items: ControlLink[]): Promise<StepResult> {
@@ -75,7 +68,6 @@ export class ControlLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'ControlLink',
         failedRowJson: `(peerNodeA=${BinaryUtils.toHexString(item.peerNodeASystemId)}, peerNodeB=${BinaryUtils.toHexString(item.peerNodeBSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -121,7 +113,6 @@ export class ControlLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: scl.controlLinkSystemId!,
-        entityLabel: 'SubsystemControlLink',
         failedRowJson: `(peerNodeA=${BinaryUtils.toHexString(scl.peerNodeASystemId)}, peerNodeB=${BinaryUtils.toHexString(scl.peerNodeBSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

@@ -4,4 +4,6 @@
  */
 
 export * from './insert-failure-codes.js';
-export * from './insert-failure.factory.js';
+export * from './insert-failure-fact.js';
+export * from './insert-failure-reason.js';
+export * from './insert-failure-namer.js';

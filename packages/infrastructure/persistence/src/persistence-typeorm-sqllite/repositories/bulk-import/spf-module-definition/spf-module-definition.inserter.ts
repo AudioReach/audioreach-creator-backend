@@ -9,7 +9,7 @@ import type {
   IdGenerationPort,
   SpfModuleDefinition,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -81,8 +81,6 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
   async insert(items: SpfModuleDefinition[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const moduleBySystemId = new Map(items.map(m => [m.systemId, m]));
-
     const rootStep = await this.insertSpfModuleDefinitions(items);
     const activeItems = items.filter(
       i => !rootStep.failedEntityIds.has(i.systemId),
@@ -130,12 +128,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       ...staticIntentsResult.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      moduleBySystemId,
-      mod =>
-        `SpfModuleDefinition (moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}, name='${mod.name}')`,
-    );
+    return groupRawFailures(allRawFailures);
   }
 
   private async insertSpfModuleDefinitions(
@@ -178,7 +171,6 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: mod.systemId,
-        entityLabel: 'SpfModuleDefinition',
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -241,7 +233,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'SpfModuleParameterDefinition',
+        part: INSERT_FAILURE_PART.PARAMETER_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, paramId=${BinaryUtils.toHexString(ctx.paramNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -290,7 +282,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'ModuleAttribute',
+        part: INSERT_FAILURE_PART.MODULE_ATTRIBUTE,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, attrName='${ctx.attrName}') Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -347,7 +339,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'DataPortGroup',
+        part: INSERT_FAILURE_PART.DATA_PORT_GROUP,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, portIoType=${ctx.group.portIoType}, groupIndex=${ctx.idx}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -405,7 +397,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'StaticControlPortDefinition',
+        part: INSERT_FAILURE_PART.CONTROL_PORT_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, portId=${BinaryUtils.toHexString(ctx.port.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -460,7 +452,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'DynamicIntentDefinition',
+        part: INSERT_FAILURE_PART.DYNAMIC_INTENT_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, intentId=${BinaryUtils.toHexString(ctx.intentNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -508,7 +500,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
         )!;
         rawFailures.push({
           systemId: mod.systemId,
-          entityLabel: 'ModuleDefinitionContainerTypeLink',
+          part: INSERT_FAILURE_PART.SUPPORTED_CONTAINER_TYPE,
           failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}) Row: ${JSON.stringify(row)}`,
           dbError: error instanceof Error ? error.message : String(error),
         });
@@ -568,7 +560,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'DataPortDefinition',
+        part: INSERT_FAILURE_PART.DATA_PORT_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, dataPortId=${BinaryUtils.toHexString(ctx.dataPortNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -629,7 +621,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'StaticIntentDefinition',
+        part: INSERT_FAILURE_PART.STATIC_INTENT_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, portId=${BinaryUtils.toHexString(ctx.portNaturalId)}, intentId=${BinaryUtils.toHexString(ctx.intentNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

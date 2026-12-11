@@ -28,8 +28,6 @@ export class DataLinkInserter {
   async insert(items: DataLink[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(items.map(i => [i.systemId, i]));
-
     const rootStep = await this.insertDataLinks(items);
 
     const activeItems = items.filter(
@@ -38,12 +36,7 @@ export class DataLinkInserter {
 
     const slsStep = await this.insertSubsystemDataLinks(activeItems);
 
-    return groupRawFailures(
-      [...rootStep.rawFailures, ...slsStep.rawFailures],
-      bySystemId,
-      item =>
-        `DataLink (sourcePort=${BinaryUtils.toHexString(item.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(item.destinationPortSystemId)})`,
-    );
+    return groupRawFailures([...rootStep.rawFailures, ...slsStep.rawFailures]);
   }
 
   private async insertDataLinks(items: DataLink[]): Promise<StepResult> {
@@ -70,7 +63,6 @@ export class DataLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'DataLink',
         failedRowJson: `(sourcePort=${BinaryUtils.toHexString(item.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(item.destinationPortSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -116,7 +108,6 @@ export class DataLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: sls.dataLinkSystemId!,
-        entityLabel: 'SubsystemDataLink',
         failedRowJson: `(sourcePort=${BinaryUtils.toHexString(sls.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(sls.destinationPortSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

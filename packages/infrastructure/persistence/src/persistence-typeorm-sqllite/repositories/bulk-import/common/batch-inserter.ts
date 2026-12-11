@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import type {Logger} from '@arc/core';
+import type {InsertFailurePart, Logger} from '@arc/core';
 import type {EntityBaseRow} from '../../../entity-schema/entity-base.js';
 import {
   getSqliteInsertBatchSize,
@@ -78,8 +78,8 @@ export type BatchInsertWithoutRetryOptions = {
 export type RawFailure = {
   /** systemId of the aggregate (e.g. SpfModule) that owns the failed entity. */
   readonly systemId: number;
-  /** Domain-friendly entity label, e.g. "Control Port", "CKV". */
-  readonly entityLabel: string;
+  /** The child part of the aggregate the failed row belongs to; absent for the aggregate's own row. */
+  readonly part?: InsertFailurePart;
   /** JSON-serialized insert row that failed. */
   readonly failedRowJson: string;
   /** Database error message. */

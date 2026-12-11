@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {INSERT_FAILURE_PART, INSERT_FAILURE_REASON} from '@arc/core';
 import type {DataSource, EntityManager} from 'typeorm';
 import type {IdGenerationPort} from '@arc/core';
 import {KvData, Subgraph, Sgkv, VcpmInstance} from '@arc/core';
@@ -149,7 +150,7 @@ describe('SubgraphInserter — SGKV insertion', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got errors:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n---\n')}`,
+        `Expected ok=true but got errors:\n${result.errors.map(e => JSON.stringify(e)).join('\n---\n')}`,
       );
     }
 
@@ -272,9 +273,11 @@ describe('SubgraphInserter — SGKV insertion', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
-    expect(result.errors[0].message).toContain(
-      `subgraphId=${SUBGRAPH_NATURAL_ID}`,
-    );
+    expect(result.errors[0].systemId).toBe(subgraph.systemId);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      part: INSERT_FAILURE_PART.SGKV,
+      reason: INSERT_FAILURE_REASON.DUPLICATE,
+    });
   });
 
   // ── Test 4: sibling isolation (values-level FK failure) ──────────────────

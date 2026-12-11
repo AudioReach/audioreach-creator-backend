@@ -14,7 +14,7 @@ import type {
   IdGenerationPort,
   ModuleParameterData,
 } from '@arc/core';
-import {okBulkInsert} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -89,8 +89,6 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
   public async insert(modules: SpfModule[]): Promise<BulkInsertResult> {
     if (modules.length === 0) return okBulkInsert();
 
-    const moduleBySystemId = new Map(modules.map(m => [m.systemId, m]));
-
     const nodeStep = await this.insertNodes(modules);
     const activeModules = modules.filter(
       m => !nodeStep.failedEntityIds.has(m.systemId),
@@ -145,12 +143,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       ...tkvParamStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      moduleBySystemId,
-      m =>
-        `some or all data belonging to Spf Module {instanceId=${m.naturalId}, systemId=${m.systemId}}`,
-    );
+    return groupRawFailures(allRawFailures);
   }
 
   // ─── Node ────────────────────────────────────────────────────────────────────
@@ -174,7 +167,6 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: module.systemId,
-        entityLabel: 'Module-Node',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -222,7 +214,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'Data Port',
+        part: INSERT_FAILURE_PART.DATA_PORT,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -269,7 +261,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'Control Port',
+        part: INSERT_FAILURE_PART.CONTROL_PORT,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -330,7 +322,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'Intent',
+        part: INSERT_FAILURE_PART.INTENT,
         failedRowJson: `Intent row: ${JSON.stringify(failedRow)} Control Port: ${JSON.stringify({systemId: ctx.port.systemId, portNaturalId: ctx.port.naturalId})}`,
         dbError: error.message,
       };
@@ -366,7 +358,6 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: module.systemId,
-        entityLabel: 'Spf Module',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -415,7 +406,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'Module Tag',
+        part: INSERT_FAILURE_PART.MODULE_TAG,
         failedRowJson: `Module Tag row: ${JSON.stringify(failedRow)} Tag Definition: ${JSON.stringify({tagDefinitionSystemId: ctx.tagData.tagDefinitionSystemId})}`,
         dbError: error.message,
       };
@@ -460,7 +451,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'CKV',
+        part: INSERT_FAILURE_PART.CKV,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -599,7 +590,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       ckvSystemId,
       rawFailure: {
         systemId: module.systemId,
-        entityLabel: 'CKV',
+        part: INSERT_FAILURE_PART.CKV_DATA,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error instanceof Error ? error.message : String(error),
       },
@@ -668,7 +659,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'TKV',
+        part: INSERT_FAILURE_PART.TKV,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -780,7 +771,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
           }
           rawFailures.push({
             systemId: module.systemId,
-            entityLabel: 'TKV',
+            part: INSERT_FAILURE_PART.TKV,
             failedRowJson: JSON.stringify({tkvSystemId, tkvRows}),
             dbError: error instanceof Error ? error.message : String(error),
           });
@@ -972,7 +963,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
           : undefined;
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'TKV Parameter',
+        part: INSERT_FAILURE_PART.TKV_DATA,
         failedRowJson: `Tkv parameter row: ${JSON.stringify(failedRow)}\nParent Tkv:${JSON.stringify(parentTkv)}`,
         dbError: error.message,
       };

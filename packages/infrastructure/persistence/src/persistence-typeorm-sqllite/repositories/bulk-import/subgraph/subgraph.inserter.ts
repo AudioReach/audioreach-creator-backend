@@ -11,7 +11,7 @@ import type {
   IdGenerationPort,
   Sgkv,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -52,8 +52,6 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
 
   public async insert(subgraphs: Subgraph[]): Promise<BulkInsertResult> {
     if (subgraphs.length === 0) return okBulkInsert();
-
-    const subgraphBySystemId = new Map(subgraphs.map(s => [s.systemId, s]));
 
     const subgraphStep = await this.insertSubgraphs(subgraphs);
     const activeSubgraphs = subgraphs.filter(
@@ -96,12 +94,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       ...sgkvValStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      subgraphBySystemId,
-      s =>
-        `some or all data belonging to Subgraph {subgraphId=${s.naturalId}, systemId=${s.systemId}}`,
-    );
+    return groupRawFailures(allRawFailures);
   }
 
   // ─── Subgraph ─────────────────────────────────────────────────────────────────
@@ -126,7 +119,6 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: subgraph.systemId,
-        entityLabel: 'Subgraph',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -175,7 +167,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subgraph.systemId,
-        entityLabel: 'Subgraph Property Data',
+        part: INSERT_FAILURE_PART.PROPERTY_DATA,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -219,7 +211,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subgraph.systemId,
-        entityLabel: 'VcpmInstance',
+        part: INSERT_FAILURE_PART.VCPM_INSTANCE,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -276,7 +268,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subgraph.systemId,
-        entityLabel: 'VcpmCkv',
+        part: INSERT_FAILURE_PART.VCPM_CKV,
         failedRowJson: `VcpmCkv row: ${JSON.stringify(failedRow)} Parent VcpmInstance: ${JSON.stringify({systemId: ctx.ckv.systemId})}`,
         dbError: error.message,
       };
@@ -367,7 +359,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
           }
           rawFailures.push({
             systemId: entry.subgraph.systemId,
-            entityLabel: 'VcpmCkv',
+            part: INSERT_FAILURE_PART.VCPM_CKV,
             failedRowJson: JSON.stringify({vcpmCkvSystemId, ckvRows}),
             dbError: error instanceof Error ? error.message : String(error),
           });
@@ -445,7 +437,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
           : undefined;
       return {
         systemId: ctx.subgraph.systemId,
-        entityLabel: 'VcpmParameterPayload',
+        part: INSERT_FAILURE_PART.VCPM_CKV_DATA,
         failedRowJson: `VcpmParameterPayload row: ${JSON.stringify(failedRow)}\nParent VcpmCkv: ${JSON.stringify(parentCkv)}`,
         dbError: error.message,
       };
@@ -492,7 +484,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subgraph.systemId,
-        entityLabel: 'Sgkv',
+        part: INSERT_FAILURE_PART.SGKV,
         failedRowJson: `(subgraphId=${BinaryUtils.toHexString(ctx.subgraph.naturalId)}) Row: ${JSON.stringify(failedRow)}`,
         dbError: error.message,
       };
@@ -573,7 +565,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
           }
           rawFailures.push({
             systemId: entry.subgraph.systemId,
-            entityLabel: 'SgkvValues',
+            part: INSERT_FAILURE_PART.SGKV,
             failedRowJson: `(subgraphId=${BinaryUtils.toHexString(entry.subgraph.naturalId)}, sgkvSystemId=${BinaryUtils.toHexString(sgkvSystemId)}) Rows: ${JSON.stringify(sgkvRows)}`,
             dbError: error instanceof Error ? error.message : String(error),
           });

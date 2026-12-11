@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {BinaryUtils} from '../../../shared/utilities/binary-utils.js';
+
 /**
  * Keys that link a stored upload issue to its fix (§5.9.3).
  *
@@ -22,4 +24,13 @@ export function buildUploadIssueKey(code: string, recordKey: string): string {
 export function recordKeyOf(uploadIssueKey: string): string {
   const separator = uploadIssueKey.indexOf(':');
   return separator === -1 ? '' : uploadIssueKey.slice(separator + 1);
+}
+
+/**
+ * Record key of a row the DB refused during upload (§5.9.6): the systemId the
+ * builder gave the row, in hex. The systemId is unique in the file, and no DB
+ * row has it, because the row was never inserted.
+ */
+export function insertFailureRecordKey(systemId: number): string {
+  return BinaryUtils.toHexString(systemId);
 }

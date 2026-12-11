@@ -5,6 +5,10 @@
 
 import type {EntityRef} from '../identity/entity-identity.js';
 import type {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
+import type {
+  InsertFailurePart,
+  InsertFailureReason,
+} from '../validation/insert-failures/insert-failure-reason.js';
 
 /** No related entities, params, or fix options. */
 export type NoContext = Record<never, never>;
@@ -118,6 +122,29 @@ type MissingComponents = CodeContext<{
 type ContainerPropertyIssue = CodeContext<{
   property: EntityRef<'ContainerPropertyDefinition'>;
 }>;
+
+/**
+ * A row the DB refused during upload (§5.9.6). Category `DATA_LOSS`,
+ * severity `FATAL`. `impactedEntity`: the refused row, with its identity,
+ * when its entity type has an identity type; otherwise it is left out and
+ * the row is named through `name` / `naturalId`.
+ */
+type InsertFailureIssue = CodeContext<
+  NoContext,
+  {
+    /** Why the DB refused the row. The client can tell kinds of refusal apart without reading the text. */
+    reason: InsertFailureReason;
+    /** The child part refused, when a child row was refused rather than the aggregate's own row. */
+    part?: InsertFailurePart;
+    /** Links the stored issue to its RESOLVE fix (§5.9.3). */
+    uploadIssueKey: string;
+    /** The row's name from the file; only for a type without an identity type. */
+    name?: string;
+    /** The row's natural ID from the file; only for a type without an identity type. */
+    naturalId?: number;
+  },
+  {RESOLVE: Context}
+>;
 
 /**
  * The context of every issue code that is produced as a fact, keyed by the
@@ -308,6 +335,46 @@ export interface IssueContextMap {
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
   /** The container's payload for the property does not parse. */
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: ContainerPropertyIssue;
+
+  // Upload: the DB refused a row (validation-rules-design §5.9.6).
+  /** The DB refused a key definition. */
+  [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a tag definition. */
+  [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a processor definition. */
+  [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a container type definition. */
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_TYPE]: InsertFailureIssue;
+  /** The DB refused an SPF module definition. */
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a driver module definition. */
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a VCPM module definition. */
+  [ISSUE_CODE.INSERT_FAILURE_VCPM_MODULE_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a subgraph property definition. */
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH_PROPERTY_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a container property definition. */
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_PROPERTY_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a driver property definition. */
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_PROPERTY_DEFINITION]: InsertFailureIssue;
+  /** The DB refused a module manager data row. */
+  [ISSUE_CODE.INSERT_FAILURE_MODULE_MANAGER_DATA]: InsertFailureIssue;
+  /** The DB refused a subgraph. */
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH]: InsertFailureIssue;
+  /** The DB refused a container. */
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER]: InsertFailureIssue;
+  /** The DB refused an SPF module. */
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE]: InsertFailureIssue;
+  /** The DB refused a subsystem. */
+  [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: InsertFailureIssue;
+  /** The DB refused a driver module. */
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]: InsertFailureIssue;
+  /** The DB refused a data link. */
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: InsertFailureIssue;
+  /** The DB refused a control link. */
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]: InsertFailureIssue;
+  /** The DB refused a use case. */
+  [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: InsertFailureIssue;
 }
 
 /** An issue code that is produced as a fact. */

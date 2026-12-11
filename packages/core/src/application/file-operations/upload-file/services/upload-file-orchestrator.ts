@@ -29,14 +29,22 @@ import {
   type MemorySnapshot,
 } from '../../../../shared/profiling/profiler-types.js';
 import {IssueCollector} from '../types/issue-collection.js';
+import {IssueRenderer} from '../../../issues/issue-renderer.js';
 import {type LegacyIssue} from '../../../../shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
-import {newInsertFailureIssue} from '../../../../domain/validation/insert-failures/insert-failure.factory.js';
-import type {
-  InsertedEntityType,
-  InsertFailureType,
-} from '../../../../domain/validation/insert-failures/insert-failure-codes.js';
+import {
+  insertFailureFact,
+  type InsertFailureNaming,
+} from '../../../../domain/validation/insert-failures/insert-failure-fact.js';
+import {
+  InsertFailureNamer,
+  containerRow,
+  namedRow,
+  paramsRow,
+} from '../../../../domain/validation/insert-failures/insert-failure-namer.js';
+import type {InsertedEntityType} from '../../../../domain/validation/insert-failures/insert-failure-codes.js';
+import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 import {HeaderChunk} from '../../shared/acdb-chunks/header-chunk.js';
 import {PARSED_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
 import type {DataLink} from '../../../../domain/entities/usecase-data/links/data-link.js';
@@ -69,21 +77,15 @@ export interface AcdbHeaderData {
 }
 
 /**
- * Result returned by UploadFileOrchestrator.orchestrate().
- * Contains DATA_LOSS issues collected during bulk-insert.
- * Domain validation issues (from ValidationEngine) are NOT included here —
- * they are generated separately by the upload handler using fromEntities().
+ * Result returned by UploadFileOrchestrator.orchestrate(): the general build
+ * issues, the upload issue facts of all three types (§5.9.1), and the file
+ * metadata to store on the file record.
  */
 export interface UploadOrchestratorResult {
   success: boolean;
   issues: readonly LegacyIssue[];
   /** Upload issue facts of all three types (§5.9.1), rendered and stored by the upload handler (§5.9.2). */
   uploadIssueFacts: IssueFact[];
-  /**
-   * Bridge until the Type 3 issue facts chapter (Task 41+): insert failures
-   * still made by newInsertFailureIssue(), stored after the rendered facts.
-   */
-  legacyInsertFailureIssues: ReturnType<typeof newInsertFailureIssue>[];
   /**
    * ACDB header metadata extracted from the parsed file.
    * Undefined if header chunk was not found or failed to parse.
@@ -119,10 +121,8 @@ export class UploadFileOrchestrator {
 
   /** Issue facts found during this upload, of all three types (§5.9.1); builders, upload rules and the insert step add to it. */
   private readonly uploadIssueFacts: IssueFact[] = [];
-  /** Bridge until Task 41+: insert failures that are not issue facts yet. */
-  private readonly legacyInsertFailureIssues: ReturnType<
-    typeof newInsertFailureIssue
-  >[] = [];
+  /** Names the rows the DB refuses, from the rows built so far (§5.9.6). */
+  private readonly insertFailureNamer = new InsertFailureNamer();
 
   /* -------------------------------------*/
 
@@ -309,13 +309,10 @@ export class UploadFileOrchestrator {
 
     return {
       success: !(
-        this.uploadIssueFacts.length > 0 ||
-        this.legacyInsertFailureIssues.length > 0 ||
-        this.issueCollector.hasIssues()
+        this.uploadIssueFacts.length > 0 || this.issueCollector.hasIssues()
       ),
       issues: this.issueCollector.getIssues(),
       uploadIssueFacts: [...this.uploadIssueFacts],
-      legacyInsertFailureIssues: [...this.legacyInsertFailureIssues],
       headerData: this.extractHeaderData(),
       uiSwitchesJson: this.uiSwitchesJson,
       uiSrsMetadataJson: this.uiSrsMetadataJson,
@@ -557,13 +554,19 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
+    this.insertFailureNamer.addKeyDefinitions(result.entities);
 
     if (result.entities.length > 0) {
       // Insert key definitions
       const insertResult = await bulkRepo.insertKeyDefinitions(result.entities);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.KeyDefinition);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.KeyDefinition,
+        result.entities,
+        key => namedRow(ENTITY_TYPE.KeyDefinition, key),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -580,82 +583,59 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
     }
   }
 
-  private collectInsertionErrors(
+  /**
+   * Adds one ARC-INSERT-* fact to `uploadIssueFacts` for each row the DB
+   * refused (§5.9.6). The refused row is found by its systemId in `batch`,
+   * the rows just inserted, and named by `nameOf`. Upload does not stop; the
+   * rest of the file is inserted. One `upload.insert_row.refused` log line is
+   * written per refused aggregate. It holds the issue's message (which names
+   * the row), the builder's systemId in hex, and the `part`, `reason` and
+   * `dbText` of every failure.
+   */
+  private collectInsertionErrors<T extends {readonly systemId: number}>(
     insertResult: BulkInsertResult,
     entityType: InsertedEntityType,
+    batch: readonly T[],
+    nameOf: (row: T) => InsertFailureNaming,
   ): void {
     if (insertResult.ok) return;
 
-    const failureType = this.resolveInsertFailureType(entityType);
+    const bySystemId = new Map(batch.map(row => [row.systemId, row]));
     for (const err of insertResult.errors) {
-      this.legacyInsertFailureIssues.push(
-        newInsertFailureIssue(failureType, err.systemId, err.details),
+      const row = bySystemId.get(err.systemId);
+      const {reason, part} = err.failures[0];
+      const fact = insertFailureFact(
+        entityType,
+        err.systemId,
+        reason,
+        part,
+        row ? nameOf(row) : {},
       );
-    }
-
-    this.logger?.logError({
-      eventName: 'insertion_errors_collected',
-      description: `Insertion errors for ${entityType}: ${insertResult.errors.length} failures`,
-      component: 'UploadFileOrchestrator',
-      tag: 'database-persistence',
-      error: new Error(
-        `${insertResult.errors.length} ${entityType} insertion failures recorded. See the bulk insert failure logs for details.`,
-      ),
-    });
-  }
-
-  private resolveInsertFailureType(
-    entityType: InsertedEntityType,
-  ): InsertFailureType {
-    switch (entityType) {
-      case ENTITY_TYPE.SpfModule:
-        return 'SpfModuleInsertFailed';
-      case ENTITY_TYPE.DataLink:
-        return 'DataLinkInsertFailed';
-      case ENTITY_TYPE.KeyDefinition:
-        return 'KeyDefinitionInsertFailed';
-      case ENTITY_TYPE.TagDefinition:
-        return 'TagDefinitionInsertFailed';
-      case ENTITY_TYPE.ProcessorDefinition:
-        return 'ProcessorDefinitionInsertFailed';
-      case ENTITY_TYPE.ContainerType:
-        return 'ContainerTypeInsertFailed';
-      case ENTITY_TYPE.SpfModuleDefinition:
-        return 'SpfModuleDefinitionInsertFailed';
-      case ENTITY_TYPE.DriverModuleDefinition:
-        return 'DriverModuleDefinitionInsertFailed';
-      case ENTITY_TYPE.VcpmModuleDefinition:
-        return 'VcpmModuleDefinitionInsertFailed';
-      case ENTITY_TYPE.SubgraphPropertyDefinition:
-        return 'SubgraphPropertyDefinitionInsertFailed';
-      case ENTITY_TYPE.ContainerPropertyDefinition:
-        return 'ContainerPropertyDefinitionInsertFailed';
-      case ENTITY_TYPE.DriverPropertyDefinition:
-        return 'DriverPropertyDefinitionInsertFailed';
-      case ENTITY_TYPE.ModuleManagerData:
-        return 'ModuleManagerDataInsertFailed';
-      case ENTITY_TYPE.Subgraph:
-        return 'SubgraphInsertFailed';
-      case ENTITY_TYPE.Container:
-        return 'ContainerInsertFailed';
-      case ENTITY_TYPE.Subsystem:
-        return 'SubsystemInsertFailed';
-      case ENTITY_TYPE.DriverModule:
-        return 'DriverModuleInsertFailed';
-      case ENTITY_TYPE.ControlLink:
-        return 'ControlLinkInsertFailed';
-      case ENTITY_TYPE.UseCase:
-        return 'UseCaseInsertFailed';
+      this.uploadIssueFacts.push(fact);
+      // §5.9.6 "Log": the issue's own message names the row, so a developer
+      // who has the issue can find this line by the same name.
+      const [{message}] = IssueRenderer.renderWithoutReads([fact]);
+      this.logger?.logError({
+        eventName: 'upload.insert_row.refused',
+        description:
+          `${message} ${entityType} ${BinaryUtils.toHexString(err.systemId)}: ` +
+          err.failures
+            .map(
+              f =>
+                `part=${f.part ?? 'aggregate'} reason=${f.reason} dbText="${f.dbText}"`,
+            )
+            .join('; '),
+        component: 'UploadFileOrchestrator',
+        tag: 'validation',
+        error: new Error(err.failures[0].dbText),
+      });
     }
   }
 
@@ -686,7 +666,12 @@ export class UploadFileOrchestrator {
       const insertResult = await bulkRepo.insertTagDefinitions(allEntities);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.TagDefinition);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.TagDefinition,
+        allEntities,
+        tag => namedRow(ENTITY_TYPE.TagDefinition, tag),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -703,10 +688,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -779,6 +761,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.ProcessorDefinition,
+        result.entities,
+        processor => paramsRow(processor),
       );
 
       // Log based on actual insertion result
@@ -796,10 +780,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -828,7 +809,12 @@ export class UploadFileOrchestrator {
       );
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.ContainerType);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.ContainerType,
+        result.entities,
+        containerType => paramsRow(containerType),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -845,10 +831,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -878,6 +861,7 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
+    this.insertFailureNamer.addModuleDefinitions(result.entities);
 
     if (result.entities.length > 0) {
       // Insert SPF module definitions
@@ -889,6 +873,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.SpfModuleDefinition,
+        result.entities,
+        definition => namedRow(ENTITY_TYPE.SpfModuleDefinition, definition),
       );
 
       // Log based on actual insertion result
@@ -906,10 +892,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -934,7 +917,12 @@ export class UploadFileOrchestrator {
         await bulkRepo.insertModuleManagerData(moduleManagerData);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.ModuleManagerData);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.ModuleManagerData,
+        moduleManagerData,
+        data => paramsRow({name: data.fileName}),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -951,10 +939,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -983,6 +968,7 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
+    this.insertFailureNamer.addModuleDefinitions(result.entities);
 
     if (result.entities.length > 0) {
       // Insert driver module definitions
@@ -994,6 +980,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.DriverModuleDefinition,
+        result.entities,
+        definition => paramsRow(definition),
       );
 
       // Log based on actual insertion result
@@ -1011,10 +999,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1049,6 +1034,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.VcpmModuleDefinition,
+        result.entities,
+        definition => paramsRow(definition),
       );
 
       if (insertResult.ok) {
@@ -1065,10 +1052,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1100,6 +1084,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.SubgraphPropertyDefinition,
+        result.entities,
+        property => paramsRow(property),
       );
 
       // Log based on actual insertion result
@@ -1117,10 +1103,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1152,6 +1135,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.ContainerPropertyDefinition,
+        result.entities,
+        property => paramsRow(property),
       );
 
       // Log based on actual insertion result
@@ -1169,10 +1154,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1194,6 +1176,8 @@ export class UploadFileOrchestrator {
       this.collectInsertionErrors(
         insertResult,
         ENTITY_TYPE.DriverPropertyDefinition,
+        entities,
+        property => paramsRow(property),
       );
 
       if (insertResult.ok) {
@@ -1210,10 +1194,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1244,7 +1225,12 @@ export class UploadFileOrchestrator {
       const insertResult = await bulkRepo.insertSubgraphs(result.entities);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.Subgraph);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.Subgraph,
+        result.entities,
+        subgraph => namedRow(ENTITY_TYPE.Subgraph, subgraph),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1261,10 +1247,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1291,7 +1274,12 @@ export class UploadFileOrchestrator {
       const insertResult = await bulkRepo.insertContainers(result.entities);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.Container);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.Container,
+        result.entities,
+        container => containerRow(container),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1308,10 +1296,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1442,6 +1427,7 @@ export class UploadFileOrchestrator {
     bulkRepo: BulkImportRepository,
   ): Promise<void> {
     if (this.builtSpfModules.length > 0) {
+      this.insertFailureNamer.addSpfModules(this.builtSpfModules);
       this.profiler?.start(PROFILER_OPERATIONS.SPF_MODULE_INSERT);
       const insertResult = await bulkRepo.insertSpfModules(
         this.builtSpfModules,
@@ -1455,7 +1441,12 @@ export class UploadFileOrchestrator {
       );
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.SpfModule);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.SpfModule,
+        this.builtSpfModules,
+        module => this.insertFailureNamer.spfModule(module),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1466,17 +1457,13 @@ export class UploadFileOrchestrator {
           tag: 'database-persistence',
         });
       } else {
-        const failureSample = insertResult.errors
-          .slice(0, 5)
-          .map(error => error.message)
-          .join('; ');
         this.logger?.logError({
           eventName: 'spf_modules_insertion_failed',
           description: `Failed to insert some SPF modules: ${insertResult.errors.length} insertion failures out of ${this.builtSpfModules.length} entities`,
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            `Failure sample (first ${Math.min(insertResult.errors.length, 5)}): ${failureSample}`,
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1503,7 +1490,12 @@ export class UploadFileOrchestrator {
       const insertResult = await bulkRepo.insertDriverModules(result.entities);
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.DriverModule);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.DriverModule,
+        result.entities,
+        driverModule => this.insertFailureNamer.driverModule(driverModule),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1520,10 +1512,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            '\t' +
-              insertResult.errors
-                .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-                .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1571,8 +1560,14 @@ export class UploadFileOrchestrator {
     subsystems: Subsystem[],
   ): Promise<void> {
     if (subsystems.length === 0) return;
+    this.insertFailureNamer.addSubsystems(subsystems);
     const insertResult = await bulkRepo.insertSubsystems(subsystems);
-    this.collectInsertionErrors(insertResult, ENTITY_TYPE.Subsystem);
+    this.collectInsertionErrors(
+      insertResult,
+      ENTITY_TYPE.Subsystem,
+      subsystems,
+      subsystem => namedRow(ENTITY_TYPE.Subsystem, subsystem),
+    );
     if (insertResult.ok) {
       this.logger?.logInfo({
         eventName: 'subsystems_persisted',
@@ -1587,10 +1582,7 @@ export class UploadFileOrchestrator {
         component: 'UploadFileOrchestrator',
         tag: 'database-persistence',
         error: new Error(
-          '\t' +
-            insertResult.errors
-              .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-              .join('\n\t'),
+          `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
         ),
       });
     }
@@ -1610,7 +1602,12 @@ export class UploadFileOrchestrator {
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_DATA_LINK_INSERT),
     );
-    this.collectInsertionErrors(insertResult, ENTITY_TYPE.DataLink);
+    this.collectInsertionErrors(
+      insertResult,
+      ENTITY_TYPE.DataLink,
+      dataLinks,
+      link => this.insertFailureNamer.dataLink(link),
+    );
     if (insertResult.ok) {
       this.logger?.logInfo({
         eventName: 'data_links_persisted',
@@ -1625,10 +1622,7 @@ export class UploadFileOrchestrator {
         component: 'UploadFileOrchestrator',
         tag: 'database-persistence',
         error: new Error(
-          '\t' +
-            insertResult.errors
-              .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-              .join('\n\t'),
+          `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
         ),
       });
     }
@@ -1649,7 +1643,12 @@ export class UploadFileOrchestrator {
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_INSERT),
     );
-    this.collectInsertionErrors(insertResult, ENTITY_TYPE.ControlLink);
+    this.collectInsertionErrors(
+      insertResult,
+      ENTITY_TYPE.ControlLink,
+      controlLinks,
+      link => this.insertFailureNamer.controlLink(link),
+    );
     if (insertResult.ok) {
       this.logger?.logInfo({
         eventName: 'control_links_persisted',
@@ -1664,9 +1663,7 @@ export class UploadFileOrchestrator {
         component: 'UploadFileOrchestrator',
         tag: 'database-persistence',
         error: new Error(
-          insertResult.errors
-            .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-            .join('\n\t'),
+          `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
         ),
       });
     }
@@ -1718,7 +1715,12 @@ export class UploadFileOrchestrator {
       );
 
       // Collect insertion errors from the insert result
-      this.collectInsertionErrors(insertResult, ENTITY_TYPE.UseCase);
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.UseCase,
+        usecases,
+        usecase => this.insertFailureNamer.useCase(usecase),
+      );
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1735,9 +1737,7 @@ export class UploadFileOrchestrator {
           component: 'UploadFileOrchestrator',
           tag: 'database-persistence',
           error: new Error(
-            insertResult.errors
-              .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-              .join('\n\t'),
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
           ),
         });
       }
@@ -1764,8 +1764,12 @@ export class UploadFileOrchestrator {
         tag: 'database-persistence',
         error: new Error(
           result.errors
-            .map(e => `${e.message}\n\t\tDetails: ${e.details}`)
-            .join('\n\t'),
+            .map(
+              e =>
+                `${BinaryUtils.toHexString(e.systemId)}: ` +
+                e.failures.map(f => f.dbText).join('; '),
+            )
+            .join('\n'),
         ),
       });
     }

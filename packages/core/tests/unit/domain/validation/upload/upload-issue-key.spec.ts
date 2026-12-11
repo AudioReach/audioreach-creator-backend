@@ -6,6 +6,7 @@
 import {describe, expect, it} from '@jest/globals';
 import {
   buildUploadIssueKey,
+  insertFailureRecordKey,
   recordKeyOf,
 } from '../../../../../src/domain/validation/upload/upload-issue-key.js';
 
@@ -31,5 +32,11 @@ describe('upload issue key', () => {
 
   it('returns an empty record key when the key has no colon', () => {
     expect(recordKeyOf('ARC-LINK-006')).toBe('');
+  });
+
+  it('keys a refused row by its systemId in hex', () => {
+    expect(
+      buildUploadIssueKey('ARC-INSERT-MOD-001', insertFailureRecordKey(0x4001)),
+    ).toBe('ARC-INSERT-MOD-001:0x00004001');
   });
 });

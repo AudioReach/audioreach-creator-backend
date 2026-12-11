@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {BulkInsertResult, KeyDefinition} from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -29,8 +29,6 @@ export class KeyDefinitionInserter {
   async insert(items: KeyDefinition[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const keyBySystemId = new Map(items.map(k => [k.systemId, k]));
-
     const rootStep = await this.insertKeyDefinitions(items);
     const activeItems = items.filter(
       k => !rootStep.failedEntityIds.has(k.systemId),
@@ -43,12 +41,7 @@ export class KeyDefinitionInserter {
       ...valuesStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      keyBySystemId,
-      key =>
-        `KeyDefinition (keyId=${BinaryUtils.toHexString(key.naturalId)}, name='${key.name}')`,
-    );
+    return groupRawFailures(allRawFailures);
   }
 
   private async insertKeyDefinitions(
@@ -86,7 +79,6 @@ export class KeyDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: key.systemId,
-        entityLabel: 'KeyDefinition',
         failedRowJson: `(keyId=${BinaryUtils.toHexString(key.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -138,7 +130,7 @@ export class KeyDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.key.systemId,
-        entityLabel: 'ValueDefinition',
+        part: INSERT_FAILURE_PART.KEY_VALUE,
         failedRowJson: `(keyId=${BinaryUtils.toHexString(ctx.key.naturalId)}, valueId=${BinaryUtils.toHexString(ctx.valueNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

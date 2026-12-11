@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {Container, BulkInsertResult, IdGenerationPort} from '@arc/core';
-import {okBulkInsert} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -30,8 +30,6 @@ export class ContainerInserter implements BulkInserter<Container> {
   public async insert(containers: Container[]): Promise<BulkInsertResult> {
     if (containers.length === 0) return okBulkInsert();
 
-    const containerBySystemId = new Map(containers.map(c => [c.systemId, c]));
-
     const containerStep = await this.insertContainers(containers);
     const activeContainers = containers.filter(
       c => !containerStep.failedEntityIds.has(c.systemId),
@@ -45,12 +43,7 @@ export class ContainerInserter implements BulkInserter<Container> {
       ...propertyDataStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      containerBySystemId,
-      c =>
-        `some or all data belonging to Container {containerId=${c.naturalId}, systemId=${c.systemId}}`,
-    );
+    return groupRawFailures(allRawFailures);
   }
 
   // ─── Container ───────────────────────────────────────────────────────────────
@@ -73,7 +66,6 @@ export class ContainerInserter implements BulkInserter<Container> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: container.systemId,
-        entityLabel: 'Container',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -126,7 +118,7 @@ export class ContainerInserter implements BulkInserter<Container> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.container.systemId,
-        entityLabel: 'Container Property Data',
+        part: INSERT_FAILURE_PART.PROPERTY_DATA,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };

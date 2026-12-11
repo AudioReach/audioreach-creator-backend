@@ -51,17 +51,11 @@ export class SubgraphPropertyDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'SubgraphPropertyDefinition',
         failedRowJson: `(propertyId=${BinaryUtils.toHexString(item.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
     });
 
-    return groupRawFailures(
-      rawFailures,
-      aggregateById,
-      item =>
-        `SubgraphPropertyDefinition (propertyId=${BinaryUtils.toHexString(item.naturalId)})`,
-    );
+    return groupRawFailures(rawFailures);
   }
 }

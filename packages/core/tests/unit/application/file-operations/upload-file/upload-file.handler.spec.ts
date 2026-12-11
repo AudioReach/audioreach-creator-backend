@@ -17,6 +17,9 @@ import {
   IssueCategory,
   IssueSeverity,
 } from '../../../../../src/shared/issues/severity.js';
+import {insertFailureFact} from '../../../../../src/domain/validation/insert-failures/insert-failure-fact.js';
+import {ENTITY_TYPE} from '../../../../../src/shared/entity-type.js';
+import {INSERT_FAILURE_REASON} from '../../../../../src/application/ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
 
 const FILE_SYSTEM_ID = 7;
 
@@ -65,17 +68,13 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
     awsp: {name: 'demo.awsp', path: '/tmp/demo.awsp'},
   } as unknown as UploadFileCommand;
 
-  function mockUpload(
-    uploadIssueFacts: IssueFact[],
-    legacyInsertFailureIssues: unknown[],
-  ): void {
+  function mockUpload(uploadIssueFacts: IssueFact[]): void {
     jest
       .spyOn(UploadFileOrchestrator.prototype, 'orchestrate')
       .mockResolvedValue({
         success: uploadIssueFacts.length === 0,
         issues: [],
         uploadIssueFacts,
-        legacyInsertFailureIssues,
         headerData: undefined,
         uiSwitchesJson: undefined,
         uiSrsMetadataJson: undefined,
@@ -115,7 +114,7 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
   });
 
   it('renders the upload issue facts without reads and stores the rendered issues with READY', async () => {
-    mockUpload(FACTS, []);
+    mockUpload(FACTS);
     const render = jest
       .spyOn(IssueRenderer, 'renderWithoutReads')
       .mockReturnValue([ERROR_ISSUE] as never);
@@ -133,7 +132,7 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
   });
 
   it('sets PENDING_DATA_LOSS_ACK when a rendered issue is DATA_LOSS', async () => {
-    mockUpload(FACTS, []);
+    mockUpload(FACTS);
     jest
       .spyOn(IssueRenderer, 'renderWithoutReads')
       .mockReturnValue([ERROR_ISSUE, DATA_LOSS_ISSUE] as never);
@@ -149,7 +148,7 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
   });
 
   it('stores nothing and sets READY when the upload found no issues', async () => {
-    mockUpload([], []);
+    mockUpload([]);
 
     const result = await newHandler().handle(command);
 
@@ -161,25 +160,37 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
     expect(result.issues).toBeUndefined();
   });
 
-  // Bridge test: delete it with the bridge in the Type 3 issue facts chapter (Task 41+).
-  it('stores legacy insert failures after the rendered issues', async () => {
-    const legacy = {
-      code: 'ARC-INSERT-MOD-001',
-      message: 'refused',
+  it('stores a refused row as a rendered DATA_LOSS issue and sets PENDING_DATA_LOSS_ACK', async () => {
+    mockUpload([
+      insertFailureFact(
+        ENTITY_TYPE.ProcessorDefinition,
+        0x4001,
+        INSERT_FAILURE_REASON.DUPLICATE,
+        undefined,
+        {name: 'ADSP', naturalId: 2},
+      ),
+    ]);
+
+    const result = await newHandler().handle(command);
+
+    const [, status, stored] = projectRepo.updateFileStatus.mock.calls[0] as [
+      number,
+      string,
+      Issue[],
+    ];
+    expect(status).toBe(FILE_OPEN_STATUS.PendingDataLossAck);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      code: 'ARC-INSERT-PROCDEF-001',
       severity: IssueSeverity.Fatal,
       category: IssueCategory.DataLoss,
-    };
-    mockUpload(FACTS, [legacy]);
-    jest
-      .spyOn(IssueRenderer, 'renderWithoutReads')
-      .mockReturnValue([ERROR_ISSUE] as never);
-
-    await newHandler().handle(command);
-
-    expect(projectRepo.updateFileStatus).toHaveBeenCalledWith(
-      FILE_SYSTEM_ID,
-      FILE_OPEN_STATUS.PendingDataLossAck,
-      [ERROR_ISSUE, legacy],
-    );
+      message:
+        "Processor 'ADSP' (0x00000002) was not loaded: it has a duplicate entry.",
+      params: {
+        reason: INSERT_FAILURE_REASON.DUPLICATE,
+        uploadIssueKey: 'ARC-INSERT-PROCDEF-001:0x00004001',
+      },
+    });
+    expect(result.issues).toEqual(stored);
   });
 });

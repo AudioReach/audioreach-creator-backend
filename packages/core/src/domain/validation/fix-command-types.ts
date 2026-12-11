@@ -14,6 +14,12 @@
 export const FIX_COMMAND_TYPE = {
   /** Removes CKV entries from one module; offered by ARC-MOD-005. */
   RemoveCkvs: 'RemoveCkvsCommand',
+  /**
+   * Removes one stored upload issue and loads nothing; the user accepts that
+   * the entity stays out of the project. Offered by every upload code that
+   * can leave an entity out (§5.9.7).
+   */
+  ResolveUploadIssue: 'ResolveUploadIssueCommand',
 } as const;
 
 /** One fix command type. */

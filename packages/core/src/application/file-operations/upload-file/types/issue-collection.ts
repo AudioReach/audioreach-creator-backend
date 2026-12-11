@@ -21,8 +21,10 @@ export interface BuildResult<T> {
  * Thin `LegacyIssue[]` accumulator used across the upload pipeline.
  *
  * Callers construct concrete Issues via:
- *   - `newInsertFailureIssue(...)` in `domain/validation/insert-failures/` (DATA_LOSS)
- *   - direct object literals for validation rule outputs (ValidationIssue extends LegacyIssue)
+ *   - direct object literals for general build issues
+ *
+ * Upload issues (types 1–3, §5.9.1) are not collected here: they are issue
+ * facts in `UploadFileOrchestrator.uploadIssueFacts`.
  *
  * `formatForApi()` from the pre-refactor collector is removed — the collector
  * output is consumed by `Result.partial(data, collector.getIssues())` and the API

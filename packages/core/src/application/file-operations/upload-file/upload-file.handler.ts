@@ -141,15 +141,9 @@ export class UploadFileHandler implements CommandHandler<
 
     // ========== PHASE 3: Store the upload issues and persist file metadata ==========
     // §5.9.2: render every upload issue fact once, with no DB reads.
-    const renderedUploadIssues = IssueRenderer.renderWithoutReads(
+    const storedUploadIssues: Issue[] = IssueRenderer.renderWithoutReads(
       uploadResult.uploadIssueFacts,
     );
-    // Bridge until Task 41+: insert failures are not issue facts yet, so they
-    // are stored as they are, after the rendered issues (Spec gaps 1).
-    const storedUploadIssues: Issue[] = [
-      ...renderedUploadIssues,
-      ...(uploadResult.legacyInsertFailureIssues as unknown as Issue[]),
-    ];
     const finalStatus: FileOpenStatus = storedUploadIssues.some(
       issue => issue.category === IssueCategory.DataLoss,
     )

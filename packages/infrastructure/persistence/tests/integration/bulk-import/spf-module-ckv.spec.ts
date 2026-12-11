@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {INSERT_FAILURE_PART, INSERT_FAILURE_REASON} from '@arc/core';
 import type {DataSource, EntityManager} from 'typeorm';
 import type {IdGenerationPort} from '@arc/core';
 import {
@@ -218,7 +219,7 @@ describe('SpfModuleInserter — CKV insertion', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got errors:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n---\n')}`,
+        `Expected ok=true but got errors:\n${result.errors.map(e => JSON.stringify(e)).join('\n---\n')}`,
       );
     }
 
@@ -282,7 +283,7 @@ describe('SpfModuleInserter — CKV insertion', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got errors:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n---\n')}`,
+        `Expected ok=true but got errors:\n${result.errors.map(e => JSON.stringify(e)).join('\n---\n')}`,
       );
     }
 
@@ -344,8 +345,11 @@ describe('SpfModuleInserter — CKV insertion', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
-    expect(result.errors[0].message).toContain('systemId=1002');
-    expect(result.errors[0].details).toContain('CKV');
+    expect(result.errors[0].systemId).toBe(1002);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      part: INSERT_FAILURE_PART.CKV_DATA,
+      reason: INSERT_FAILURE_REASON.MISSING_REFERENCE,
+    });
 
     // ckv row must be deleted on rollback
     const ckvRows = await dataSource.query(
