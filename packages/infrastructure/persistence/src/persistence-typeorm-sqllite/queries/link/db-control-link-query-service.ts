@@ -30,7 +30,11 @@ import type {
   LinkOverlayFetcher,
 } from '../../fetchers/link-overlay-fetcher.js';
 import type {ControlLinkBase} from '../../entity-schema/usecase-data/Links/control-link.js';
-import type {UsecaseOverlayFetcher} from '../../fetchers/usecase-overlay-fetcher.js';
+import type {
+  OverlaidUseCase,
+  UsecaseOverlayFetcher,
+} from '../../fetchers/usecase-overlay-fetcher.js';
+import type {SpfModuleOverlayFetcher} from '../../fetchers/spf-module-overlay-fetcher.js';
 import type {IntentFetcher} from '../../fetchers/intent-fetcher.js';
 import type {EditActionsQueryService} from '../edit-session/edit-actions-query-service.js';
 import {withNotFound} from '../../utils/with-not-found.js';
@@ -57,6 +61,7 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     private readonly editActions: EditActionsQueryService,
     private readonly usecaseFetcher: UsecaseOverlayFetcher,
     private readonly linkFetcher: LinkOverlayFetcher,
+    private readonly moduleFetcher: SpfModuleOverlayFetcher,
     private readonly intentFetcher: IntentFetcher,
   ) {
     this.nodeIdentities = new NodeIdentityReader(manager, editActions);
@@ -121,20 +126,25 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
       fileSystemId,
       sessionId,
     );
-    // Control links are undirected: a usecase pair matches either way.
+    const queriedSubgraphSystemId = matchingLinks.some(
+      link => link.linkType === CONTROL_LINK_TYPE.InterUsecase,
+    )
+      ? // Control-link peer A/B ordering does not identify the queried side.
+        // Resolve the queried module through the overlay to obtain its SG.
+        await this.resolveQueriedSubgraphSystemId(
+          fileSystemId,
+          sessionId,
+          filter,
+        )
+      : undefined;
+
     return matchingLinks.map(link => ({
       link: UseCaseQueryMappers.mapToComponentControlLinkReadModel(link),
-      usecaseSystemIds: usecases
-        .filter(usecase =>
-          usecase.subgraphPairs.some(
-            pair =>
-              (pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
-                pair.destSubgraphSystemId === link.destSubgraphSystemId) ||
-              (pair.sourceSubgraphSystemId === link.destSubgraphSystemId &&
-                pair.destSubgraphSystemId === link.sourceSubgraphSystemId),
-          ),
-        )
-        .map(usecase => usecase.systemId),
+      usecaseSystemIds: this.resolveUsecaseSystemIds(
+        link,
+        queriedSubgraphSystemId,
+        usecases,
+      ),
     }));
   }
 
@@ -500,6 +510,65 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     return links.map(link =>
       toControlLink(link, segmentsByLink.get(link.systemId)),
     );
+  }
+
+  private async resolveQueriedSubgraphSystemId(
+    fileSystemId: number,
+    sessionId: number | null,
+    filter: SubgraphPeerLinkFilter,
+  ): Promise<number | undefined> {
+    if (filter.subgraphSystemId !== undefined) {
+      return filter.subgraphSystemId;
+    }
+
+    if (filter.moduleSystemId === undefined) return undefined;
+
+    const modules = await this.moduleFetcher.fetchMany(
+      fileSystemId,
+      sessionId,
+      {
+        systemId: filter.moduleSystemId,
+      },
+    );
+    return modules[0]?.subgraphSystemId;
+  }
+
+  private resolveUsecaseSystemIds(
+    link: ControlLinkBase,
+    queriedSubgraphSystemId: number | undefined,
+    usecases: readonly OverlaidUseCase[],
+  ): number[] {
+    // Normal links belong to an imported usecase SG pair. A dangling
+    // inter-usecase link has no owning pair, so associate it with every
+    // usecase containing the endpoint from which the link was queried.
+    if (link.linkType !== CONTROL_LINK_TYPE.InterUsecase) {
+      // Control links are undirected: a usecase pair matches either way.
+      return usecases
+        .filter(usecase =>
+          usecase.subgraphPairs.some(
+            pair =>
+              (pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
+                pair.destSubgraphSystemId === link.destSubgraphSystemId) ||
+              (pair.sourceSubgraphSystemId === link.destSubgraphSystemId &&
+                pair.destSubgraphSystemId === link.sourceSubgraphSystemId),
+          ),
+        )
+        .map(usecase => usecase.systemId);
+    }
+
+    if (
+      queriedSubgraphSystemId === undefined ||
+      (link.sourceSubgraphSystemId !== queriedSubgraphSystemId &&
+        link.destSubgraphSystemId !== queriedSubgraphSystemId)
+    ) {
+      return [];
+    }
+
+    return usecases
+      .filter(usecase =>
+        usecase.subgraphSystemIds.includes(queriedSubgraphSystemId),
+      )
+      .map(usecase => usecase.systemId);
   }
 
   private sessionId(fileSystemId: number): Promise<number | null> {

@@ -34,7 +34,10 @@ import type {
   LinkOverlayFetcher,
 } from '../../fetchers/link-overlay-fetcher.js';
 import type {DataLinkBase} from '../../entity-schema/usecase-data/Links/data-link.js';
-import type {UsecaseOverlayFetcher} from '../../fetchers/usecase-overlay-fetcher.js';
+import type {
+  OverlaidUseCase,
+  UsecaseOverlayFetcher,
+} from '../../fetchers/usecase-overlay-fetcher.js';
 import {toDataLink, toSubsystemDataLink} from './link-entity-mappers.js';
 import {resolveCanonicalLinks} from './resolve-canonical-links.js';
 import {
@@ -123,15 +126,7 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
     );
     return matchingLinks.map(link => ({
       link: UseCaseQueryMappers.mapToComponentDataLinkReadModel(link),
-      usecaseSystemIds: usecases
-        .filter(usecase =>
-          usecase.subgraphPairs.some(
-            pair =>
-              pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
-              pair.destSubgraphSystemId === link.destSubgraphSystemId,
-          ),
-        )
-        .map(usecase => usecase.systemId),
+      usecaseSystemIds: this.resolveUsecaseSystemIds(link, filter, usecases),
     }));
   }
 
@@ -427,6 +422,72 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
     return links.map(link =>
       toDataLink(link, segmentsByLink.get(link.systemId)),
     );
+  }
+
+  private resolveUsecaseSystemIds(
+    link: DataLinkBase,
+    filter: SubgraphPeerLinkFilter,
+    usecases: readonly OverlaidUseCase[],
+  ): number[] {
+    // Normal/EC links belong to an imported usecase SG pair. A dangling
+    // inter-usecase link has no owning pair, so associate it with every
+    // usecase containing the endpoint from which the link was queried.
+    if (link.linkType !== DATA_LINK_TYPE.InterUsecase) {
+      return usecases
+        .filter(usecase =>
+          usecase.subgraphPairs.some(
+            pair =>
+              pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
+              pair.destSubgraphSystemId === link.destSubgraphSystemId,
+          ),
+        )
+        .map(usecase => usecase.systemId);
+    }
+
+    const queriedSubgraphSystemId = this.resolveQueriedSubgraphSystemId(
+      link,
+      filter,
+    );
+    if (
+      queriedSubgraphSystemId === undefined ||
+      (link.sourceSubgraphSystemId !== queriedSubgraphSystemId &&
+        link.destSubgraphSystemId !== queriedSubgraphSystemId)
+    ) {
+      return [];
+    }
+
+    return usecases
+      .filter(usecase =>
+        usecase.subgraphSystemIds.includes(queriedSubgraphSystemId),
+      )
+      .map(usecase => usecase.systemId);
+  }
+
+  private resolveQueriedSubgraphSystemId(
+    link: DataLinkBase,
+    filter: SubgraphPeerLinkFilter,
+  ): number | undefined {
+    // Subgraph queries identify the endpoint directly. Module-port queries
+    // identify it by matching the directed data-link endpoint.
+    if (filter.subgraphSystemId !== undefined) {
+      return filter.subgraphSystemId;
+    }
+
+    if (
+      link.sourceNodeSystemId === filter.moduleSystemId &&
+      link.sourcePortSystemId === filter.portSystemId
+    ) {
+      return link.sourceSubgraphSystemId;
+    }
+
+    if (
+      link.destinationNodeSystemId === filter.moduleSystemId &&
+      link.destinationPortSystemId === filter.portSystemId
+    ) {
+      return link.destSubgraphSystemId;
+    }
+
+    return undefined;
   }
 
   private sessionId(fileSystemId: number): Promise<number | null> {
