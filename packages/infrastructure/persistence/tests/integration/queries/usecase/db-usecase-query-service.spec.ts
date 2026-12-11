@@ -11,6 +11,8 @@ import {
   SOURCE,
   USECASE_TYPE,
   DATA_LINK_TYPE,
+  type ChangeStatus,
+  type Source,
 } from '@arc/core';
 import {
   SESSION_MODE,
@@ -34,6 +36,7 @@ import {ArcDbFileSchema} from '../../../../src/persistence-typeorm-sqllite/entit
 import {ProjectSessionSchema} from '../../../../src/persistence-typeorm-sqllite/entity-schema/edit-session/project-session.schema.js';
 import {ENTITY_NAMES} from '../../../../src/persistence-typeorm-sqllite/entity-schema/entity-table-names.js';
 import {UseCaseSchema} from '../../../../src/persistence-typeorm-sqllite/entity-schema/usecase-data/use-case.js';
+import {TypeOrmSessionRepository} from '../../../../src/persistence-typeorm-sqllite/repositories/session/typeorm-session.repository.js';
 import {
   describe,
   it,
@@ -122,6 +125,7 @@ describe('DbUseCaseQueryService.findUseCaseChangeDetails (integration)', () => {
         changeId: createChangeId,
         operation: CHANGE_OPERATION.Create,
         source: SOURCE.DiffTool,
+        changeStatus: CHANGE_STATUS.Staged,
         before: null,
         after: {
           isEc: true,
@@ -183,10 +187,148 @@ describe('DbUseCaseQueryService.findUseCaseChangeDetails (integration)', () => {
     expect(changes[0]).toEqual(
       expect.objectContaining({
         source: SOURCE.AutoRouting,
+        changeStatus: CHANGE_STATUS.Staged,
         before: expect.objectContaining({alias: 'committed', isEc: false}),
         after: expect.objectContaining({alias: 'updated', isEc: false}),
       }),
     );
+  });
+
+  it('reports an automatic update as UNSTAGED until its aggregate is staged', async () => {
+    await seedCommittedUsecase();
+    const changeId = await seedAction({
+      groupId: 'automatic-update',
+      targetSystemId: USECASE_ID,
+      targetTable: ENTITY_NAMES.UseCase,
+      operation: CHANGE_OPERATION.Update,
+      payload: {alias: 'updated'},
+      source: SOURCE.AutoRouting,
+      changeStatus: CHANGE_STATUS.Unstaged,
+    });
+    await seedAction({
+      groupId: 'automatic-membership',
+      targetSystemId: 903,
+      targetTable: ENTITY_NAMES.UseCaseSubgraph,
+      operation: CHANGE_OPERATION.Create,
+      payload: {usecaseSystemId: USECASE_ID, subgraphSystemId: 501},
+      source: SOURCE.AutoRouting,
+      changeStatus: CHANGE_STATUS.Unstaged,
+    });
+    const descriptor = {
+      systemId: USECASE_ID,
+      changeId,
+      operation: CHANGE_OPERATION.Update,
+      source: SOURCE.AutoRouting,
+    } as const;
+
+    expect(
+      await service.findUseCaseChangeDetails(FILE_ID, [descriptor]),
+    ).toEqual([
+      expect.objectContaining({changeStatus: CHANGE_STATUS.Unstaged}),
+    ]);
+
+    await new TypeOrmSessionRepository(
+      dataSource.manager,
+    ).updateChangeStatusByAggregateIds(
+      sessionId,
+      [USECASE_ID],
+      CHANGE_STATUS.Staged,
+    );
+
+    expect(
+      await service.findUseCaseChangeDetails(FILE_ID, [descriptor]),
+    ).toEqual([expect.objectContaining({changeStatus: CHANGE_STATUS.Staged})]);
+  });
+
+  it.each([
+    [CHANGE_STATUS.Staged, CHANGE_STATUS.Unstaged],
+    [CHANGE_STATUS.Unstaged, CHANGE_STATUS.Staged],
+  ])(
+    'reports a partially staged aggregate as UNSTAGED (root %s, member %s)',
+    async (rootStatus, memberStatus) => {
+      await seedCommittedUsecase();
+      const changeId = await seedAction({
+        groupId: 'root-update',
+        targetSystemId: USECASE_ID,
+        targetTable: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        payload: {alias: 'updated'},
+        source: SOURCE.AutoRouting,
+        changeStatus: rootStatus,
+      });
+      await seedAction({
+        groupId: 'member-create',
+        targetSystemId: 903,
+        targetTable: ENTITY_NAMES.UseCaseSubgraph,
+        operation: CHANGE_OPERATION.Create,
+        payload: {usecaseSystemId: USECASE_ID, subgraphSystemId: 501},
+        source: SOURCE.AutoRouting,
+        changeStatus: memberStatus,
+      });
+
+      expect(
+        await service.findUseCaseChangeDetails(FILE_ID, [
+          {
+            systemId: USECASE_ID,
+            changeId,
+            operation: CHANGE_OPERATION.Update,
+            source: SOURCE.AutoRouting,
+          },
+        ]),
+      ).toEqual([
+        expect.objectContaining({changeStatus: CHANGE_STATUS.Unstaged}),
+      ]);
+    },
+  );
+
+  it('ignores unstaged rows from other aggregates and sessions', async () => {
+    await seedCommittedUsecase();
+    const changeId = await seedAction({
+      groupId: 'staged-update',
+      targetSystemId: USECASE_ID,
+      targetTable: ENTITY_NAMES.UseCase,
+      operation: CHANGE_OPERATION.Update,
+      payload: {alias: 'updated'},
+    });
+    await seedAction({
+      aggregateId: USECASE_ID + 1,
+      groupId: 'unrelated-update',
+      targetSystemId: USECASE_ID + 1,
+      targetTable: ENTITY_NAMES.UseCase,
+      operation: CHANGE_OPERATION.Update,
+      payload: {alias: 'unrelated'},
+      source: SOURCE.AutoRouting,
+      changeStatus: CHANGE_STATUS.Unstaged,
+    });
+    const otherSession = await getTestRepository(ProjectSessionSchema).save({
+      fileSystemId: FILE_ID,
+      userId: 'u',
+      clientId: 'other-client',
+      sessionMode: SESSION_MODE.Designer,
+      status: SESSION_STATUS.Ended,
+      endedAt: new Date(),
+    });
+    await seedAction({
+      sessionId: otherSession.sessionId,
+      groupId: 'other-session-update',
+      targetSystemId: USECASE_ID,
+      targetTable: ENTITY_NAMES.UseCase,
+      operation: CHANGE_OPERATION.Update,
+      payload: {alias: 'other-session'},
+      source: SOURCE.AutoRouting,
+      changeStatus: CHANGE_STATUS.Unstaged,
+    });
+
+    expect(
+      await service.findUseCaseChangeDetails(FILE_ID, [
+        {
+          systemId: USECASE_ID,
+          changeId,
+          operation: CHANGE_OPERATION.Update,
+          source: SOURCE.Manual,
+        },
+      ]),
+    ).toEqual([expect.objectContaining({changeStatus: CHANGE_STATUS.Staged})]);
   });
 
   it('preserves descriptor order and source metadata', async () => {
@@ -530,26 +672,29 @@ describe('DbUseCaseQueryService.findUseCaseChangeDetails (integration)', () => {
   }
 
   async function seedAction(input: {
+    sessionId?: number;
     aggregateId?: number;
     groupId: string;
     targetSystemId: number;
     targetTable: string;
     operation: string;
     payload: Record<string, unknown>;
+    source?: Source;
+    changeStatus?: ChangeStatus;
   }): Promise<number> {
     await dataSource.query(
       `INSERT INTO edit_actions
        (session_id, aggregate_id, target_system_id, target_table, operation, field_path, new_value, source, change_status, linked_entity_group_id)
        VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
       [
-        sessionId,
+        input.sessionId ?? sessionId,
         input.aggregateId ?? USECASE_ID,
         input.targetSystemId,
         input.targetTable,
         input.operation,
         JSON.stringify(input.payload),
-        SOURCE.Manual,
-        CHANGE_STATUS.Staged,
+        input.source ?? SOURCE.Manual,
+        input.changeStatus ?? CHANGE_STATUS.Staged,
         input.groupId,
       ],
     );

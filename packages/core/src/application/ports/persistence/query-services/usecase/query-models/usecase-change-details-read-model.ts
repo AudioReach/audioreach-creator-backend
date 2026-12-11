@@ -6,6 +6,7 @@
 import {
   CHANGE_OPERATION,
   type ChangeOperation,
+  type ChangeStatus,
   type Source,
 } from '../../../../../shared/change-vocabulary.js';
 import type {KeyValuePairReadModel} from './key-vector-read-model.js';
@@ -28,6 +29,8 @@ export interface UsecaseChangeDetails {
   readonly changeId: number;
   readonly operation: Exclude<ChangeOperation, typeof CHANGE_OPERATION.None>;
   readonly source: Source;
+  /** STAGED only when every pending action for this usecase is staged. */
+  readonly changeStatus: ChangeStatus;
   readonly before: UsecaseChangeSnapshot | null;
   readonly after: UsecaseChangeSnapshot | null;
 }
