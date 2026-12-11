@@ -16,8 +16,8 @@ export class AwspIntent extends BaseDefinition {
   /** Intent name (optional) */
   name?: string;
 
-  /** Maximum number of ports (required) */
-  maxPortCount!: number;
+  /** Maximum number of ports (optional in the schema) */
+  maxPortCount?: number;
 
   /**
    * Parse JSON data into AwspIntent instance

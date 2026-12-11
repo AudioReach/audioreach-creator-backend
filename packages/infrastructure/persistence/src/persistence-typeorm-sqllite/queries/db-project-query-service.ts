@@ -74,7 +74,7 @@ export class DbProjectQueryService implements ProjectQueryService {
 
     // Transform ProjectHeaderMetadata to expected format
     return {
-      headerVersion: 1, // Default value, can be added to ProjectHeaderMetadata if needed
+      headerVersion: metadata.headerVersion,
       acdbVersion: {
         major: metadata.version.major,
         minor: metadata.version.minor,

@@ -27,4 +27,15 @@ export class GkvAliasChunk extends BaseChunk {
   getAlias(kvpl: KeyValuePairList): GkvAliasEntry | undefined {
     return this.aliasMap.get(this.toKey(kvpl));
   }
+
+  /**
+   * Every GKV of the chunk in stored order, with its alias payload exactly
+   * as stored in the datapool (empty when the offset resolves to nothing),
+   * including repeats and aliases that do not parse as a usecase id.
+   */
+  readonly rawAliases: Array<{key: string; payload: Uint8Array}> = [];
+
+  addRawAlias(kvpl: KeyValuePairList, payload: Uint8Array): void {
+    this.rawAliases.push({key: this.toKey(kvpl), payload});
+  }
 }

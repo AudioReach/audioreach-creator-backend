@@ -21,6 +21,13 @@ import {
 } from '../../../../../domain/entities/definitions/spf-ids.js';
 import {PARAM_ID_SUB_GRAPH_CONFIG} from '../../../../../domain/entities/definitions/subgraph/subgraph-ids.js';
 
+/** One APM parameter of a subgraph's SPF data, exactly as stored. */
+export interface SpfRawParameter {
+  moduleId: number;
+  paramId: number;
+  data: Uint8Array;
+}
+
 /**
  * Main SPF Properties class that parses and contains all subgraph property data.
  */
@@ -46,7 +53,14 @@ export class SpfProperties {
   /** VCPM configuration properties */
   readonly vcpmConfig?: VcpmConfigProperty;
 
+  /**
+   * Every APM parameter in file order, raw, including repeated and unknown
+   * parameter IDs that the typed fields above do not keep.
+   */
+  readonly parameters: readonly SpfRawParameter[];
+
   private constructor(
+    parameters: readonly SpfRawParameter[],
     subgraphConfig?: SubgraphConfigProperty,
     containerConfig?: ContainerConfigProperty,
     moduleList?: ModuleListProperty,
@@ -62,6 +76,7 @@ export class SpfProperties {
     this.dataLinks = dataLinks;
     this.controlLinks = controlLinks;
     this.vcpmConfig = vcpmConfig;
+    this.parameters = parameters;
   }
 
   /**
@@ -82,6 +97,7 @@ export class SpfProperties {
     let dataLinks: DataLinksProperty | undefined;
     let controlLinks: ControlLinksProperty | undefined;
     let vcpmConfig: VcpmConfigProperty | undefined;
+    const parameters: SpfRawParameter[] = [];
 
     // Parse each property section
     while (pos < payload.length) {
@@ -100,11 +116,13 @@ export class SpfProperties {
       if (result.dataLinks) dataLinks = result.dataLinks;
       if (result.controlLinks) controlLinks = result.controlLinks;
       if (result.vcpmConfig) vcpmConfig = result.vcpmConfig;
+      parameters.push(result.raw);
 
       pos = result.newPos;
     }
 
     return new SpfProperties(
+      parameters,
       subgraphConfig,
       containerConfig,
       moduleList,
@@ -131,6 +149,7 @@ export class SpfProperties {
     dataLinks?: DataLinksProperty;
     controlLinks?: ControlLinksProperty;
     vcpmConfig?: VcpmConfigProperty;
+    raw: SpfRawParameter;
     newPos: number;
   } {
     let pos = startPos;
@@ -142,6 +161,7 @@ export class SpfProperties {
       payload.length,
       'APM module ID',
     );
+    const moduleId = BinaryUtils.readUint32(view, pos);
     pos += BinaryUtils.SIZEOF_UINT32;
 
     // Read APM parameter ID
@@ -186,7 +206,11 @@ export class SpfProperties {
     const paddingSize = SpfProperties.getPaddingSize(payloadSize);
     pos += paddingSize;
 
-    return {...parsedProperty, newPos: pos};
+    return {
+      ...parsedProperty,
+      raw: {moduleId, paramId: apmParamId, data: payloadData},
+      newPos: pos,
+    };
   }
 
   /**

@@ -13,7 +13,6 @@ import {
   MODULE_PROP_ID_CTRL_HEAP_ID,
   MODULE_PROP_ID_CTRL_LINK_INTENTS,
 } from '../../../../../domain/entities/definitions/spf-ids.js';
-import {HEAP_ID_DEFAULT} from '../../../../../domain/entities/definitions/container/container-property-ids.js';
 
 export interface SubgraphPairDataSerializationResult {
   sclu: Uint8Array;
@@ -174,14 +173,12 @@ export class SubgraphPairDataChunkSerializer {
     // Build properties
     const propBufs: Uint8Array[] = [];
 
-    const heapId = cl.heapId ?? HEAP_ID_DEFAULT;
-    if (heapId !== HEAP_ID_DEFAULT) {
-      propBufs.push(
-        this.buildProperty(MODULE_PROP_ID_CTRL_HEAP_ID, 4, v => {
-          BinaryUtils.writeUint32(v, 0, heapId);
-        }),
-      );
-    }
+    // Heap ID property, always written as stored
+    propBufs.push(
+      this.buildProperty(MODULE_PROP_ID_CTRL_HEAP_ID, 4, v => {
+        BinaryUtils.writeUint32(v, 0, cl.heapId);
+      }),
+    );
 
     if (cl.intents.length > 0) {
       const intentsSize = (1 + cl.intents.length) * BinaryUtils.SIZEOF_UINT32;

@@ -35,7 +35,7 @@ export class SubgraphPropertyDefinitionInserter {
       propertyType: item.type,
       description: item.description,
       elementsStructure: item.elementsStructure,
-      maxSize: item.maxSize ?? 0,
+      maxSize: item.maxSize,
       isVoice: item.isVoice,
       categoryName: item.categoryName ?? null,
     }));

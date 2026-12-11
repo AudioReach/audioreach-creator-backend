@@ -69,7 +69,7 @@ export class ContainerBuilder {
 
     this.logger?.logInfo({
       eventName: 'container_building_complete',
-      description: `Successfully built ${result.entities.length} containers with system IDs assigned, ${result.issues.length} failed, extracted ${result.containerProcessorMap.size} processor mappings`,
+      description: `Successfully built ${result.entities.length} containers with system IDs assigned, ${result.issues.length} issues, extracted ${result.containerProcessorMap.size} processor mappings`,
       component: 'ContainerBuilder',
       tag: 'container-building',
     });
@@ -117,33 +117,18 @@ export class ContainerBuilder {
     const issues: LegacyIssue[] = [];
     const containerProcessorMap = new Map<number, number>();
 
+    // A conversion error fails the upload. Dropping the container here would
+    // only surface later as a missing container mapping.
     for (const acdbContainer of acdbContainerPropertyData) {
-      try {
-        const {container, issues: containerIssues} =
-          this.convertAcdbContainer(acdbContainer);
-        containers.push(container);
-        issues.push(...containerIssues);
+      const {container, issues: containerIssues} =
+        this.convertAcdbContainer(acdbContainer);
+      containers.push(container);
+      issues.push(...containerIssues);
 
-        // Extract processor ID from container properties
-        const processorId = this.extractProcessorId(acdbContainer);
-        if (processorId !== null) {
-          containerProcessorMap.set(acdbContainer.containerId, processorId);
-        }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Unknown error';
-        const issue = this.convertToEntityBuildIssue(
-          errorMessage,
-          acdbContainer.containerId,
-        );
-        issues.push(issue);
-
-        this.logger?.logWarn({
-          eventName: 'container_conversion_failed',
-          description: `Failed to convert container property (ID: ${acdbContainer.containerId}): ${errorMessage}`,
-          component: 'ContainerBuilder',
-          tag: 'container-building',
-        });
+      // Extract processor ID from container properties
+      const processorId = this.extractProcessorId(acdbContainer);
+      if (processorId !== null) {
+        containerProcessorMap.set(acdbContainer.containerId, processorId);
       }
     }
 
@@ -176,15 +161,19 @@ export class ContainerBuilder {
         );
 
       if (propertySystemId === undefined) {
+        // DATA_LOSS (user decision): test vectors can carry container
+        // properties the AWSP doesn't define. The property is not stored and
+        // the upload continues.
+        const message = `Container ${BinaryUtils.toHexString(acdbContainer.containerId)}: property ${BinaryUtils.toHexString(propertyId)} is not in the AWSP container property definitions and is not stored`;
         this.logger?.logWarn({
           eventName: 'container_property_definition_not_found',
-          description: `Container ${BinaryUtils.toHexString(acdbContainer.containerId)}: property ${BinaryUtils.toHexString(propertyId)} not in AWSP definitions — data will not be persisted`,
+          description: message,
           component: 'ContainerBuilder',
           tag: 'container-building',
         });
         issues.push({
           code: ERROR_CODES.MISSING_DEFINITION,
-          message: `Container ${BinaryUtils.toHexString(acdbContainer.containerId)}: property ${BinaryUtils.toHexString(propertyId)} not in AWSP definitions — not persisted`,
+          message,
           severity: IssueSeverity.Warning,
           category: IssueCategory.DataLoss,
           impactedEntity: {
@@ -227,20 +216,5 @@ export class ContainerBuilder {
       procDomainData.byteLength,
     );
     return view.getUint32(0, true);
-  }
-
-  private convertToEntityBuildIssue(
-    errorMessage: string,
-    containerId?: number,
-  ): LegacyIssue {
-    return {
-      code: ERROR_CODES.INVALID_ENTITY_DATA,
-      message: errorMessage,
-      severity: IssueSeverity.Error,
-      impactedEntity: {
-        entityType: ENTITY_TYPE.Container,
-        systemId: containerId ?? 0,
-      },
-    };
   }
 }

@@ -26,7 +26,7 @@ export class AwspParamDefinition extends BaseDefinition {
   pidType!: AwspPidType;
 
   /** List of element associated with this ParamDefinition (required) */
-  elements!: AwspDefinitionElement[];
+  elements?: AwspDefinitionElement[];
 
   /** Parameter description (optional) */
   description?: string;

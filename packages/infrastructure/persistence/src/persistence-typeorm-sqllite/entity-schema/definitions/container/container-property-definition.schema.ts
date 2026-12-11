@@ -16,7 +16,7 @@ export interface ContainerPropertyBase {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number | null;
   propertyType: PropertyType;
   elementsStructure: string; // JSON
 }
@@ -56,6 +56,7 @@ export const ContainerPropertyDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       propertyType: {
         type: 'simple-enum',

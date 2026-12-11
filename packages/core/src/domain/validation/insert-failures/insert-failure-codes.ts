@@ -113,6 +113,32 @@ export const INSERT_FAILURE = {
     name: 'Use Case Insert Failed',
     entityType: ENTITY_TYPE.UseCase,
   },
+  // Source data the upload cannot represent, so it is not imported
+  UseCaseWithoutKeysNotImported: {
+    code: 'ARC-INSERT-UC-002',
+    name: 'Use Case Without Keys Not Imported',
+    entityType: ENTITY_TYPE.UseCase,
+  },
+  SubgraphOfKeylessUseCaseNotImported: {
+    code: 'ARC-INSERT-SG-002',
+    name: 'Subgraph Of Keyless Use Case Not Imported',
+    entityType: ENTITY_TYPE.Subgraph,
+  },
+  DataLinkToKeylessSubgraphNotImported: {
+    code: 'ARC-INSERT-LINK-002',
+    name: 'Data Link To Removed Subgraph Not Imported',
+    entityType: ENTITY_TYPE.DataLink,
+  },
+  ControlLinkToKeylessSubgraphNotImported: {
+    code: 'ARC-INSERT-CTLLINK-002',
+    name: 'Control Link To Removed Subgraph Not Imported',
+    entityType: ENTITY_TYPE.ControlLink,
+  },
+  TagDataWithoutDefinitionNotImported: {
+    code: 'ARC-INSERT-TAGDEF-002',
+    name: 'Tag Data Without Definition Not Imported',
+    entityType: ENTITY_TYPE.TagDefinition,
+  },
 } as const satisfies Record<
   string,
   {code: string; name: string; entityType: EntityType}

@@ -292,6 +292,8 @@ export class AwspParser {
    */
   parseEnvelope(data: Uint8Array): {
     header: AwspFileHeader;
+    /** The header JSON exactly as stored, before schema parsing. */
+    rawHeader: unknown;
     zipData: Uint8Array;
   } {
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -340,7 +342,7 @@ export class AwspParser {
     const zipData = data.subarray(offset, offset + rawLength);
 
     const header = parseAwspHeader(rawHeader);
-    return {header, zipData};
+    return {header, rawHeader, zipData};
   }
 
   /**

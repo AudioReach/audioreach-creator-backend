@@ -228,7 +228,7 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
             naturalId: definition.naturalId,
             name: definition.name ?? '',
             description: definition.description ?? undefined,
-            maxSize: definition.maxSize,
+            maxSize: definition.maxSize ?? undefined,
             type: definition.propertyType,
             elementsStructure: definition.elementsStructure ?? '',
             isVoice: Boolean(definition.isVoice),
@@ -575,7 +575,7 @@ export class TypeOrmSubgraphRepository implements SubgraphRepository {
     return new Subgraph({
       systemId: base.systemId,
       naturalId: base.naturalId,
-      name: base.name,
+      name: base.name ?? undefined,
       isImported: Boolean(base.isImported),
       fileSystemId: base.fileSystemId,
       properties: properties.map(

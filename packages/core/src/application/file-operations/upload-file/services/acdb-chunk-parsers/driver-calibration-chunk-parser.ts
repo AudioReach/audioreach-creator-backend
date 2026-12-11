@@ -98,14 +98,10 @@ export class DriverCalibrationChunkParser extends BaseChunkParser<DriverCalibrat
         chunk.moduleLookupEntries.push(entry);
         currentOffset = newOffset;
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'parse_module_entry_failed',
-          description: `Failed to parse module lookup entry at offset ${currentOffset}`,
-          component: 'DriverCalibrationChunkParser',
-          tag: 'calibration-parsing',
-          error: error instanceof Error ? error : new Error(String(error)),
-        });
-        // Continue with next entry
+        throw new Error(
+          `Driver calibration module lookup entry ${i} at offset 0x${currentOffset.toString(16)} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+          {cause: error},
+        );
       }
     }
 

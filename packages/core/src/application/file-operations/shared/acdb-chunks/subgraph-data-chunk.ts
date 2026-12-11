@@ -28,6 +28,13 @@ export interface SubgraphDataEntry {
   spfProperties: SpfProperties;
 }
 
+/** One subgraph entry of a usecase's subgraph property block, as stored. */
+export interface SubgraphOccurrence {
+  subgraphId: number;
+  /** The entry's bytes (id, size and properties), exactly as stored. */
+  raw: Uint8Array;
+}
+
 /**
  * Derived chunk containing subgraph data extracted from usecase entries.
  * This chunk is generated after parsing GKV_TABLE and DATAPOOL chunks,
@@ -39,6 +46,12 @@ export class SubgraphDataChunk extends BaseChunk {
   readonly chunkType = PARSED_CHUNK_TYPES.SUBGRAPH_DATA;
   /** Array of extracted subgraph data entries */
   subgraphData: SubgraphDataEntry[] = [];
+  /**
+   * Per usecase (same index as UsecaseDataChunk.usecases), every subgraph
+   * entry of its property block in stored order. `subgraphData` keeps only
+   * the first entry of each subgraph id; this keeps them all.
+   */
+  readonly usecaseSubgraphs: SubgraphOccurrence[][] = [];
 
   /**
    * Add a subgraph data entry to the chunk

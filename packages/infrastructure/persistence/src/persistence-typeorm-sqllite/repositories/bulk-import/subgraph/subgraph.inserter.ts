@@ -111,6 +111,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       systemId: s.systemId,
       naturalId: s.naturalId,
       name: s.name,
+      supportedKeyValues: s.supportedKeyValues,
       isImported: s.isImported,
       fileSystemId: s.fileSystemId,
     }));

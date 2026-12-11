@@ -39,7 +39,7 @@ export interface SpfModuleDefinitionBase {
   rtmLogCode?: number;
   hasNeuralNetParam?: boolean;
   modSearchKeys?: string;
-  stackSize: number;
+  stackSize?: number | null;
   fileSystemId: number;
   isLoadedAtBootup: boolean;
   processorSystemId: number;
@@ -182,7 +182,7 @@ export const SpfModuleDefinitionSchema =
       },
       stackSize: {
         type: 'integer',
-        default: 0,
+        nullable: true,
         name: 'stack_size',
       },
       fileSystemId: {

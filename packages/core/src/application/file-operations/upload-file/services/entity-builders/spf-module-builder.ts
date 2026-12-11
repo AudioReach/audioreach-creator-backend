@@ -13,10 +13,7 @@ import type {
 import type {ForeignKeyMapper} from '../foreign-key-mapper.js';
 import type {Logger} from '../../../../../shared/types/logger.interface.js';
 import type {IdGenerationPort} from '../../../../ports/id-generation/id-generation.port.js';
-import {
-  PORT_IO_TYPE,
-  type PortIoType,
-} from '../../../../../domain/entities/common/enums/port-io-type.js';
+import {PORT_IO_TYPE} from '../../../../../domain/entities/common/enums/port-io-type.js';
 import type {
   AwspSpfModuleDefinition,
   AwspTagDefinition,
@@ -33,9 +30,6 @@ import {
 } from '../../../../../shared/types/branded-ids.js';
 import type {BuildResult} from '../../types/issue-collection.js';
 import type {LegacyIssue} from '../../../../../shared/issues/index.js';
-import {IssueSeverity} from '../../../../../shared/issues/index.js';
-import {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
-import {ERROR_CODES} from '../../../../../shared/errors/error-codes.js';
 import type {ParsedAcdb} from '../../models/parsed-acdb.js';
 import {CalibrationDataBuilder} from './calibration-data-builder.js';
 import {TagDataBuilder} from './tag-data-builder.js';
@@ -47,6 +41,16 @@ import type {TagData} from '../../../../../domain/entities/usecase-data/module/e
  */
 export interface ActiveControlPortInfo {
   activePortIdsPerModule: Map<number, Set<number>>;
+}
+
+/**
+ * Data port IDs used by the data links (SG data and SG pairs) of each module
+ * instance. Port info only stores how many ports a module has; the links are
+ * the only place the ACDB records which IDs those ports have.
+ */
+export interface ActiveDataPortInfo {
+  inputPortIdsPerModule: Map<number, Set<number>>;
+  outputPortIdsPerModule: Map<number, Set<number>>;
 }
 
 /**
@@ -73,6 +77,7 @@ export class SpfModuleBuilder {
     awspTagDefinitions: AwspTagDefinition[],
     containerProcessorMap: Map<number, number>,
     activeControlPortInfo: ActiveControlPortInfo,
+    activeDataPortInfo: ActiveDataPortInfo,
     parsedAcdb: ParsedAcdb,
   ): Promise<BuildResult<SpfModule>> {
     // Input validation
@@ -96,6 +101,7 @@ export class SpfModuleBuilder {
       spfModuleDefinitions,
       containerProcessorMap,
       activeControlPortInfo,
+      activeDataPortInfo,
     );
 
     // Step 2: Assign system IDs to all successfully built entities
@@ -186,36 +192,6 @@ export class SpfModuleBuilder {
   }
 
   /**
-   * Create a dynamic data port, assign its system ID, attach it to the module,
-   * and register it in the foreignKeyMapper. Used when a port referenced by an
-   * SCLU data link was not created from the module's portInfo (e.g. because the
-   * portInfo maxInputPorts is lower than the port index required by the link).
-   */
-  async addDynamicDataPort(
-    module: SpfModule,
-    portNaturalId: number,
-    portIoType: PortIoType,
-    fileSystemId: number,
-  ): Promise<void> {
-    const portLabel = portIoType === PORT_IO_TYPE.Input ? 'Input' : 'Output';
-    const port = new DataPort({
-      systemId: 0,
-      naturalId: portNaturalId,
-      portIoType,
-      isStatic: false,
-      name: `${portLabel}_${portNaturalId}`,
-    });
-    port.systemId = await this.idGenerator.getNextId(fileSystemId);
-    module.dataPorts.push(port);
-    this.foreignKeyMapper.addDataPortMapping(
-      asSystemId(module.systemId),
-      asNaturalId(portNaturalId),
-      asSystemId(port.systemId),
-      portIoType,
-    );
-  }
-
-  /**
    * Assign system IDs to data ports and store mappings
    * Mutates the port objects directly
    */
@@ -277,32 +253,23 @@ export class SpfModuleBuilder {
       this.logger,
     );
 
-    try {
-      // Build calibration data grouped by module systemId
-      const kvDataByModule =
-        await calibrationBuilder.buildCalibrationDataByModule(
-          parsedAcdb,
-          this.foreignKeyMapper,
-          fileSystemId,
-        );
+    // Build calibration data grouped by module systemId. Any error fails
+    // the upload: dropping it would lose every module's calibration.
+    const kvDataByModule =
+      await calibrationBuilder.buildCalibrationDataByModule(
+        parsedAcdb,
+        this.foreignKeyMapper,
+        fileSystemId,
+      );
 
-      // Attach KvData to their respective modules
-      for (const spfModule of spfModules) {
-        const moduleKvData = kvDataByModule.get(spfModule.systemId);
-        if (moduleKvData) {
-          for (const kvData of moduleKvData) {
-            spfModule.addModuleCkv(kvData);
-          }
+    // Attach KvData to their respective modules
+    for (const spfModule of spfModules) {
+      const moduleKvData = kvDataByModule.get(spfModule.systemId);
+      if (moduleKvData) {
+        for (const kvData of moduleKvData) {
+          spfModule.addModuleCkv(kvData);
         }
       }
-    } catch (error) {
-      // Log warning but don't fail the entire build
-      this.logger?.logWarn({
-        eventName: 'calibration_attachment_failed',
-        description: `Failed to attach calibration data: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        component: 'SpfModuleBuilder',
-        tag: 'calibration-attachment',
-      });
     }
   }
 
@@ -318,17 +285,13 @@ export class SpfModuleBuilder {
     fileSystemId: number,
     awspTagDefinitions: AwspTagDefinition[],
   ): Promise<void> {
-    try {
-      await this.processTagDataAttachment(
-        spfModules,
-        parsedAcdb,
-        fileSystemId,
-        awspTagDefinitions,
-      );
-      this.logTagDataSuccess(spfModules.length);
-    } catch (error) {
-      this.logTagDataFailure(error);
-    }
+    await this.processTagDataAttachment(
+      spfModules,
+      parsedAcdb,
+      fileSystemId,
+      awspTagDefinitions,
+    );
+    this.logTagDataSuccess(spfModules.length);
   }
 
   /**
@@ -371,18 +334,6 @@ export class SpfModuleBuilder {
     this.logger?.logInfo({
       eventName: 'tag_data_attached',
       description: `Attached tag data to ${moduleCount} SPF modules`,
-      component: 'SpfModuleBuilder',
-      tag: 'tag-attachment',
-    });
-  }
-
-  /**
-   * Log tag data attachment failure
-   */
-  private logTagDataFailure(error: unknown): void {
-    this.logger?.logWarn({
-      eventName: 'tag_attachment_failed',
-      description: `Failed to attach tag data: ${error instanceof Error ? error.message : 'Unknown error'}`,
       component: 'SpfModuleBuilder',
       tag: 'tag-attachment',
     });
@@ -439,6 +390,7 @@ export class SpfModuleBuilder {
     spfModuleDefinitions: AwspSpfModuleDefinition[],
     containerProcessorMap: Map<number, number>,
     activeControlPortInfo: ActiveControlPortInfo,
+    activeDataPortInfo: ActiveDataPortInfo,
   ): BuildResult<SpfModule> {
     const spfModules: SpfModule[] = [];
     const issues: LegacyIssue[] = [];
@@ -452,6 +404,7 @@ export class SpfModuleBuilder {
         spfModuleDefinitions,
         containerProcessorMap,
         activeControlPortInfo,
+        activeDataPortInfo,
       );
       spfModules.push(...result.modules);
       issues.push(...result.issues);
@@ -474,6 +427,7 @@ export class SpfModuleBuilder {
     spfModuleDefinitions: AwspSpfModuleDefinition[],
     containerProcessorMap: Map<number, number>,
     activeControlPortInfo: ActiveControlPortInfo,
+    activeDataPortInfo: ActiveDataPortInfo,
   ): {
     modules: SpfModule[];
     issues: LegacyIssue[];
@@ -511,46 +465,19 @@ export class SpfModuleBuilder {
           containerProcessorMap,
           moduleDefinition,
           activeControlPortInfo,
+          activeDataPortInfo,
           modulePropertyConfig,
         );
         modules.push(spfModule);
       } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Unknown error';
-        const issue = this.convertToEntityBuildIssue(
-          errorMessage,
-          moduleInstance.instanceId,
+        throw new Error(
+          `SPF module instance 0x${moduleInstance.instanceId.toString(16)}: ${error instanceof Error ? error.message : String(error)}`,
+          {cause: error},
         );
-        issues.push(issue);
-        this.logConversionError(moduleInstance.instanceId, error);
       }
     }
 
     return {modules, issues};
-  }
-
-  private logConversionError(instanceId: number, error: unknown): void {
-    this.logger?.logWarn({
-      eventName: 'spf_module_conversion_failed',
-      description: `Failed to convert module instance ${instanceId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-      component: 'SpfModuleBuilder',
-      tag: 'spf-module-building',
-    });
-  }
-
-  private convertToEntityBuildIssue(
-    errorMessage: string,
-    instanceId?: number,
-  ): LegacyIssue {
-    return {
-      code: ERROR_CODES.INVALID_ENTITY_DATA,
-      message: errorMessage,
-      severity: IssueSeverity.Error,
-      impactedEntity: {
-        entityType: ENTITY_TYPE.SpfModule,
-        systemId: instanceId ?? 0,
-      },
-    };
   }
 
   /**
@@ -564,6 +491,7 @@ export class SpfModuleBuilder {
     containerProcessorMap: Map<number, number>,
     moduleDefinition: AwspSpfModuleDefinition,
     activeControlPortInfo: ActiveControlPortInfo,
+    activeDataPortInfo: ActiveDataPortInfo,
     modulePropertyConfig: ModulePropertyConfig,
   ): SpfModule {
     // Get foreign key mappings
@@ -591,9 +519,11 @@ export class SpfModuleBuilder {
 
     // Create data ports using module property config, definition, and port strategy
     const dataPorts = this.createDataPortsFromProperties(
+      moduleInstance.instanceId,
       portStrategy,
       modulePropertyConfig,
       moduleDefinition,
+      activeDataPortInfo,
     );
 
     // Create control ports using module definition and active port info
@@ -685,79 +615,27 @@ export class SpfModuleBuilder {
         return baseIndex + 1;
 
       default:
-        // Default to INPUT_EVEN_OUTPUT_ODD if unknown strategy
-        return isInput ? baseIndex * 2 + 2 : baseIndex * 2 + 1;
+        throw new Error(`Unknown port strategy: ${String(portStrategy)}`);
     }
   }
 
   /**
-   * Helper method to create static data ports from port definitions.
-   * @param ports - Array of static port definitions
-   * @param portIoType - The IO type (Input or Output)
-   * @returns Array of DataPort entities
-   */
-  private createStaticPorts(
-    ports: Array<{id: number; name?: string}>,
-    portIoType: PortIoType,
-  ): DataPort[] {
-    return ports.map(
-      staticPort =>
-        new DataPort({
-          systemId: 0,
-          naturalId: staticPort.id,
-          portIoType,
-          isStatic: true,
-          name:
-            staticPort.name ||
-            `${portIoType === PORT_IO_TYPE.Input ? 'Input' : 'Output'}_${staticPort.id}`,
-        }),
-    );
-  }
-
-  /**
-   * Helper method to create dynamic data ports with strategy-based port IDs.
-   * @param count - Number of dynamic ports to create
-   * @param startIndex - Starting index for port ID calculation
-   * @param isInput - Whether these are input ports
-   * @param portStrategy - The port strategy to use for ID calculation
-   * @returns Array of DataPort entities
-   */
-  private createDynamicPorts(
-    count: number,
-    startIndex: number,
-    isInput: boolean,
-    portStrategy: ModulePortStrategy,
-  ): DataPort[] {
-    const ports: DataPort[] = [];
-    const portIoType = isInput ? PORT_IO_TYPE.Input : PORT_IO_TYPE.Output;
-    const portTypeLabel = isInput ? 'Input' : 'Output';
-
-    for (let i = 0; i < count; i++) {
-      const baseIndex = startIndex + i;
-      const portId = this.calculatePortId(baseIndex, isInput, portStrategy);
-      ports.push(
-        new DataPort({
-          systemId: 0,
-          naturalId: portId,
-          portIoType,
-          isStatic: false,
-          name: `${portTypeLabel}_${portId}`,
-        }),
-      );
-    }
-
-    return ports;
-  }
-
-  /**
-   * Create data ports from module properties and definition.
-   * Static ports are created from the module definition, dynamic ports from the property config.
-   * Port IDs are calculated based on the port strategy.
+   * Create data ports from the port info property, the definition and the
+   * data links.
+   *
+   * Port info gives the number of ports in each direction. The IDs come from
+   * the data links that use them, so modules whose dynamic ports do not follow
+   * the port strategy (e.g. a single input with ID 4) keep their real IDs.
+   * Slots no link uses are filled upward from the lowest used ID with the
+   * definition's static IDs and the strategy's IDs, so the module always has
+   * exactly the port info count, which save writes back.
    */
   private createDataPortsFromProperties(
+    instanceId: number,
     portStrategy: ModulePortStrategy,
-    modulePropertyConfig?: ModulePropertyConfig,
-    moduleDefinition?: AwspSpfModuleDefinition,
+    modulePropertyConfig: ModulePropertyConfig | undefined,
+    moduleDefinition: AwspSpfModuleDefinition | undefined,
+    activeDataPortInfo: ActiveDataPortInfo,
   ): DataPort[] {
     if (!modulePropertyConfig) {
       return [];
@@ -769,43 +647,130 @@ export class SpfModuleBuilder {
       return [];
     }
 
-    // Get static ports from module definition, capped to portInfo limits.
-    // portInfo.maxInputPorts is the actual active port count from the ACDB — the
-    // module definition may define more static ports than an instance uses.
-    const allStaticInputPorts = moduleDefinition?.inputPort?.ports ?? [];
-    const allStaticOutputPorts = moduleDefinition?.outputPort?.ports ?? [];
-    const staticInputPorts = allStaticInputPorts.slice(
-      0,
-      portInfo.maxInputPorts,
-    );
-    const staticOutputPorts = allStaticOutputPorts.slice(
-      0,
-      portInfo.maxOutputPorts,
-    );
-
-    // Calculate dynamic port counts (always >= 0 after capping)
-    const dynamicInputPortCount =
-      portInfo.maxInputPorts - staticInputPorts.length;
-    const dynamicOutputPortCount =
-      portInfo.maxOutputPorts - staticOutputPorts.length;
-
-    // Create all ports using helper methods
     return [
-      ...this.createStaticPorts(staticInputPorts, PORT_IO_TYPE.Input),
-      ...this.createDynamicPorts(
-        dynamicInputPortCount,
-        staticInputPorts.length,
+      ...this.selectDataPorts(
+        instanceId,
+        portInfo.maxInputPorts,
+        activeDataPortInfo.inputPortIdsPerModule.get(instanceId),
+        moduleDefinition?.inputPort?.ports ?? [],
         true,
         portStrategy,
       ),
-      ...this.createStaticPorts(staticOutputPorts, PORT_IO_TYPE.Output),
-      ...this.createDynamicPorts(
-        dynamicOutputPortCount,
-        staticOutputPorts.length,
+      ...this.selectDataPorts(
+        instanceId,
+        portInfo.maxOutputPorts,
+        activeDataPortInfo.outputPortIdsPerModule.get(instanceId),
+        moduleDefinition?.outputPort?.ports ?? [],
         false,
         portStrategy,
       ),
     ];
+  }
+
+  /**
+   * Pick the `count` data ports of one direction of a module instance.
+   *
+   * - No link uses a port: the first `count` static ports of the definition,
+   *   then strategy IDs after them (the ports the designer would create).
+   * - Otherwise: every ID a link uses, then the lowest free IDs at or above the
+   *   lowest used ID, from the static IDs and the strategy's IDs. Used {4, 8}
+   *   with a count of 3 gives {4, 6, 8}.
+   */
+  private selectDataPorts(
+    instanceId: number,
+    count: number,
+    usedIds: ReadonlySet<number> | undefined,
+    staticPorts: ReadonlyArray<{id: number; name?: string}>,
+    isInput: boolean,
+    portStrategy: ModulePortStrategy,
+  ): DataPort[] {
+    const portIoType = isInput ? PORT_IO_TYPE.Input : PORT_IO_TYPE.Output;
+    const label = isInput ? 'Input' : 'Output';
+    const staticById = new Map(staticPorts.map(p => [p.id, p]));
+
+    const used = [...(usedIds ?? [])].sort((a, b) => a - b);
+    if (used.length > count) {
+      throw new Error(
+        `Module instance 0x${instanceId.toString(16)}: data links use ${used.length} ${label.toLowerCase()} ports [${used.join(', ')}] but its port info allows ${count}`,
+      );
+    }
+
+    const chosen =
+      used.length === 0
+        ? this.defaultPortIds(count, staticPorts, isInput, portStrategy)
+        : this.fillUpFromLowestUsed(
+            used,
+            count,
+            staticPorts.map(p => p.id),
+            isInput,
+            portStrategy,
+          );
+
+    const ports = [...chosen].map(id => {
+      const staticPort = staticById.get(id);
+      return new DataPort({
+        systemId: 0,
+        naturalId: id,
+        portIoType,
+        isStatic: staticPort !== undefined,
+        name: staticPort?.name || `${label}_${id}`,
+      });
+    });
+
+    // Save writes the port count back from these ports.
+    if (ports.length !== count) {
+      throw new Error(
+        `Module instance 0x${instanceId.toString(16)}: built ${ports.length} ${label.toLowerCase()} ports, port info has ${count}`,
+      );
+    }
+    return ports;
+  }
+
+  /** The ports the designer creates: static ports first, then strategy IDs. */
+  private defaultPortIds(
+    count: number,
+    staticPorts: ReadonlyArray<{id: number}>,
+    isInput: boolean,
+    portStrategy: ModulePortStrategy,
+  ): Set<number> {
+    const ids = new Set(staticPorts.slice(0, count).map(p => p.id));
+    let k = ids.size;
+    while (ids.size < count) {
+      ids.add(this.calculatePortId(k, isInput, portStrategy));
+      k++;
+    }
+    return ids;
+  }
+
+  /**
+   * The used IDs, then the lowest free static or strategy IDs at or above the
+   * lowest used ID until there are `count`.
+   */
+  private fillUpFromLowestUsed(
+    used: readonly number[],
+    count: number,
+    staticIds: readonly number[],
+    isInput: boolean,
+    portStrategy: ModulePortStrategy,
+  ): Set<number> {
+    const ids = new Set(used);
+    const minUsed = Math.min(...used);
+    const staticAbove = staticIds
+      .filter(id => id >= minUsed)
+      .sort((a, b) => a - b);
+    let s = 0;
+    let k = 0;
+    while (ids.size < count) {
+      const strategyId = this.calculatePortId(k, isInput, portStrategy);
+      if (s < staticAbove.length && staticAbove[s] <= strategyId) {
+        ids.add(staticAbove[s]);
+        s++;
+      } else {
+        if (strategyId >= minUsed) ids.add(strategyId);
+        k++;
+      }
+    }
+    return new Set([...ids].sort((a, b) => a - b));
   }
 
   /**
@@ -865,7 +830,7 @@ export class SpfModuleBuilder {
           naturalId: staticPort.id,
           isStatic: true,
           nodeSystemId: 0,
-          name: staticPort.name || `ControlPort_${staticPort.id}`,
+          name: staticPort.name,
           intentSystemIds,
         }),
       );
@@ -910,7 +875,7 @@ export class SpfModuleBuilder {
           naturalId: portId,
           isStatic: false,
           nodeSystemId: 0,
-          name: `ControlPort_0x${portId.toString(16)}`,
+          name: undefined, // ACDB control ports carry no name
           intentSystemIds: dynamicIntentSystemIds,
         }),
       );

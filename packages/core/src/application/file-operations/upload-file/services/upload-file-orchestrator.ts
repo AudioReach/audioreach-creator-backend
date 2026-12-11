@@ -14,6 +14,8 @@ import {ForeignKeyMapper} from './foreign-key-mapper.js';
 import {AcdbFileOrchestrator} from './acdb-file-orchestrator.js';
 import {AwspFileOrchestrator} from './awsp-file-orchestrator.js';
 import {ParsedAcdb} from '../models/parsed-acdb.js';
+import {excludeKeylessUsecases} from './keyless-usecase-filter.js';
+import {excludeUndefinedTags} from './undefined-tag-filter.js';
 import {ParsedAwsp} from '../models/parsed-awsp.js';
 import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
@@ -44,9 +46,6 @@ import type {ControlLink} from '../../../../domain/entities/usecase-data/links/c
 import type {Subsystem} from '../../../../domain/entities/usecase-data/subsystem/subsystem.js';
 import type {UiSubsystem} from '../../shared/awsp-serializers/v1/ui-metadata/index.js';
 import {UiSwitchesResolver} from './ui-switches-resolver.js';
-import {asNaturalId, asSystemId} from '../../../../shared/types/branded-ids.js';
-import {PORT_IO_TYPE} from '../../../../domain/entities/common/enums/port-io-type.js';
-import type {SubgraphPairDataChunk} from '../../shared/acdb-chunks/subgraph-pair-data-chunk.js';
 
 /**
  * Large block size for ID reservation to cover all entities in a file upload.
@@ -66,6 +65,13 @@ export interface AcdbHeaderData {
   codecInfos: string;
   modifiedDate: number;
   oemInfo: string;
+  /** ACDB file header fileType (the uint32 after the 'ACDB' magic). */
+  fileType: number;
+  /** AWSP envelope header, carried so save writes back what the source had. */
+  awspVersionMajor: number;
+  awspVersionMinor: number;
+  awspAcdbFilePath: string;
+  awspEacFilePath: string;
 }
 
 /**
@@ -83,11 +89,8 @@ export interface UploadOrchestratorResult {
    * Empty array when all inserts succeeded.
    */
   dataLossIssues: ValidationIssue[];
-  /**
-   * ACDB header metadata extracted from the parsed file.
-   * Undefined if header chunk was not found or failed to parse.
-   */
-  headerData?: AcdbHeaderData;
+  /** ACDB and AWSP header metadata extracted from the parsed files. */
+  headerData: AcdbHeaderData;
   /** Switches JSON with systemId-keyed references, ready to store on the file record. */
   uiSwitchesJson?: string;
   /** Raw srsMetadata JSON for pass-through storage on the file record. */
@@ -258,12 +261,23 @@ export class UploadFileOrchestrator {
       // Parse files into chunks and store for build-insert-build pattern
       this.profiler?.start(PROFILER_OPERATIONS.ACDB_PARSING);
       this.parsedAcdb = await this.acdbParser.parseACDB(acdbPath);
+      // A use case without keys can't be stored; drop it and the subgraphs
+      // only it uses, and report each as data loss.
+      this.dataLossIssues.push(...excludeKeylessUsecases(this.parsedAcdb));
       this.logPerformanceMetrics(
         this.profiler?.end(PROFILER_OPERATIONS.ACDB_PARSING),
       );
 
       this.profiler?.start(PROFILER_OPERATIONS.AWSP_PARSING);
       this.parsedAwsp = await this.awspParser.parseAWSP(awspPath);
+      // Tag data for a tag the AWSP doesn't define can't be stored; drop it
+      // and report it as data loss.
+      this.dataLossIssues.push(
+        ...excludeUndefinedTags(
+          this.parsedAcdb,
+          this.parsedAwsp.getTagDefinitions() ?? [],
+        ),
+      );
       this.logPerformanceMetrics(
         this.profiler?.end(PROFILER_OPERATIONS.AWSP_PARSING),
       );
@@ -336,30 +350,27 @@ export class UploadFileOrchestrator {
     }
 
     if (uiMetadata.srsMetadata) {
-      try {
-        this.uiSrsMetadataJson = JSON.stringify(
-          uiMetadata.srsMetadata.toJSON(),
-        );
-      } catch {
-        // Non-fatal: pass-through failure logs silently
-      }
+      this.uiSrsMetadataJson = JSON.stringify(uiMetadata.srsMetadata.toJSON());
     }
   }
 
   /**
    * Extract ACDB header metadata from parsed file
    */
-  private extractHeaderData(): AcdbHeaderData | undefined {
-    if (!this.parsedAcdb) {
-      return undefined;
+  private extractHeaderData(): AcdbHeaderData {
+    if (!this.parsedAcdb || !this.parsedAwsp) {
+      throw new Error(
+        'Upload: header data requested before both files were parsed.',
+      );
     }
 
     const headerChunk = this.parsedAcdb.getChunk<HeaderChunk>(
       PARSED_CHUNK_TYPES.HEADER,
     );
     if (!headerChunk) {
-      return undefined;
+      throw new Error('Upload: the ACDB file has no header chunk.');
     }
+    const awspHeader = this.parsedAwsp.getHeader();
 
     // Serialize codec infos to JSON string
     const codecInfosJson = JSON.stringify(headerChunk.codecInfos);
@@ -373,6 +384,11 @@ export class UploadFileOrchestrator {
       codecInfos: codecInfosJson,
       modifiedDate: headerChunk.modifiedDate,
       oemInfo: headerChunk.oemInfo,
+      fileType: this.parsedAcdb.fileType,
+      awspVersionMajor: awspHeader.version.major,
+      awspVersionMinor: awspHeader.version.minor,
+      awspAcdbFilePath: awspHeader.acdbFilePath,
+      awspEacFilePath: awspHeader.eacFilePath,
     };
   }
 
@@ -450,11 +466,6 @@ export class UploadFileOrchestrator {
 
       // Phase 4b: Build and Insert Driver Modules with DKV Calibration Data
       await this.buildAndInsertDriverModules(bulkRepo);
-
-      // Phase 4c: Expand module ports for any SCLU data links that reference port
-      // IDs beyond those created from the portInfo property (e.g. inter-subgraph
-      // connection ports whose count exceeds maxInputPorts in the ACDB).
-      await this.expandModulePortsForSubgraphLinks();
 
       // Phase 5: Build links, compute subsystem boundary ports, insert all three
       const dataLinks = await this.buildDataLinks();
@@ -1345,85 +1356,6 @@ export class UploadFileOrchestrator {
     this.builderService.assignSpfModuleParents(
       this.builtSpfModules,
       preparedSubsystems,
-    );
-  }
-
-  /**
-   * After modules are built (but before they are saved), scan all SCLU data links
-   * and create any DataPort entities that are referenced but were not created by
-   * createDataPortsFromProperties (e.g. because the portInfo maxInputPorts is lower
-   * than the actual inter-subgraph connection port ID).
-   */
-  private async expandModulePortsForSubgraphLinks(): Promise<void> {
-    if (!this.parsedAcdb) return;
-
-    const subgraphPairChunk = this.parsedAcdb.getChunk<SubgraphPairDataChunk>(
-      PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA,
-    );
-    if (!subgraphPairChunk) return;
-
-    this.logger?.logInfo({
-      eventName: 'subgraph_port_expansion_start',
-      description: `expandModulePortsForSubgraphLinks: ${subgraphPairChunk.subgraphPairs.length} pairs, ${this.builtSpfModules.length} modules`,
-      component: 'UploadFileOrchestrator',
-      tag: 'subgraph-port-expansion',
-    });
-
-    const moduleBySystemId = new Map<number, SpfModule>();
-    for (const m of this.builtSpfModules) {
-      moduleBySystemId.set(m.systemId, m);
-    }
-
-    for (const pair of subgraphPairChunk.subgraphPairs) {
-      for (const dataLink of pair.dataLinks ?? []) {
-        await this.expandPortIfMissing(
-          dataLink.sourceInstanceId,
-          dataLink.sourcePortId,
-          PORT_IO_TYPE.Output,
-          moduleBySystemId,
-        );
-        await this.expandPortIfMissing(
-          dataLink.destinationInstanceId,
-          dataLink.destinationPortId,
-          PORT_IO_TYPE.Input,
-          moduleBySystemId,
-        );
-      }
-    }
-  }
-
-  private async expandPortIfMissing(
-    instanceNaturalId: number,
-    portNaturalId: number,
-    portIoType: typeof PORT_IO_TYPE.Input | typeof PORT_IO_TYPE.Output,
-    moduleBySystemId: Map<number, SpfModule>,
-  ): Promise<void> {
-    const moduleSysId =
-      this.builderService.foreignKeyMapper.getSpfModuleSystemId(
-        asNaturalId(instanceNaturalId),
-      );
-    if (moduleSysId === undefined) return;
-
-    const existing =
-      portIoType === PORT_IO_TYPE.Output
-        ? this.builderService.foreignKeyMapper.getOutputPortSystemId(
-            asSystemId(moduleSysId),
-            asNaturalId(portNaturalId),
-          )
-        : this.builderService.foreignKeyMapper.getInputPortSystemId(
-            asSystemId(moduleSysId),
-            asNaturalId(portNaturalId),
-          );
-    if (existing) return;
-
-    const module = moduleBySystemId.get(moduleSysId);
-    if (!module) return;
-
-    await this.builderService.addDynamicDataPort(
-      module,
-      portNaturalId,
-      portIoType,
-      this.currentFileSystemId,
     );
   }
 

@@ -91,10 +91,15 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
           const datapoolOffset = BinaryUtils.readUint32(view, pos);
           pos += BinaryUtils.SIZEOF_UINT32;
 
-          const aliasEntry = this.resolveAlias(datapoolChunk, datapoolOffset);
-          if (aliasEntry !== undefined) {
-            chunk.setAlias(new KeyValuePairList(keyValues), aliasEntry);
+          const kvpl = new KeyValuePairList(keyValues);
+          const payload = datapoolChunk.getDataAtOffset(datapoolOffset);
+          if (!payload) {
+            throw new Error(
+              `GKV alias: no datapool entry at offset 0x${datapoolOffset.toString(16)}`,
+            );
           }
+          chunk.addRawAlias(kvpl, payload);
+          chunk.setAlias(kvpl, this.resolveAlias(payload, datapoolOffset));
         }
       }
     } catch (error) {
@@ -107,12 +112,13 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
   }
 
   private resolveAlias(
-    datapoolChunk: DatapoolChunk,
+    payload: Uint8Array,
     datapoolOffset: number,
-  ): GkvAliasEntry | undefined {
-    const payload = datapoolChunk.getDataAtOffset(datapoolOffset);
-    if (!payload || payload.length < BinaryUtils.SIZEOF_UINT32) {
-      return undefined;
+  ): GkvAliasEntry {
+    if (payload.length < BinaryUtils.SIZEOF_UINT32) {
+      throw new Error(
+        `GKV alias at datapool offset 0x${datapoolOffset.toString(16)} is ${payload.length} bytes, too short for its string length`,
+      );
     }
 
     // Skip inner string-length uint32, decode remainder as ASCII
@@ -125,7 +131,9 @@ export class GkvAliasChunkParser extends BaseChunkParser<GkvAliasChunk> {
     const rawId = sepIdx === -1 ? alias : alias.slice(0, sepIdx);
     const usecaseId = Number.parseInt(rawId, 10);
     if (Number.isNaN(usecaseId)) {
-      return undefined;
+      throw new Error(
+        `GKV alias "${alias}" at datapool offset 0x${datapoolOffset.toString(16)} does not start with a numeric use case id`,
+      );
     }
 
     if (sepIdx === -1) {

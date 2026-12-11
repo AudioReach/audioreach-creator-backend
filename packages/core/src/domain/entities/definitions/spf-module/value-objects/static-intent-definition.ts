@@ -6,14 +6,14 @@
 export interface StaticIntentDefinitionInit {
   systemId: number;
   naturalId: number;
-  name: string;
+  name?: string;
   maxPortCount?: number;
 }
 
 export class StaticIntentDefinition {
   readonly systemId: number;
   readonly naturalId: number;
-  name: string;
+  name?: string;
   maxPortCount?: number;
 
   constructor(initParam: StaticIntentDefinitionInit) {

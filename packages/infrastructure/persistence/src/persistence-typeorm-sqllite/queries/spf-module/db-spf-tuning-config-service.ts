@@ -456,7 +456,7 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
               elementsStructure: param.elementsStructure,
               isPersistent: param.isPersistent,
               isReadOnly: param.isReadOnly,
-              maxSize: param.maxSize,
+              maxSize: param.maxSize ?? undefined,
               toolPolicies: param.toolPolicies,
             }
           : base,

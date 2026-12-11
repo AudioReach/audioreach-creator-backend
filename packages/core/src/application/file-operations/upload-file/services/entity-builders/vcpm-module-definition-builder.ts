@@ -118,7 +118,7 @@ export class VcpmModuleDefinitionBuilder {
       naturalId: awspDef.id,
       fileSystemId,
       name: awspDef.name,
-      displayName: awspDef.displayName ?? awspDef.name,
+      displayName: awspDef.displayName,
       description: awspDef.description,
       replacedBy: awspDef.replacedBy,
       parameters: [],
@@ -153,7 +153,7 @@ export class VcpmModuleDefinitionBuilder {
           naturalId: awspParam.id,
           name: awspParam.name,
           description: awspParam.description,
-          maxSize: awspParam.maxSize ?? 0,
+          maxSize: awspParam.maxSize,
           toolPolicies: (awspParam.toolPolicies ?? []).map(
             p => VcpmModuleDefinitionBuilder.TOOL_POLICY_MAPPING[p],
           ),

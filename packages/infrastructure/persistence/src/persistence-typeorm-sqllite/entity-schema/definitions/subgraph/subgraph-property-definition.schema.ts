@@ -15,7 +15,7 @@ export interface SubgraphPropertyBase {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number | null;
   propertyType: PropertyType;
   elementsStructure: string; // JSON
   isVoice: boolean;
@@ -56,6 +56,7 @@ export const SubgraphPropertyDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       propertyType: {
         type: 'simple-enum',

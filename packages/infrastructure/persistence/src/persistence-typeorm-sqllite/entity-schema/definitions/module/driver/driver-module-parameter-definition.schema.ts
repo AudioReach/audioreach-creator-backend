@@ -16,7 +16,7 @@ export interface DriverModuleParameterDefinitionBase {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number | null;
   paramStructure: string; // JSON
   copySrcParamNaturalId?: number;
 
@@ -52,6 +52,7 @@ export const DriverModuleParameterDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       paramStructure: {
         type: 'text',

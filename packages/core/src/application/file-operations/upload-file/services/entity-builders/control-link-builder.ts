@@ -15,6 +15,16 @@ import {
 } from '../../../../../shared/types/branded-ids.js';
 
 /**
+ * The SG pair (natural IDs) a control link was read from in the
+ * SubgraphPairDataChunk. Control links are undirected, so this is the only
+ * record of whether the link belonged to pair A->B or B->A.
+ */
+export interface ControlLinkPairSubgraphs {
+  sourceSubgraphId: number;
+  destinationSubgraphId: number;
+}
+
+/**
  * Builder for converting ControlLink property data to ControlLink domain entities.
  * Simplified sequential implementation similar to UsecaseBuilder.
  */
@@ -35,6 +45,7 @@ export class ControlLinkBuilder {
   async buildControlLinks(
     controlLinkProperties: ControlLinkProperty[],
     fileSystemId: number,
+    pairSubgraphs?: ReadonlyMap<ControlLinkProperty, ControlLinkPairSubgraphs>,
   ): Promise<{
     controlLinks: ControlLink[];
     controlPortIntents: Map<number, number[]>;
@@ -66,8 +77,11 @@ export class ControlLinkBuilder {
     });
 
     // STEP 2: Build ControlLink objects and collect intents
-    const {controlLinks, controlPortIntentsMap, successCount, errorCount} =
-      this.processUniqueProperties(uniqueProperties, fileSystemId);
+    const {controlLinks, controlPortIntentsMap} = this.processUniqueProperties(
+      uniqueProperties,
+      fileSystemId,
+      pairSubgraphs,
+    );
 
     // STEP 3: Assign system IDs to all successfully built entities
     if (controlLinks.length > 0) {
@@ -82,7 +96,7 @@ export class ControlLinkBuilder {
     // STEP 5: Performance and results logging
     this.logger?.logInfo({
       eventName: 'control_link_building_complete',
-      description: `Control link building complete: ${controlLinkProperties.length} total → ${uniqueProperties.size} unique → ${successCount} successful, ${errorCount} failed (${duplicateCount} duplicates eliminated), ${controlPortIntents.size} control ports with intents, system IDs assigned`,
+      description: `Control link building complete: ${controlLinkProperties.length} total → ${uniqueProperties.size} unique → ${controlLinks.length} built (${duplicateCount} duplicates eliminated), ${controlPortIntents.size} control ports with intents, system IDs assigned`,
       component: 'ControlLinkBuilder',
       tag: 'control-link-building',
     });
@@ -124,7 +138,18 @@ export class ControlLinkBuilder {
     for (const property of controlLinkProperties) {
       const compositeKey = this.createCompositeKey(property);
 
-      if (uniqueProperties.has(compositeKey)) {
+      const existing = uniqueProperties.get(compositeKey);
+      if (existing) {
+        // The same link listed twice must agree, or one copy would be lost.
+        if (
+          existing.heapId !== property.heapId ||
+          existing.isInterGraph !== property.isInterGraph ||
+          existing.intents.join(',') !== property.intents.join(',')
+        ) {
+          throw new Error(
+            `Control link ${describeLink(property)} is listed more than once with different properties: heapId ${existing.heapId} vs ${property.heapId}, isInterGraph ${existing.isInterGraph} vs ${property.isInterGraph}, intents [${existing.intents.join(',')}] vs [${property.intents.join(',')}]`,
+          );
+        }
         duplicateCount++;
       } else {
         uniqueProperties.set(compositeKey, property);
@@ -160,33 +185,26 @@ export class ControlLinkBuilder {
   private processUniqueProperties(
     uniqueProperties: Map<string, ControlLinkProperty>,
     fileSystemId: number,
+    pairSubgraphs?: ReadonlyMap<ControlLinkProperty, ControlLinkPairSubgraphs>,
   ): {
     controlLinks: ControlLink[];
     controlPortIntentsMap: Map<number, Set<number>>;
-    successCount: number;
-    errorCount: number;
   } {
     const controlLinks: ControlLink[] = [];
     const controlPortIntentsMap = new Map<number, Set<number>>();
-    let successCount = 0;
-    let errorCount = 0;
 
     for (const property of uniqueProperties.values()) {
       const result = this.processControlLinkProperty(
         property,
         fileSystemId,
         controlPortIntentsMap,
+        pairSubgraphs?.get(property),
       );
 
-      if (result.success) {
-        controlLinks.push(result.controlLink!);
-        successCount++;
-      } else {
-        errorCount++;
-      }
+      controlLinks.push(result.controlLink);
     }
 
-    return {controlLinks, controlPortIntentsMap, successCount, errorCount};
+    return {controlLinks, controlPortIntentsMap};
   }
 
   /**
@@ -196,34 +214,27 @@ export class ControlLinkBuilder {
     property: ControlLinkProperty,
     fileSystemId: number,
     controlPortIntentsMap: Map<number, Set<number>>,
-  ): {success: boolean; controlLink?: ControlLink} {
+    pair?: ControlLinkPairSubgraphs,
+  ): {controlLink: ControlLink} {
+    let result: ReturnType<ControlLinkBuilder['convertControlLinkProperty']>;
     try {
-      const result = this.convertControlLinkProperty(property, fileSystemId);
-
-      if (result === null) {
-        return {success: false};
-      }
-
-      const {controlLink, nodeAPortSystemId, nodeBPortSystemId, intents} =
-        result;
-
-      this.collectIntentsForPorts(
-        intents,
-        nodeAPortSystemId,
-        nodeBPortSystemId,
-        controlPortIntentsMap,
-      );
-
-      return {success: true, controlLink};
+      result = this.convertControlLinkProperty(property, fileSystemId, pair);
     } catch (error) {
-      this.logger?.logWarn({
-        eventName: 'control_link_conversion_failed',
-        description: `Failed to convert control link property (peer1: ${property.peer1InstanceId}, peer2: ${property.peer2InstanceId}): ${error instanceof Error ? error.message : 'Unknown error'}`,
-        component: 'ControlLinkBuilder',
-        tag: 'control-link-building',
-      });
-      return {success: false};
+      throw new Error(
+        `Control link ${describeLink(property)}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
+
+    const {controlLink, nodeAPortSystemId, nodeBPortSystemId, intents} = result;
+
+    this.collectIntentsForPorts(
+      intents,
+      nodeAPortSystemId,
+      nodeBPortSystemId,
+      controlPortIntentsMap,
+    );
+
+    return {controlLink};
   }
 
   /**
@@ -283,12 +294,13 @@ export class ControlLinkBuilder {
   private convertControlLinkProperty(
     property: ControlLinkProperty,
     fileSystemId: number,
+    pair?: ControlLinkPairSubgraphs,
   ): {
     controlLink: ControlLink;
     nodeAPortSystemId: number;
     nodeBPortSystemId: number;
     intents: number[];
-  } | null {
+  } {
     // Get node systemIds from foreign key mapper
     const peerNodeASystemId = this.getSpfModuleSystemId(
       property.peer1InstanceId,
@@ -312,32 +324,43 @@ export class ControlLinkBuilder {
     const heapId = property.heapId;
 
     // Create ControlLink entity (without intents - they go to control ports)
-    const sourceSgId =
-      this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
-        asNaturalId(property.peer1InstanceId),
-      );
-    const destSgId = this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
+    let sourceSgId = this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
+      asNaturalId(property.peer1InstanceId),
+    );
+    let destSgId = this.foreignKeyMapper.getSubgraphSystemIdForModuleInstance(
       asNaturalId(property.peer2InstanceId),
     );
 
+    // An SG-pair link keeps the pair's direction, so the download writes it
+    // back into the same pair (A->B vs B->A) as the original ACDB.
+    if (pair && sourceSgId !== undefined && destSgId !== undefined) {
+      const pairSourceSgId = this.foreignKeyMapper.getSubgraphSystemId(
+        asNaturalId(pair.sourceSubgraphId),
+      );
+      const pairDestSgId = this.foreignKeyMapper.getSubgraphSystemId(
+        asNaturalId(pair.destinationSubgraphId),
+      );
+      if (pairSourceSgId === sourceSgId && pairDestSgId === destSgId) {
+        // Already in pair direction.
+      } else if (pairSourceSgId === destSgId && pairDestSgId === sourceSgId) {
+        [sourceSgId, destSgId] = [destSgId, sourceSgId];
+      } else {
+        throw new Error(
+          `is in SG pair 0x${pair.sourceSubgraphId.toString(16)}->0x${pair.destinationSubgraphId.toString(16)}, which does not match its peers' subgraphs`,
+        );
+      }
+    }
+
     if (sourceSgId === undefined) {
-      this.logger?.logWarn({
-        eventName: 'source_subgraph_mapping_failed',
-        description: `Failed to resolve source subgraph for control link module instance ${property.peer1InstanceId}`,
-        component: 'ControlLinkBuilder',
-        tag: 'control-link-building',
-      });
-      return null;
+      throw new Error(
+        `no subgraph found for module instance 0x${property.peer1InstanceId.toString(16)}`,
+      );
     }
 
     if (destSgId === undefined) {
-      this.logger?.logWarn({
-        eventName: 'dest_subgraph_mapping_failed',
-        description: `Failed to resolve dest subgraph for control link module instance ${property.peer2InstanceId}`,
-        component: 'ControlLinkBuilder',
-        tag: 'control-link-building',
-      });
-      return null;
+      throw new Error(
+        `no subgraph found for module instance 0x${property.peer2InstanceId.toString(16)}`,
+      );
     }
 
     let linkType: ControlLinkType;
@@ -349,8 +372,9 @@ export class ControlLinkBuilder {
 
     // Enforce canonical order required by ck_control_link_port_canonical_order:
     // nodeA_port_system_id < nodeB_port_system_id.
-    // Keep sourceSubgraphSystemId as peer1's subgraph regardless of port swap so
-    // that the download groups the link under the same subgraph as the original ACDB.
+    // Keep sourceSubgraphSystemId as resolved above (peer1's subgraph, or the SG
+    // pair's source) regardless of port swap, so that the download groups the
+    // link under the same subgraph / pair as the original ACDB.
     const [canonA, canonAPort, canonB, canonBPort] =
       nodeAPortSystemId < nodeBPortSystemId
         ? [
@@ -420,4 +444,8 @@ export class ControlLinkBuilder {
     }
     return systemId;
   }
+}
+
+function describeLink(property: ControlLinkProperty): string {
+  return `0x${property.peer1InstanceId.toString(16)}:${property.peer1PortId} <-> 0x${property.peer2InstanceId.toString(16)}:${property.peer2PortId}`;
 }

@@ -5,13 +5,28 @@
 
 import {AcdbFileOrchestrator} from '../../../file-operations/upload-file/services/acdb-file-orchestrator.js';
 import type {ParsedAcdb} from '../../../file-operations/upload-file/models/parsed-acdb.js';
+import type {AcdbFileInfo} from '../../../file-operations/upload-file/models/acdb-file-info.js';
 import {
+  ACDB_RAW_CHUNK_TYPES,
   PARSED_CHUNK_TYPES,
-  type ParsedChunkType,
 } from '../../../file-operations/shared/constants/chunk-types.js';
+import {TagKeysChunk} from '../../../file-operations/shared/acdb-chunks/tag-keys-chunk.js';
+import type {GkvAliasChunk} from '../../../file-operations/shared/acdb-chunks/gkv-alias-chunk.js';
+import {
+  PARAM_ID_CONTAINER_CONFIG,
+  PARAM_ID_MODULES_LIST,
+  PARAM_ID_MODULE_PROP,
+  PARAM_ID_MODULE_DATA_LINK,
+  PARAM_ID_MODULE_CTRL_LINK,
+  PARAM_ID_VOICE_SG_CONFIG,
+} from '../../../../domain/entities/definitions/spf-ids.js';
+import {PARAM_ID_SUB_GRAPH_CONFIG} from '../../../../domain/entities/definitions/subgraph/subgraph-ids.js';
 import type {HeaderChunk} from '../../../file-operations/shared/acdb-chunks/header-chunk.js';
 import type {UsecaseDataChunk} from '../../../file-operations/shared/acdb-chunks/usecase-data-chunk.js';
-import type {SubgraphDataChunk} from '../../../file-operations/shared/acdb-chunks/subgraph-data-chunk.js';
+import type {
+  SubgraphDataChunk,
+  SubgraphOccurrence,
+} from '../../../file-operations/shared/acdb-chunks/subgraph-data-chunk.js';
 import type {DatapoolChunk} from '../../../file-operations/shared/acdb-chunks/datapool-chunk.js';
 import type {AudioCalibrationChunk} from '../../../file-operations/shared/acdb-chunks/audio-calibration-chunk.js';
 import type {VoiceCalibrationChunk} from '../../../file-operations/shared/acdb-chunks/voice-calibration-chunk.js';
@@ -19,7 +34,6 @@ import type {DriverCalibrationChunk} from '../../../file-operations/shared/acdb-
 import type {TagDataChunk} from '../../../file-operations/shared/acdb-chunks/tag-data-chunk.js';
 import type {TaggedModuleMapChunk} from '../../../file-operations/shared/acdb-chunks/tagged-module-map-chunk.js';
 import type {SubgraphPairDataChunk} from '../../../file-operations/shared/acdb-chunks/subgraph-pair-data-chunk.js';
-import {HEAP_ID_DEFAULT} from '../../../../domain/entities/definitions/container/container-property-ids.js';
 import type {SubgraphConfigProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/subgraph-config-property.js';
 import type {ContainerConfigProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/container-config-property.js';
 import type {ModuleListProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/module-list-property.js';
@@ -27,14 +41,15 @@ import type {ModulePortProperty} from '../../../file-operations/shared/acdb-chun
 import type {DataLinksProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/data-links-property.js';
 import type {ControlLinksProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/control-links-property.js';
 import type {VcpmConfigProperty} from '../../../file-operations/shared/acdb-chunks/spf-properties/vcpm-config-property.js';
-import type {SpfProperties} from '../../../file-operations/shared/acdb-chunks/spf-properties/spf-properties.js';
-import {compareNumberArrays} from '../../../../shared/utilities/array-utils.js';
+import type {
+  SpfProperties,
+  SpfRawParameter,
+} from '../../../file-operations/shared/acdb-chunks/spf-properties/spf-properties.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import type {FileDifference} from '../dto/verify-saved-files.dto.js';
 import {
   added,
   bytesToHex,
-  formatFileDifference,
   hex,
   hexList,
   joinPath,
@@ -51,9 +66,8 @@ export interface AcdbComparisonResult {
   /** Every difference found across every compared domain. */
   differences: FileDifference[];
   /**
-   * Informational notes about chunk types that exist in one file but are not
-   * currently produced by the save pipeline (e.g. MODULE_MANAGER, BOOTUP_LOADING),
-   * and about known-gap container properties. These are not differences.
+   * Always empty: every gap is reported as a difference, so a test must
+   * name it in its expected differences to pass.
    */
   unsupportedDomainNotes: string[];
 }
@@ -72,9 +86,12 @@ export interface AcdbComparisonResult {
  *
  * Compared domains: header, usecase/GKV data, subgraph data (SPF
  * properties), audio, voice and driver calibration, tag data, tagged module
- * map and subgraph pair data. Chunk types the save pipeline does not yet
- * serialize (MODULE_MANAGER, BOOTUP_LOADING, GKV_ALIAS) are reported as
- * notes rather than differences.
+ * map, subgraph pair data and GKV aliases. The raw chunk list is compared
+ * too (presence, count and order), and chunks no parser decodes are compared
+ * byte for byte, so a chunk the save drops can never pass silently.
+ *
+ * Collections are compared as multisets (duplicates count), and collections
+ * whose order the file preserves also get an `order` difference.
  */
 export async function compareAcdbBuffers(
   originalBuffer: Uint8Array,
@@ -87,7 +104,14 @@ export async function compareAcdbBuffers(
     orchestrator.parseACDBBytes(savedBuffer),
   ]);
 
-  const allDifferences = [
+  const differences = [
+    ...compareChunkInventory(
+      orchestrator.parseAcdbFile(originalBuffer),
+      orchestrator.parseAcdbFile(savedBuffer),
+      originalBuffer,
+      savedBuffer,
+    ),
+    ...compareTagKeys(original, saved, originalBuffer, savedBuffer),
     ...compareHeader(original, saved),
     ...compareUsecaseData(original, saved),
     ...compareSubgraphData(original, saved),
@@ -97,66 +121,38 @@ export async function compareAcdbBuffers(
     ...compareTagData(original, saved),
     ...compareTaggedModuleMap(original, saved),
     ...compareSubgraphPairData(original, saved),
+    ...compareGkvAliases(original, saved),
   ];
 
-  // Known-gap container properties move to notes: they exist in the original
-  // ACDB but have no AWSP definition, so they cannot be saved.
-  const knownGapNotes: string[] = [];
-  const differences = allDifferences.filter(d => {
-    if (isKnownGapContainerProperty(d)) {
-      knownGapNotes.push(
-        `${formatFileDifference('acdb', d)} — container property has no AWSP definition and cannot be saved (known gap)`,
-      );
-      return false;
-    }
-    return true;
-  });
-
-  return {
-    differences,
-    unsupportedDomainNotes: [
-      ...collectUnsupportedDomainNotes(original, saved),
-      ...knownGapNotes,
-    ],
-  };
+  return {differences, unsupportedDomainNotes: []};
 }
 
 // ── Generic helpers ─────────────────────────────────────────────────────────
 
-/**
- * Match two collections by a natural key, independent of order or index
- * alignment. Presence-only differences are reported separately from paired
- * elements so callers can recurse into pairs for deeper comparison.
- */
-function diffByKey<T>(
-  itemsA: readonly T[],
-  itemsB: readonly T[],
+/** Group items by key, keeping every item and the order of first appearance. */
+function groupByKey<T>(
+  items: readonly T[],
   keyOf: (item: T) => string,
-): {onlyInA: T[]; onlyInB: T[]; pairs: Array<[T, T]>} {
-  const mapB = new Map(itemsB.map(item => [keyOf(item), item] as const));
-  const matchedBKeys = new Set<string>();
-  const onlyInA: T[] = [];
-  const pairs: Array<[T, T]> = [];
-
-  for (const itemA of itemsA) {
-    const key = keyOf(itemA);
-    const itemB = mapB.get(key);
-    if (itemB === undefined) {
-      onlyInA.push(itemA);
-    } else {
-      pairs.push([itemA, itemB]);
-      matchedBKeys.add(key);
-    }
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
   }
-
-  const onlyInB = itemsB.filter(itemB => !matchedBKeys.has(keyOf(itemB)));
-  return {onlyInA, onlyInB, pairs};
+  return groups;
 }
 
 /**
- * Diff two keyed collections: `removed` for items only in the original,
- * `added` for items only in the saved file, and `comparePair` for the rest.
- * The key is used both for matching and as the path key.
+ * Diff two keyed collections as multisets: items are matched by key,
+ * independent of order, and a key that occurs more often on one side reports
+ * each extra item. Within one key, items with no differences are paired
+ * first, the rest by position. `removed` is for items only in the original,
+ * `added` for items only in the saved file, `comparePair` for the rest.
+ *
+ * With `orderPath`, one `modified` difference at that path reports a change
+ * in the order of the keys both sides share.
  */
 function diffKeyed<T>(
   domain: string,
@@ -165,13 +161,109 @@ function diffKeyed<T>(
   itemsB: readonly T[],
   keyOf: (item: T) => string,
   comparePair: (pathOfPair: string, a: T, b: T) => FileDifference[] = () => [],
+  orderPath?: string,
 ): FileDifference[] {
-  const diff = diffByKey(itemsA, itemsB, keyOf);
-  return [
-    ...diff.onlyInA.map(item => removed(domain, path(keyOf(item)))),
-    ...diff.onlyInB.map(item => added(domain, path(keyOf(item)))),
-    ...diff.pairs.flatMap(([a, b]) => comparePair(path(keyOf(a)), a, b)),
-  ];
+  const groupsA = groupByKey(itemsA, keyOf);
+  const groupsB = groupByKey(itemsB, keyOf);
+  const differences: FileDifference[] = [];
+
+  for (const [key, groupA] of groupsA) {
+    differences.push(
+      ...diffGroup(
+        domain,
+        path(key),
+        groupA,
+        groupsB.get(key) ?? [],
+        comparePair,
+      ),
+    );
+  }
+  for (const [key, groupB] of groupsB) {
+    if (groupsA.has(key)) continue;
+    differences.push(...groupB.map(() => added(domain, path(key))));
+  }
+  if (orderPath !== undefined) {
+    differences.push(
+      ...orderDifference(
+        domain,
+        orderPath,
+        itemsA,
+        itemsB,
+        keyOf,
+        groupsA,
+        groupsB,
+      ),
+    );
+  }
+  return differences;
+}
+
+/** Diff the items of one key: equal items pair first, the rest by position. */
+function diffGroup<T>(
+  domain: string,
+  keyPath: string,
+  groupA: readonly T[],
+  groupB: readonly T[],
+  comparePair: (pathOfPair: string, a: T, b: T) => FileDifference[],
+): FileDifference[] {
+  const unpairedB = [...groupB];
+  const unpairedA = groupA.filter(a => {
+    const same = unpairedB.findIndex(
+      b => comparePair(keyPath, a, b).length === 0,
+    );
+    if (same === -1) return true;
+    unpairedB.splice(same, 1);
+    return false;
+  });
+  const differences: FileDifference[] = [];
+  for (const [i, a] of unpairedA.entries()) {
+    const b = unpairedB[i];
+    if (b === undefined) differences.push(removed(domain, keyPath));
+    else differences.push(...comparePair(keyPath, a, b));
+  }
+  for (let i = unpairedA.length; i < unpairedB.length; i++) {
+    differences.push(added(domain, keyPath));
+  }
+  return differences;
+}
+
+/** One `modified` when the keys both sides share appear in a different order. */
+function orderDifference<T>(
+  domain: string,
+  orderPath: string,
+  itemsA: readonly T[],
+  itemsB: readonly T[],
+  keyOf: (item: T) => string,
+  groupsA: Map<string, T[]>,
+  groupsB: Map<string, T[]>,
+): FileDifference[] {
+  const orderA = itemsA.map(item => keyOf(item)).filter(k => groupsB.has(k));
+  const orderB = itemsB.map(item => keyOf(item)).filter(k => groupsA.has(k));
+  return orderA.join('|') === orderB.join('|')
+    ? []
+    : [modified(domain, orderPath, orderA, orderB)];
+}
+
+/**
+ * Compare two ordered lists of ids: each id only on one side (counting
+ * repeats) is `removed`/`added` at `path[id]`, and a reordering of the
+ * shared ids is one `modified` at `path.order`.
+ */
+function compareLists(
+  domain: string,
+  path: string,
+  a: readonly string[],
+  b: readonly string[],
+): FileDifference[] {
+  return diffKeyed(
+    domain,
+    id => keyed(path, id),
+    a,
+    b,
+    id => id,
+    () => [],
+    joinPath(path, 'order'),
+  );
 }
 
 function bytesEqual(
@@ -213,26 +305,6 @@ function compareStringLists(
   b: string[],
 ): FileDifference[] {
   return a.join('|') === b.join('|') ? [] : [modified(domain, path, a, b)];
-}
-
-function compareSortedIds(
-  domain: string,
-  path: string,
-  a: readonly number[],
-  b: readonly number[],
-): FileDifference[] {
-  const sortedA = [...a].sort((x, y) => x - y);
-  const sortedB = [...b].sort((x, y) => x - y);
-  return compareNumberArrays(sortedA, sortedB) === 0
-    ? []
-    : [
-        modified(
-          domain,
-          path,
-          sortedA.map(id => hex(id)),
-          sortedB.map(id => hex(id)),
-        ),
-      ];
 }
 
 /** Compare two propertyId -> payload maps (order-independent), byte-for-byte. */
@@ -368,10 +440,11 @@ function compareUsecaseData(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
   if (!chunkA || !chunkB) {
     return presence(domain, 'GKV_TABLE', !!chunkA, !!chunkB);
   }
+  const occurrencesA = usecaseOccurrences(a, chunkA);
+  const occurrencesB = usecaseOccurrences(b, chunkB);
 
-  // NOTE: keyed by (keyIds, valueIds); if the original file legitimately
-  // contains duplicate key-value combinations (allowed by the format, see
-  // usecase-data-chunk-builder.ts), only one such entry per key is compared.
+  // Keyed by (keyIds, valueIds); duplicate combinations (allowed by the
+  // format, see usecase-data-chunk-builder.ts) are compared as a multiset.
   return diffKeyed(
     domain,
     key => keyed('usecase', key),
@@ -381,25 +454,95 @@ function compareUsecaseData(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
       `keys=${hexList(uc.keyValuePairList.keyList)},values=${hexList(uc.keyValuePairList.valueList)}`,
     (path, ucA, ucB) => {
       const pairs = (uc: typeof ucA): string[] =>
-        uc.sgPairList
-          .map(p => `${hex(p.source)}:${hex(p.destination)}`)
-          .sort((x, y) => x.localeCompare(y));
+        uc.sgPairList.map(p => `${hex(p.source)}:${hex(p.destination)}`);
       return [
-        ...compareSortedIds(
+        ...compareLists(
           domain,
           joinPath(path, 'sgList'),
-          ucA.sgList,
-          ucB.sgList,
+          ucA.sgList.map(id => hex(id)),
+          ucB.sgList.map(id => hex(id)),
         ),
-        ...compareStringLists(
+        ...compareLists(
           domain,
           joinPath(path, 'sgPairList'),
           pairs(ucA),
           pairs(ucB),
         ),
+        ...compareUsecaseSubgraphs(
+          domain,
+          joinPath(path, 'subgraphProperties'),
+          occurrencesA,
+          occurrencesB,
+          occurrencesA.ofUsecase.get(ucA) ?? [],
+          occurrencesB.ofUsecase.get(ucB) ?? [],
+        ),
       ];
     },
   );
+}
+
+interface UsecaseOccurrences {
+  ofUsecase: Map<object, SubgraphOccurrence[]>;
+  /** The first stored entry of each subgraph id, the one SUBGRAPH_DATA keeps. */
+  first: Map<number, Uint8Array>;
+}
+
+function usecaseOccurrences(
+  parsed: ParsedAcdb,
+  usecaseChunk: UsecaseDataChunk,
+): UsecaseOccurrences {
+  const sgChunk = parsed.getChunk<SubgraphDataChunk>(
+    PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
+  );
+  const ofUsecase = new Map<object, SubgraphOccurrence[]>();
+  const first = new Map<number, Uint8Array>();
+  for (const [i, usecase] of usecaseChunk.usecases.entries()) {
+    const occurrences = sgChunk?.usecaseSubgraphs[i] ?? [];
+    ofUsecase.set(usecase, occurrences);
+    for (const o of occurrences) {
+      if (!first.has(o.subgraphId)) first.set(o.subgraphId, o.raw);
+    }
+  }
+  return {ofUsecase, first};
+}
+
+/**
+ * The subgraph entries of one usecase's property block: the id list (with
+ * order) and, for an entry whose bytes differ from the first entry of the
+ * same subgraph on either side (a per-usecase variant, which SUBGRAPH_DATA
+ * does not keep), its raw bytes. Other entries are compared as subgraph data.
+ */
+function compareUsecaseSubgraphs(
+  domain: string,
+  path: string,
+  sideA: UsecaseOccurrences,
+  sideB: UsecaseOccurrences,
+  a: readonly SubgraphOccurrence[],
+  b: readonly SubgraphOccurrence[],
+): FileDifference[] {
+  const idsA = new Set(a.map(o => o.subgraphId));
+  const idsB = new Set(b.map(o => o.subgraphId));
+  return [
+    ...compareLists(
+      domain,
+      path,
+      a.map(o => hex(o.subgraphId)),
+      b.map(o => hex(o.subgraphId)),
+    ),
+    ...diffKeyed(
+      domain,
+      key => keyed(path, key),
+      a.filter(o => idsB.has(o.subgraphId)),
+      b.filter(o => idsA.has(o.subgraphId)),
+      o => hex(o.subgraphId),
+      (entryPath, oA, oB) => {
+        const variant =
+          !bytesEqual(oA.raw, sideA.first.get(oA.subgraphId)) ||
+          !bytesEqual(oB.raw, sideB.first.get(oB.subgraphId));
+        return variant ? comparePayload(domain, entryPath, oA.raw, oB.raw) : [];
+      },
+    ),
+  ];
 }
 
 // ── Subgraph data (SPF properties) ─────────────────────────────────────
@@ -420,6 +563,7 @@ function compareSubgraphConfig(
     sg => hex(sg.subgraphId),
     (sgPath, sgA, sgB) =>
       compareByteMaps(domain, sgPath, sgA.properties, sgB.properties),
+    joinPath(configPath, 'order'),
   );
 }
 
@@ -439,6 +583,7 @@ function compareContainerConfig(
     c => hex(c.containerId),
     (containerPath, cA, cB) =>
       compareByteMaps(domain, containerPath, cA.properties, cB.properties),
+    joinPath(configPath, 'order'),
   );
 }
 
@@ -474,7 +619,9 @@ function compareModuleList(
                   hex(mB.moduleId),
                 ),
               ],
+        joinPath(infoPath, 'moduleOrder'),
       ),
+    joinPath(listPath, 'order'),
   );
 }
 
@@ -494,12 +641,8 @@ function compareModuleProperties(
     b.modulePropertyConfigs,
     c => `instance=${hex(c.spfModuleInstanceId)}`,
     (configPath, cA, cB) =>
-      compareByteMaps(
-        domain,
-        configPath,
-        new Map(cA.properties.map(p => [p.propertyId, p.data])),
-        new Map(cB.properties.map(p => [p.propertyId, p.data])),
-      ),
+      compareRawProperties(domain, configPath, cA.properties, cB.properties),
+    joinPath(path, 'modulePropertiesOrder'),
   );
 }
 
@@ -566,18 +709,7 @@ function compareControlLinks(
         lA.isInterGraph,
         lB.isInterGraph,
       ),
-      ...compareScalar(
-        domain,
-        joinPath(linkPath, 'heapId'),
-        lA.heapId,
-        lB.heapId,
-      ),
-      ...compareSortedIds(
-        domain,
-        joinPath(linkPath, 'intents'),
-        lA.intents,
-        lB.intents,
-      ),
+      ...compareControlLinkProperties(domain, linkPath, lA, lB),
     ],
   );
 }
@@ -599,25 +731,177 @@ function compareSpfProperties(
   a: SpfProperties,
   b: SpfProperties,
 ): FileDifference[] {
-  return [
-    ...compareSubgraphConfig(domain, path, a.subgraphConfig, b.subgraphConfig),
-    ...compareContainerConfig(
-      domain,
-      path,
-      a.containerConfig,
-      b.containerConfig,
-    ),
-    ...compareModuleList(domain, path, a.moduleList, b.moduleList),
-    ...compareModuleProperties(
-      domain,
-      path,
-      a.moduleProperties,
-      b.moduleProperties,
-    ),
-    ...compareDataLinks(domain, path, a.dataLinks, b.dataLinks),
-    ...compareControlLinks(domain, path, a.controlLinks, b.controlLinks),
-    ...compareVcpmConfig(domain, path, a.vcpmConfig, b.vcpmConfig),
+  const typed: Array<[number, FileDifference[]]> = [
+    [
+      PARAM_ID_SUB_GRAPH_CONFIG,
+      compareSubgraphConfig(domain, path, a.subgraphConfig, b.subgraphConfig),
+    ],
+    [
+      PARAM_ID_CONTAINER_CONFIG,
+      compareContainerConfig(
+        domain,
+        path,
+        a.containerConfig,
+        b.containerConfig,
+      ),
+    ],
+    [
+      PARAM_ID_MODULES_LIST,
+      compareModuleList(domain, path, a.moduleList, b.moduleList),
+    ],
+    [
+      PARAM_ID_MODULE_PROP,
+      compareModuleProperties(
+        domain,
+        path,
+        a.moduleProperties,
+        b.moduleProperties,
+      ),
+    ],
+    [
+      PARAM_ID_MODULE_DATA_LINK,
+      compareDataLinks(domain, path, a.dataLinks, b.dataLinks),
+    ],
+    [
+      PARAM_ID_MODULE_CTRL_LINK,
+      compareControlLinks(domain, path, a.controlLinks, b.controlLinks),
+    ],
+    [
+      PARAM_ID_VOICE_SG_CONFIG,
+      compareVcpmConfig(domain, path, a.vcpmConfig, b.vcpmConfig),
+    ],
   ];
+  // A typed field that compares equal can still hide a change its parse
+  // drops (property order, repeated property ids, padding): compare the
+  // raw payload of those parameters too.
+  const cleanTyped = new Set(
+    typed.filter(([, diffs]) => diffs.length === 0).map(([id]) => id),
+  );
+  return [
+    ...typed.flatMap(([, diffs]) => diffs),
+    ...compareSpfParameterList(
+      domain,
+      path,
+      a.parameters,
+      b.parameters,
+      cleanTyped,
+    ),
+  ];
+}
+
+/** APM parameter IDs that SpfProperties decodes into typed fields. */
+const TYPED_SPF_PARAMETER_IDS = new Set([
+  PARAM_ID_SUB_GRAPH_CONFIG,
+  PARAM_ID_CONTAINER_CONFIG,
+  PARAM_ID_MODULES_LIST,
+  PARAM_ID_MODULE_PROP,
+  PARAM_ID_MODULE_DATA_LINK,
+  PARAM_ID_MODULE_CTRL_LINK,
+  PARAM_ID_VOICE_SG_CONFIG,
+]);
+
+function spfParameterKey(p: SpfRawParameter): string {
+  return `${hex(p.moduleId)}:${hex(p.paramId)}`;
+}
+
+/**
+ * The typed fields keep one instance of each known parameter and drop
+ * unknown ones. Compare the raw parameter list (ids, count and order), and
+ * the raw payload of every parameter the typed comparison cannot see:
+ * unknown ids, ids that occur more than once on either side, and typed
+ * parameters whose typed comparison found nothing (`cleanTyped`).
+ */
+function compareSpfParameterList(
+  domain: string,
+  path: string,
+  a: readonly SpfRawParameter[],
+  b: readonly SpfRawParameter[],
+  cleanTyped: ReadonlySet<number>,
+): FileDifference[] {
+  const repeated = new Set<string>();
+  for (const side of [a, b]) {
+    const seen = new Set<string>();
+    for (const p of side) {
+      const key = spfParameterKey(p);
+      if (seen.has(key)) repeated.add(key);
+      seen.add(key);
+    }
+  }
+  const needsRaw = (p: SpfRawParameter): boolean =>
+    !TYPED_SPF_PARAMETER_IDS.has(p.paramId) ||
+    cleanTyped.has(p.paramId) ||
+    repeated.has(spfParameterKey(p));
+  return [
+    ...compareLists(
+      domain,
+      joinPath(path, 'parameters'),
+      a.map(p => spfParameterKey(p)),
+      b.map(p => spfParameterKey(p)),
+    ),
+    ...diffKeyed(
+      domain,
+      key => joinPath(path, keyed('parameter', key)),
+      a.filter(p => needsRaw(p)),
+      b.filter(p => needsRaw(p)),
+      p => spfParameterKey(p),
+      (paramPath, pA, pB) =>
+        comparePayload(domain, paramPath, pA.data, pB.data),
+    ),
+  ];
+}
+
+/**
+ * A control link's decoded properties. The parsers fail on a missing heap or
+ * malformed intents property, so these two cover what the file carries.
+ * Intents keep their order.
+ */
+function compareControlLinkProperties(
+  domain: string,
+  path: string,
+  a: {heapId: number; intents: readonly number[]},
+  b: {heapId: number; intents: readonly number[]},
+): FileDifference[] {
+  return [
+    ...compareScalar(
+      domain,
+      joinPath(path, 'heapId'),
+      hex(a.heapId),
+      hex(b.heapId),
+    ),
+    ...compareStringLists(
+      domain,
+      joinPath(path, 'intents'),
+      a.intents.map(v => hex(v)),
+      b.intents.map(v => hex(v)),
+    ),
+  ];
+}
+
+interface RawProperty {
+  propertyId: number;
+  data: Uint8Array;
+}
+
+/**
+ * Compare two raw property lists (id + payload) as multisets, with order.
+ * Repeated ids are kept, unlike a Map.
+ */
+function compareRawProperties(
+  domain: string,
+  path: string,
+  a: readonly RawProperty[],
+  b: readonly RawProperty[],
+): FileDifference[] {
+  return diffKeyed(
+    domain,
+    key => joinPath(path, keyed('property', key)),
+    a,
+    b,
+    p => hex(p.propertyId),
+    (propertyPath, pA, pB) =>
+      comparePayload(domain, propertyPath, pA.data, pB.data),
+    joinPath(path, 'propertyOrder'),
+  );
 }
 
 function compareSubgraphData(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
@@ -682,17 +966,31 @@ function moduleParamList(
   return entries.map(e => `${hex(e.moduleInstanceId)}:${hex(e.paramId)}`);
 }
 
+type AudioCkvEntry = {
+  offsetCalDefinition: number;
+  offsetCalDataOffset: number;
+  offsetDOT2: number;
+};
+
 function compareAudioCkvEntry(
   domain: string,
   valuePath: string,
-  ckvA: {offsetCalDefinition: number; offsetCalDataOffset: number},
-  ckvB: {offsetCalDefinition: number; offsetCalDataOffset: number},
+  ckvA: AudioCkvEntry,
+  ckvB: AudioCkvEntry,
   datapoolA: DatapoolChunk,
   datapoolB: DatapoolChunk,
   chunkA: AudioCalibrationChunk,
   chunkB: AudioCalibrationChunk,
 ): FileDifference[] {
-  const differences: FileDifference[] = [];
+  const differences: FileDifference[] = [
+    // OffsetDOT2: the global persistent IIDs of this combination.
+    ...comparePayload(
+      domain,
+      joinPath(valuePath, 'globalPersistentIids'),
+      datapoolA.getDataAtOffset(ckvA.offsetDOT2),
+      datapoolB.getDataAtOffset(ckvB.offsetDOT2),
+    ),
+  ];
 
   const defA = chunkA.getCalDefinitionEntry(ckvA.offsetCalDefinition);
   const defB = chunkB.getCalDefinitionEntry(ckvB.offsetCalDefinition);
@@ -888,12 +1186,17 @@ function compareVoiceSubgraphEntry(
     (chunk.getMasterKeyTable(sg.offsetVoiceMasterKeyTable)?.keyInfos ?? []).map(
       k => `${hex(k.voiceKeyId)}:${k.isDynamic}`,
     );
+  // An object applies to every combination in its CKV LUT table.
   const calKeyValuesOf = (
     chunk: VoiceCalibrationChunk,
     obj: VoiceCalDataObject,
-  ): number[] =>
-    chunk.getCkvLookupTable(obj.offsetVoiceCkvLookupTable)
-      ?.voiceCkvLookupEntries[0]?.voiceCalKeyValues ?? [];
+  ): string =>
+    (
+      chunk.getCkvLookupTable(obj.offsetVoiceCkvLookupTable)
+        ?.voiceCkvLookupEntries ?? []
+    )
+      .map(entry => hexList(entry.voiceCalKeyValues))
+      .join('|');
 
   return [
     ...compareStringLists(
@@ -919,9 +1222,9 @@ function compareVoiceSubgraphEntry(
       })),
       x => hexList(x.keyIds),
       (keyPath, tableA, tableB) =>
-        compareValueCombos(
+        diffKeyed(
           domain,
-          keyPath,
+          key => joinPath(keyPath, keyed('valueCombo', key)),
           tableA.table.calDataObjects.map(obj => ({
             obj,
             calKeyValues: calKeyValuesOf(chunkA, obj),
@@ -943,6 +1246,7 @@ function compareVoiceSubgraphEntry(
               chunkB,
             ),
         ),
+      joinPath(path, 'keyComboOrder'),
     ),
   ];
 }
@@ -969,24 +1273,38 @@ function compareVoiceCalibration(
     return presence(domain, 'DATAPOOL', !!datapoolA, !!datapoolB);
   }
 
-  return diffKeyed(
-    domain,
-    key => keyed('subgraph', key),
-    chunkA.subgraphCalTables,
-    chunkB.subgraphCalTables,
-    sg => hex(sg.subgraphId),
-    (path, sgA, sgB) =>
-      compareVoiceSubgraphEntry(
-        domain,
-        path,
-        sgA,
-        sgB,
-        datapoolA,
-        datapoolB,
-        chunkA,
-        chunkB,
-      ),
-  );
+  return [
+    ...compareScalar(
+      domain,
+      'vcpmInstanceId',
+      hex(chunkA.voiceModuleInstanceId),
+      hex(chunkB.voiceModuleInstanceId),
+    ),
+    ...compareScalar(
+      domain,
+      'vcpmParamId',
+      hex(chunkA.voiceParamId),
+      hex(chunkB.voiceParamId),
+    ),
+    ...diffKeyed(
+      domain,
+      key => keyed('subgraph', key),
+      chunkA.subgraphCalTables,
+      chunkB.subgraphCalTables,
+      sg => hex(sg.subgraphId),
+      (path, sgA, sgB) =>
+        compareVoiceSubgraphEntry(
+          domain,
+          path,
+          sgA,
+          sgB,
+          datapoolA,
+          datapoolB,
+          chunkA,
+          chunkB,
+        ),
+    ),
+  ];
 }
 
 function compareDriverCkvEntry(
@@ -1277,11 +1595,12 @@ function compareTaggedModuleMap(
 type SubgraphPairEntry = SubgraphPairDataChunk['subgraphPairs'][0];
 type SubgraphPairControlLink = SubgraphPairEntry['controlLinks'][0];
 
-/** Control links are undirected: order the peers so either direction matches. */
-function undirectedControlLinkKey(cl: SubgraphPairControlLink): string {
-  const x = `${hex(cl.peer1InstanceId)}:${hex(cl.peer1PortId)}`;
-  const y = `${hex(cl.peer2InstanceId)}:${hex(cl.peer2PortId)}`;
-  return x < y ? `${x}<->${y}` : `${y}<->${x}`;
+/**
+ * Directed: the file stores peer1/peer2 in a fixed order, so a saved link
+ * with its peers swapped is reported (removed + added).
+ */
+function pairControlLinkKey(cl: SubgraphPairControlLink): string {
+  return controlLinkKey(cl);
 }
 
 function compareSubgraphPairLinks(
@@ -1303,21 +1622,9 @@ function compareSubgraphPairLinks(
       key => joinPath(path, keyed('controlLink', key)),
       pairA.controlLinks,
       pairB.controlLinks,
-      undirectedControlLinkKey,
-      (clPath, clA, clB) => [
-        ...compareScalar(
-          domain,
-          joinPath(clPath, 'heapId'),
-          clA.heapId ?? HEAP_ID_DEFAULT,
-          clB.heapId ?? HEAP_ID_DEFAULT,
-        ),
-        ...compareSortedIds(
-          domain,
-          joinPath(clPath, 'intents'),
-          clA.intents ?? [],
-          clB.intents ?? [],
-        ),
-      ],
+      pairControlLinkKey,
+      (clPath, clA, clB) =>
+        compareControlLinkProperties(domain, clPath, clA, clB),
     ),
   ];
 }
@@ -1348,66 +1655,151 @@ function compareSubgraphPairData(
   );
 }
 
-// ── Known-gap container properties ─────────────────────────────────────────
+// ── GKV aliases (GALS) ──────────────────────────────────────────────────
 
-/**
- * Container property IDs that exist in the original ACDB but have no
- * corresponding AWSP definition. The upload pipeline cannot persist them
- * (no system ID to map to), so the saved file omits them. These differences
- * are expected and are reported as notes.
- *
- * 0x08001174 — heapId property (not in workspaceFileXml.awsp definitions)
- * 0x0800124D — heapId property variant (not in workspaceFileXml.awsp definitions)
- */
-const KNOWN_GAP_CONTAINER_PROPERTY_SEGMENTS = [
-  0x08_00_11_74, 0x08_00_12_4d,
-].map(id => keyed('property', hex(id)));
-
-function isKnownGapContainerProperty(d: FileDifference): boolean {
-  if (d.domain !== 'subgraphData') return false;
-  if (!d.path.includes('.containerConfig.container[')) return false;
-  return KNOWN_GAP_CONTAINER_PROPERTY_SEGMENTS.some(segment =>
-    d.path.endsWith(`.${segment}`),
+function compareGkvAliases(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
+  const domain = 'gkvAlias';
+  const chunkA = a.getChunk<GkvAliasChunk>(PARSED_CHUNK_TYPES.GKV_ALIAS_DATA);
+  const chunkB = b.getChunk<GkvAliasChunk>(PARSED_CHUNK_TYPES.GKV_ALIAS_DATA);
+  if (!chunkA || !chunkB) {
+    return presence(domain, 'GKV_ALIAS', !!chunkA, !!chunkB);
+  }
+  // The raw datapool payload, not the parsed usecase id/name: the parser
+  // stops at the first NUL and skips aliases that are not a usecase id.
+  return diffKeyed(
+    domain,
+    key => keyed('alias', key),
+    chunkA.rawAliases,
+    chunkB.rawAliases,
+    alias => alias.key,
+    (path, aliasA, aliasB) =>
+      comparePayload(domain, path, aliasA.payload, aliasB.payload),
+    'aliasOrder',
   );
 }
 
-// ── Known gaps (chunk types the save pipeline doesn't serialize) ────
-
-const UNSUPPORTED_SAVE_DOMAINS: Array<{
-  parsedType: ParsedChunkType;
-  label: string;
-}> = [
-  {
-    parsedType: PARSED_CHUNK_TYPES.MODULE_MANAGER,
-    label: 'MODULE_MANAGER (MODM)',
-  },
-  {
-    parsedType: PARSED_CHUNK_TYPES.BOOTUP_LOADING,
-    label: 'BOOTUP_LOADING (BTUP)',
-  },
-  {
-    parsedType: PARSED_CHUNK_TYPES.GKV_ALIAS_DATA,
-    label: 'GKV_ALIAS_DATA (GALS)',
-  },
-];
+// ── Raw chunk inventory ──────────────────────────────────────────────────
 
 /**
- * NOTE: MODULE_TAG_KEYIDS_TABLE (MTKL) is intentionally not checked here — it
- * has no registered upload-side parser at all (see chunk-metadata-registry.ts),
- * so it never appears in a ParsedAcdb regardless of which file is parsed.
+ * Chunks that hold no offsets into other chunks and that no semantic
+ * comparison above covers. Their bytes are compared exactly. Any chunk id
+ * the backend does not know (e.g. PPTC, SGIT) is compared the same way.
  */
-function collectUnsupportedDomainNotes(a: ParsedAcdb, b: ParsedAcdb): string[] {
-  const notes: string[] = [];
-  for (const {parsedType, label} of UNSUPPORTED_SAVE_DOMAINS) {
-    const hasA = a.hasChunk(parsedType);
-    const hasB = b.hasChunk(parsedType);
-    if (hasA !== hasB) {
-      notes.push(
-        `${label} present in ${hasA ? 'original' : 'saved'} file only — ` +
-          'the save pipeline does not currently serialize this chunk type, ' +
-          'so this is a known gap, not a regression.',
-      );
-    }
+const RAW_COMPARED_CHUNKS = new Set<string>([
+  ACDB_RAW_CHUNK_TYPES.MODULE_MANAGER,
+  ACDB_RAW_CHUNK_TYPES.BOOTUP_LOADING,
+]);
+
+/**
+ * Unknown chunks that hold POOL offsets, so their bytes cannot be compared
+ * across files; only their presence and order are. They need an upload
+ * parser (and a semantic comparison) before the save can preserve them.
+ */
+const OFFSET_BEARING_UNKNOWN_CHUNKS = new Set<string>(['HASI', 'GPRO']);
+
+const KNOWN_CHUNK_IDS = new Set<string>(Object.values(ACDB_RAW_CHUNK_TYPES));
+
+/**
+ * Compare the file header and the raw chunk list: every chunk id (with
+ * repeats) and the chunk order. The parsers look chunks up by id, so a
+ * chunk no parser reads, or a second copy of a chunk, is invisible to the
+ * semantic comparison; this makes it visible.
+ */
+function compareChunkInventory(
+  infoA: AcdbFileInfo,
+  infoB: AcdbFileInfo,
+  bytesA: Uint8Array,
+  bytesB: Uint8Array,
+): FileDifference[] {
+  const domain = 'file';
+  const differences = [
+    ...compareScalar(
+      domain,
+      'fileType',
+      hex(infoA.fileType),
+      hex(infoB.fileType),
+    ),
+    ...compareLists(
+      domain,
+      'chunks',
+      infoA.chunks.map(c => c.type),
+      infoB.chunks.map(c => c.type),
+    ),
+  ];
+
+  const payload = (bytes: Uint8Array, c: AcdbFileInfo['chunks'][0]) =>
+    bytes.subarray(c.offset, c.offset + c.length);
+  const rawCompared = (c: AcdbFileInfo['chunks'][0]): boolean =>
+    RAW_COMPARED_CHUNKS.has(c.type) ||
+    (!KNOWN_CHUNK_IDS.has(c.type) &&
+      !OFFSET_BEARING_UNKNOWN_CHUNKS.has(c.type));
+  differences.push(
+    ...diffKeyed(
+      domain,
+      key => keyed('chunk', key),
+      infoA.chunks.filter(c => rawCompared(c)),
+      infoB.chunks.filter(c => rawCompared(c)),
+      c => c.type,
+      (path, cA, cB) =>
+        comparePayload(domain, path, payload(bytesA, cA), payload(bytesB, cB)),
+    ).filter(d => d.kind === 'modified'),
+  );
+
+  // HEAD: the parser stops after oemInfo, so trailing padding is only
+  // visible in the chunk length.
+  const headA = infoA.chunks.find(c => c.type === ACDB_RAW_CHUNK_TYPES.HEADER);
+  const headB = infoB.chunks.find(c => c.type === ACDB_RAW_CHUNK_TYPES.HEADER);
+  if (headA && headB) {
+    differences.push(
+      ...compareScalar(domain, 'headerLength', headA.length, headB.length),
+    );
   }
-  return notes;
+  return differences;
+}
+
+// ── Tag keys (MTKL) ─────────────────────────────────────────────────────
+
+/** MTKL has no upload parser (save derives it), so read it here. */
+function compareTagKeys(
+  a: ParsedAcdb,
+  b: ParsedAcdb,
+  bytesA: Uint8Array,
+  bytesB: Uint8Array,
+): FileDifference[] {
+  const domain = 'tagKeys';
+  const read = (bytes: Uint8Array): TagKeysChunk | undefined => {
+    const info = new AcdbFileOrchestrator().parseAcdbFile(bytes);
+    const c = info.chunks.find(
+      x => x.type === ACDB_RAW_CHUNK_TYPES.MODULE_TAG_KEYIDS_TABLE,
+    );
+    return c
+      ? TagKeysChunk.fromMtklPayload(
+          bytes.subarray(c.offset, c.offset + c.length),
+        )
+      : undefined;
+  };
+  const chunkA = read(bytesA);
+  const chunkB = read(bytesB);
+  if (!chunkA || !chunkB) {
+    return presence(domain, 'MODULE_TAG_KEYIDS_TABLE', !!chunkA, !!chunkB);
+  }
+  const [datapoolA, datapoolB] = getDatapools(a, b);
+  if (!datapoolA || !datapoolB) {
+    return presence(domain, 'DATAPOOL', !!datapoolA, !!datapoolB);
+  }
+  return diffKeyed(
+    domain,
+    key => keyed('tag', key),
+    chunkA.tagKeyEntries,
+    chunkB.tagKeyEntries,
+    e => hex(e.tagId),
+    (path, eA, eB) =>
+      comparePayload(
+        domain,
+        joinPath(path, 'keys'),
+        datapoolA.getDataAtOffset(eA.poolOffset),
+        datapoolB.getDataAtOffset(eB.poolOffset),
+      ),
+    'order',
+  );
 }

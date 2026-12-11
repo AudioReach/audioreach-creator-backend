@@ -127,6 +127,11 @@ export class TypeOrmProjectRepository implements ProjectRepository {
         codecInfos: headerData.codecInfos,
         modifiedDate: headerData.modifiedDate,
         oemInfo: headerData.oemInfo,
+        acdbFileType: headerData.fileType,
+        awspVersionMajor: headerData.awspVersionMajor,
+        awspVersionMinor: headerData.awspVersionMinor,
+        awspAcdbFilePath: headerData.awspAcdbFilePath,
+        awspEacFilePath: headerData.awspEacFilePath,
       },
     );
   }

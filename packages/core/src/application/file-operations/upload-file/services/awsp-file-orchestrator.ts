@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import type {AwspFileHeader} from '../../shared/awsp-serializers/headers/index.js';
 import {AwspParser, AwspUnsupportedVersionError} from './awsp-parser.js';
 import {z} from 'zod';
 import {
@@ -56,7 +57,8 @@ export class AwspFileOrchestrator {
 
     try {
       // Unzip the .awsp file
-      unzippedFolderPath = await this.unzipAwspFile(awspFilePath.uri);
+      const unzipped = await this.unzipAwspFile(awspFilePath.uri);
+      unzippedFolderPath = unzipped.folderPath;
 
       // definitions.json
       const jsonData = await this.readJsonFile(
@@ -74,6 +76,7 @@ export class AwspFileOrchestrator {
       const definitions =
         await this.definitionParser.parseDefinitions(jsonData);
       const parsedAwsp = new ParsedAwsp();
+      parsedAwsp.setHeader(unzipped.header);
       this.populateParsedAwsp(parsedAwsp, definitions);
 
       // configuration.json
@@ -162,7 +165,9 @@ export class AwspFileOrchestrator {
    * @param awspFilePath - Path to the .awsp file
    * @returns Promise resolving to the path of the unzipped folder
    */
-  private async unzipAwspFile(awspFilePath: string): Promise<string> {
+  private async unzipAwspFile(
+    awspFilePath: string,
+  ): Promise<{folderPath: string; header: AwspFileHeader}> {
     try {
       // Validate file exists
       const fileExists = await this.fs.exists(awspFilePath);
@@ -180,7 +185,7 @@ export class AwspFileOrchestrator {
       const fileBytes = await this.fs.readAll(fileRef);
 
       // Parse binary envelope to extract the ZIP payload
-      const {zipData} = this.definitionParser.parseEnvelope(fileBytes);
+      const {header, zipData} = this.definitionParser.parseEnvelope(fileBytes);
 
       // Determine output folder path
       const fileDir = this.fs.dirname(awspFilePath);
@@ -191,7 +196,7 @@ export class AwspFileOrchestrator {
       // Extract ZIP payload into the output folder
       await this.fs.unzipBuffer(zipData, unzippedFolderPath);
 
-      return unzippedFolderPath;
+      return {folderPath: unzippedFolderPath, header};
     } catch (error) {
       if (error instanceof AwspUnsupportedVersionError) {
         throw error;

@@ -103,7 +103,7 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
         const items = inRequestOrder(ids, rows).map(row => ({
           entityType: ENTITY_TYPE.Subgraph,
           systemId: row.systemId,
-          identity: {name: row.name, naturalId: row.naturalId},
+          identity: {name: row.name ?? '', naturalId: row.naturalId},
         }));
         return withNotFound(
           ENTITY_TYPE.Subgraph,
@@ -207,7 +207,7 @@ export class DbSubgraphQueryService implements SubgraphQueryService {
         failed.push({
           systemId: row.systemId,
           reason: FAILED_ENTITY_REASON.UnresolvedReference,
-          identity: {name: row.name, naturalId: row.naturalId},
+          identity: {name: row.name ?? '', naturalId: row.naturalId},
           missingRef: {
             entityType: ENTITY_TYPE.ValueDefinition,
             systemId: missingValueId,
@@ -395,7 +395,7 @@ function toReadModel(
   return {
     systemId: row.systemId,
     naturalId: row.naturalId,
-    name: row.name,
+    name: row.name ?? '', // designer read model requires a string
     isImported: row.isImported,
     sgkvs,
   };

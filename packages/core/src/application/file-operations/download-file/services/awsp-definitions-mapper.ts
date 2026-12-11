@@ -150,11 +150,9 @@ export class AwspDefinitionsMapper {
         AwspDefinitionsMapper.buildSpfParam(p),
       );
 
+      // A group is stored only when the source had the port block: write it as stored.
       const inputGroup = model.portGroups.find(g => g.portIoType === 'Input');
-      if (
-        inputGroup &&
-        (inputGroup.maxPortCount > 0 || inputGroup.ports.length > 0)
-      ) {
+      if (inputGroup) {
         const info = new AwspDataPortsInfo();
         info.maxPortCount = inputGroup.maxPortCount;
         info.ports = inputGroup.ports.map(p => {
@@ -167,10 +165,7 @@ export class AwspDefinitionsMapper {
       }
 
       const outputGroup = model.portGroups.find(g => g.portIoType === 'Output');
-      if (
-        outputGroup &&
-        (outputGroup.maxPortCount > 0 || outputGroup.ports.length > 0)
-      ) {
+      if (outputGroup) {
         const info = new AwspDataPortsInfo();
         info.maxPortCount = outputGroup.maxPortCount;
         info.ports = outputGroup.ports.map(p => {
@@ -195,7 +190,7 @@ export class AwspDefinitionsMapper {
             const intent = new AwspIntent();
             intent.id = i.intentNaturalId;
             intent.name = i.name;
-            intent.maxPortCount = i.maxPortCount ?? 0;
+            intent.maxPortCount = i.maxPortCount;
             return intent;
           });
           return staticPort;
@@ -204,7 +199,7 @@ export class AwspDefinitionsMapper {
           const intent = new AwspIntent();
           intent.id = di.intentNaturalId;
           intent.name = di.name;
-          intent.maxPortCount = di.maxPort ?? 0;
+          intent.maxPortCount = di.maxPort;
           return intent;
         });
         instance.controlPort = ctrlInfo;
@@ -221,12 +216,16 @@ export class AwspDefinitionsMapper {
       const instance = new DriverModuleDefinition();
       instance.id = model.naturalId;
       instance.name = model.name;
+      instance.displayName = model.displayName;
       instance.description = model.description ?? undefined;
 
       instance.parameters = model.params.map(p => {
         const param = new AwspParamDefinition();
         param.id = p.naturalId;
-        param.name = p.name ?? '';
+        param.name = AwspDefinitionsMapper.requireStored(
+          p.name,
+          `module 0x${model.naturalId.toString(16)} param 0x${p.naturalId.toString(16)} name`,
+        );
         param.description = p.description ?? undefined;
         param.maxSize = p.maxSize;
         // toolPolicies and pidType are not stored for driver params — use safe defaults
@@ -260,7 +259,10 @@ export class AwspDefinitionsMapper {
       instance.parameters = model.params.map(p => {
         const param = new AwspParamDefinition();
         param.id = p.naturalId;
-        param.name = p.name ?? '';
+        param.name = AwspDefinitionsMapper.requireStored(
+          p.name,
+          `module 0x${model.naturalId.toString(16)} param 0x${p.naturalId.toString(16)} name`,
+        );
         param.description = p.description ?? undefined;
         param.maxSize = p.maxSize;
         param.deprecated = p.deprecated ?? undefined;
@@ -270,7 +272,6 @@ export class AwspDefinitionsMapper {
           p.pidType,
           'PARAM_TYPE',
           `vcpm param ${p.naturalId}`,
-          'None',
         ) as AwspParamDefinition['pidType'];
         const rawPolicies = p.toolPolicies
           ? AwspDefinitionsMapper.parseJson<string[]>(
@@ -315,13 +316,13 @@ export class AwspDefinitionsMapper {
       instance.name = model.name;
       instance.description = model.description ?? undefined;
       instance.maxSize = model.maxSize;
-      instance.elements = model.elementsStructure
-        ? AwspDefinitionsMapper.parseJson<SpfPropertyDefinition['elements']>(
-            model.elementsStructure,
-            'elementsStructure',
-            `spf property ${model.propertyNaturalId}`,
-          )
-        : [];
+      instance.elements = AwspDefinitionsMapper.parseJson<
+        SpfPropertyDefinition['elements']
+      >(
+        model.elementsStructure,
+        'elementsStructure',
+        `spf property ${model.propertyNaturalId}`,
+      );
       instance.categoryName = model.categoryName;
       instance.categoryId = CATEGORY_ID_BY_NAME[model.categoryName] ?? 1;
       instance.apmModuleInstanceId = 1;
@@ -339,13 +340,13 @@ export class AwspDefinitionsMapper {
       instance.name = model.name;
       instance.description = model.description ?? undefined;
       instance.maxSize = model.maxSize;
-      instance.elements = model.propertyStructure
-        ? AwspDefinitionsMapper.parseJson<DriverPropertyDefinition['elements']>(
-            model.propertyStructure,
-            'propertyStructure',
-            `driver property ${model.propertyNaturalId}`,
-          )
-        : [];
+      instance.elements = AwspDefinitionsMapper.parseJson<
+        DriverPropertyDefinition['elements']
+      >(
+        model.propertyStructure,
+        'propertyStructure',
+        `driver property ${model.propertyNaturalId}`,
+      );
       return instance;
     });
   }
@@ -377,7 +378,10 @@ export class AwspDefinitionsMapper {
   ): AwspParamDefinition {
     const param = new AwspParamDefinition();
     param.id = p.paramNaturalId;
-    param.name = p.name ?? '';
+    param.name = AwspDefinitionsMapper.requireStored(
+      p.name,
+      `param 0x${p.paramNaturalId.toString(16)} name`,
+    );
     param.description = p.description ?? undefined;
     param.maxSize = p.maxSize;
     param.pidType = AwspDefinitionsMapper.reverseMap(
@@ -385,15 +389,16 @@ export class AwspDefinitionsMapper {
       p.pidType,
       'PARAM_TYPE',
       `param ${p.paramNaturalId}`,
-      'None',
     ) as AwspParamDefinition['pidType'];
-    param.elements = p.elementsStructure
-      ? AwspDefinitionsMapper.parseJson<AwspParamDefinition['elements']>(
-          p.elementsStructure,
-          'elementsStructure',
-          `spf param ${p.paramNaturalId}`,
-        )
-      : [];
+    // elements is optional for params: absent at upload stays absent.
+    param.elements =
+      p.elementsStructure !== undefined
+        ? AwspDefinitionsMapper.parseJson<AwspParamDefinition['elements']>(
+            p.elementsStructure,
+            'elementsStructure',
+            `spf param ${p.paramNaturalId}`,
+          )
+        : undefined;
     param.isReadOnly = p.isReadOnly === true ? true : undefined;
     param.isHidden = p.isHidden === true ? true : undefined;
     param.deprecated = p.deprecated ?? undefined;
@@ -434,6 +439,17 @@ export class AwspDefinitionsMapper {
     throw new Error(
       `Unknown ${enumName} value '${value}' encountered for ${context}`,
     );
+  }
+
+  /** A value the AWSP format requires is null in the DB: fail the save. */
+  private static requireStored<T>(
+    value: T | null | undefined,
+    what: string,
+  ): T {
+    if (value === null || value === undefined) {
+      throw new Error(`Save: ${what} is missing in the database.`);
+    }
+    return value;
   }
 
   private static parseJson<T>(raw: string, field: string, context: string): T {

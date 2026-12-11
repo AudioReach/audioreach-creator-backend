@@ -8,7 +8,7 @@ export interface DriverModuleParameterDefinitionInit {
   naturalId: number;
   name?: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   paramStructure: string; // JSON string
   driverModuleDefinitionSystemId: number;
   copySrcParamNaturalId?: number;
@@ -23,7 +23,7 @@ export class DriverModuleParameterDefinition {
   naturalId: number;
   name?: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number;
   paramStructure: string; // JSON string
   driverModuleDefinitionSystemId: number;
   copySrcParamNaturalId?: number;
