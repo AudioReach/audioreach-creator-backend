@@ -11,6 +11,7 @@ import {LinkOverlayFetcher} from '../../fetchers/link-overlay-fetcher.js';
 import {UseCaseCategoryFetcher} from '../../fetchers/usecase-category-fetcher.js';
 import {UsecaseGkvValuesFetcher} from '../../fetchers/usecase-gkv-values-fetcher.js';
 import {UsecaseOverlayFetcher} from '../../fetchers/usecase-overlay-fetcher.js';
+import {SpfModuleOverlayFetcher} from '../../fetchers/spf-module-overlay-fetcher.js';
 
 /**
  * Builds a DbControlLinkQueryService with all its dependencies on one
@@ -32,6 +33,9 @@ export function createControlLinkQueryService(
       new UsecaseGkvValuesFetcher(manager, editActions),
     ),
     new LinkOverlayFetcher(manager, editActions),
+    // Required to resolve the queried SG for dangling control links because
+    // control-link peer ordering cannot be mapped to source/destination.
+    new SpfModuleOverlayFetcher(manager, editActions),
     new IntentFetcher(manager, editActions),
   );
 }
