@@ -23,14 +23,17 @@ export interface CommitUsecaseProjectionModel {
 /**
  * The routing-relevant graph of one file, before or after the commit.
  *
- * Links are the ones routing reads: data links of type Normal or Ec and
- * control links of type Normal, between two different subgraphs. Their
- * subgraph endpoints are resolved.
+ * `dataLinks` and `controlLinks` are the links routing reads: data links of
+ * type Normal or Ec and control links of type Normal, between two different
+ * subgraphs. Inter-usecase links are kept apart, because they are never
+ * routed and never back a subgraph pair. All subgraph endpoints are resolved.
  */
 export interface CommitGraphSnapshot {
   readonly subgraphSystemIds: readonly number[];
   readonly dataLinks: readonly DataLink[];
   readonly controlLinks: readonly ControlLink[];
+  readonly interUsecaseDataLinks: readonly DataLink[];
+  readonly interUsecaseControlLinks: readonly ControlLink[];
   readonly usecases: readonly CommitUsecaseProjectionModel[];
   readonly orphanSubsystemSystemIds: readonly number[];
 }

@@ -10,11 +10,11 @@ import type {
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {
   buildUsecaseCoverage,
-  isIntraUsecaseLink,
   isOrphanControlLink,
   isOrphanDataLink,
   isOrphanSubgraph,
-  type UsecaseStructure,
+  type LinkEndpoints,
+  type UsecaseCoverage,
 } from '../../../usecase-designer/use-case-creator/shared/orphan-predicates.js';
 import {CommitIssueFactory} from './issues/commit-issue-factory.js';
 import {sortedUnique} from '../../../../shared/utilities/array-utils.js';
@@ -26,37 +26,47 @@ interface OrphanSets {
   readonly subsystems: ReadonlySet<number>;
 }
 
+/** An inter-usecase link with an endpoint that is a member of no use case. */
+function hasOrphanEndpoint(
+  link: LinkEndpoints,
+  coverage: UsecaseCoverage,
+): boolean {
+  return (
+    isOrphanSubgraph(link.sourceSubgraphSystemId, coverage) ||
+    isOrphanSubgraph(link.destSubgraphSystemId, coverage)
+  );
+}
+
 function findOrphans(
   snapshot: CommitGraphSnapshot,
   usecases: readonly CommitUsecaseProjectionModel[],
 ): OrphanSets {
-  const structures: UsecaseStructure[] = usecases.map(usecase => ({
-    subgraphSystemIds: usecase.subgraphSystemIds,
-    subgraphPairs: usecase.pairs,
-  }));
-  const coverage = buildUsecaseCoverage(structures);
+  const coverage = buildUsecaseCoverage(
+    usecases.map(usecase => ({
+      subgraphSystemIds: usecase.subgraphSystemIds,
+      subgraphPairs: usecase.pairs,
+    })),
+  );
+  const orphanDataLinks = [
+    ...snapshot.dataLinks.filter(link => isOrphanDataLink(link, coverage)),
+    ...snapshot.interUsecaseDataLinks.filter(link =>
+      hasOrphanEndpoint(link, coverage),
+    ),
+  ];
+  const orphanControlLinks = [
+    ...snapshot.controlLinks.filter(link =>
+      isOrphanControlLink(link, coverage),
+    ),
+    ...snapshot.interUsecaseControlLinks.filter(link =>
+      hasOrphanEndpoint(link, coverage),
+    ),
+  ];
   return {
     subgraphs: new Set(
       snapshot.subgraphSystemIds.filter(id => isOrphanSubgraph(id, coverage)),
     ),
-    dataLinks: new Set(
-      snapshot.dataLinks
-        .filter(
-          link =>
-            isIntraUsecaseLink(link, structures) &&
-            isOrphanDataLink(link, coverage),
-        )
-        .map(link => link.systemId),
-    ),
-    controlLinks: new Set(
-      snapshot.controlLinks
-        .filter(
-          link =>
-            isIntraUsecaseLink(link, structures) &&
-            isOrphanControlLink(link, coverage),
-        )
-        .map(link => link.systemId),
-    ),
+    dataLinks: new Set(orphanDataLinks.map(link => link.systemId)),
+    controlLinks: new Set(orphanControlLinks.map(link => link.systemId)),
     subsystems: new Set(snapshot.orphanSubsystemSystemIds),
   };
 }
@@ -70,9 +80,11 @@ function introduced(
 
 /**
  * Check (c): only orphans that this commit introduces block it
- * (`orphans(after) \ orphans(before)`). A data or control link counts only
- * when both of its subgraphs are members of one UseCase. `afterUsecases` are
- * the post-(a) use cases.
+ * (`orphans(after) \ orphans(before)`). A routed data link is an orphan when
+ * no use case has its directed pair, a routed control link when no use case
+ * has its pair in either direction. An inter-usecase link is an orphan when
+ * one of its subgraphs is a member of no use case; its subgraphs need not
+ * share one. `afterUsecases` are the post-(a) use cases.
  */
 export function validateCommitOrphans(
   before: CommitGraphSnapshot,

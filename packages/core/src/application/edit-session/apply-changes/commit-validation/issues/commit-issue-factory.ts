@@ -132,10 +132,10 @@ export const CommitIssueFactory = {
   },
 
   /**
-   * Check (c). After the commit the data link joins two subgraphs of one use
-   * case but is not covered by any use case pair. A link between subgraphs
-   * that share no use case, or a deleted link, is not reported. Only newly
-   * introduced orphans are reported.
+   * Check (c). After the commit no use case covers the data link: for a
+   * Normal or Ec link, no use case has its directed subgraph pair; for an
+   * inter-usecase link, one of its subgraphs is in no use case. A deleted
+   * link is not reported. Only newly introduced orphans are reported.
    */
   orphanDataLink(
     systemId: number,
@@ -148,7 +148,8 @@ export const CommitIssueFactory = {
   },
 
   /**
-   * Check (c). Same as `orphanDataLink`, for a control link.
+   * Check (c). Same as `orphanDataLink`, for a control link. A Normal
+   * control link is covered by its subgraph pair in either direction.
    */
   orphanControlLink(
     systemId: number,

@@ -228,10 +228,20 @@ function buildGraphSnapshot(tables: ProjectedTables): CommitGraphSnapshot {
       row.linkType === CONTROL_LINK_TYPE.Normal &&
       row.sourceSubgraphSystemId !== row.destSubgraphSystemId,
   );
+  const interUsecaseDataLinks = bySystemId(tables.dataLinks.values()).filter(
+    row => row.linkType === DATA_LINK_TYPE.InterUsecase,
+  );
+  const interUsecaseControlLinks = bySystemId(
+    tables.controlLinks.values(),
+  ).filter(row => row.linkType === CONTROL_LINK_TYPE.InterUsecase);
   return {
     subgraphSystemIds: sortedIds(tables.subgraphs.keys()),
     dataLinks: dataLinks.map(row => toDataLink(row)),
     controlLinks: controlLinks.map(row => toControlLink(row)),
+    interUsecaseDataLinks: interUsecaseDataLinks.map(row => toDataLink(row)),
+    interUsecaseControlLinks: interUsecaseControlLinks.map(row =>
+      toControlLink(row),
+    ),
     usecases: buildUsecaseProjectionModels(tables),
     orphanSubsystemSystemIds: findOrphanSubsystemSystemIds(tables),
   };

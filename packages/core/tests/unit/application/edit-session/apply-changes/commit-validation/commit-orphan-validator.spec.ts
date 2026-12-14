@@ -81,16 +81,62 @@ describe('validateCommitOrphans', () => {
     expect(issues).toEqual([CommitIssueFactory.orphanSubsystem(7)]);
   });
 
-  it('does not report a link between subgraphs of different use cases', () => {
+  it('reports the subgraphs and links of new connected subgraphs in no use case', () => {
+    const added = graphState({
+      ...before,
+      subgraphSystemIds: [1, 2, 3, 4, 5],
+      dataLinks: [...before.dataLinks, dataLink(101, 4, 5)],
+      controlLinks: [...before.controlLinks, controlLink(201, 4, 5)],
+    });
+
+    expect(validate(added)).toEqual([
+      CommitIssueFactory.orphanSubgraph(4),
+      CommitIssueFactory.orphanSubgraph(5),
+      CommitIssueFactory.orphanDataLink(101),
+      CommitIssueFactory.orphanControlLink(201),
+    ]);
+  });
+
+  it('reports a Normal link between two use cases that no pair covers', () => {
     const split = graphState({
       subgraphSystemIds: [1, 2, 3, 4],
       dataLinks: [dataLink(100, 1, 2), dataLink(101, 2, 3)],
       usecases: [usecase(30, [1, 2], [[1, 2]]), usecase(31, [3, 4], [[3, 4]])],
     });
 
-    expect(
-      validateCommitOrphans(graphState(), split, split.usecases),
-    ).not.toContainEqual(CommitIssueFactory.orphanDataLink(101));
+    expect(validateCommitOrphans(graphState(), split, split.usecases)).toEqual([
+      CommitIssueFactory.orphanDataLink(101),
+    ]);
+  });
+
+  it('accepts inter-usecase links whose subgraphs are in different use cases', () => {
+    const split = graphState({
+      subgraphSystemIds: [1, 2, 3, 4],
+      interUsecaseDataLinks: [dataLink(101, 2, 3)],
+      interUsecaseControlLinks: [controlLink(201, 3, 2)],
+      usecases: [usecase(30, [1, 2]), usecase(31, [3, 4])],
+    });
+
+    expect(validateCommitOrphans(graphState(), split, split.usecases)).toEqual(
+      [],
+    );
+  });
+
+  it('reports inter-usecase links once a use case removal orphans an endpoint', () => {
+    const split = graphState({
+      subgraphSystemIds: [1, 2, 3, 4],
+      interUsecaseDataLinks: [dataLink(101, 2, 3)],
+      interUsecaseControlLinks: [controlLink(201, 3, 2)],
+      usecases: [usecase(30, [1, 2]), usecase(31, [3, 4])],
+    });
+    const after = graphState({...split, usecases: [usecase(30, [1, 2])]});
+
+    expect(validateCommitOrphans(split, after, after.usecases)).toEqual([
+      CommitIssueFactory.orphanSubgraph(3),
+      CommitIssueFactory.orphanSubgraph(4),
+      CommitIssueFactory.orphanDataLink(101),
+      CommitIssueFactory.orphanControlLink(201),
+    ]);
   });
 
   it('does not report orphans that were already committed', () => {
