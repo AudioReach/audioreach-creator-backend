@@ -20,7 +20,7 @@ import {
 import type {
   AwspSpfModuleDefinition,
   AwspTagDefinition,
-} from 'application/file-operations/shared/awsp-serializers/v1/definitions/index.js';
+} from '../../../shared/awsp-serializers/v1/definitions/index.js';
 import {
   MODULE_PORT_STRATEGIES,
   type ModulePortStrategy,
