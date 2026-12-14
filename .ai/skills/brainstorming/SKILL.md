@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: "You MUST use this before any creative work - creating features, building components, adding functionality, or modifying behavior in audioreach-creator-api. Explores user intent, requirements and design before implementation. Use whenever the user is designing anything for this project, even if they say 'just add a simple endpoint' or 'quick change' — simple things become complex fast and unexamined assumptions are the main source of wasted work."
+description: "Legacy skill. Runs the old requirements → design → writing-plans pipeline. Use ONLY when the developer explicitly asks for brainstorming by name. For design work (design docs, HLD, LLD, architecture review), use the design skill instead. Do not use for bug fixes, small changes, or routine features."
 ---
 
 # Brainstorming Ideas Into Designs
@@ -9,13 +9,9 @@ Help turn ideas into fully formed designs and specs through natural collaborativ
 
 The process has two phases: **requirements first, design second.** Requirements define what the system must do. Design defines how. Keeping them separate means design decisions don't silently reshape the problem — and when they do, you catch it.
 
-<HARD-GATE>
-Do NOT begin design, invoke any implementation skill, write any code, or take any implementation action until: (1) requirements are written and the user has approved them as frozen, and (2) you have presented a design and the user has approved it. Both gates apply to every feature regardless of perceived simplicity.
-</HARD-GATE>
+> **Legacy.** This skill is kept for features already in progress on the old workflow. New design work uses the `design` skill. See `docs/ai-support/skill-redesign/architecture.md`.
 
-## Anti-Pattern: "This Is Too Simple To Need Requirements"
-
-Every feature goes through both phases. A config change, a single-function utility, a new endpoint — all of them. Requirements can be short (three bullet points for a trivial feature), but they must be written and approved before design begins. Skipping this is how you spend a week implementing the wrong thing.
+Once this skill is invoked, do not write implementation code until (1) the developer has approved the requirements and (2) the developer has approved the design.
 
 ---
 
@@ -112,7 +108,7 @@ digraph brainstorming {
 **Before asking any questions**, scan the repo: docs, data models, recent commits. Understand what already exists. Don't ask about things the codebase already answers — only ask about genuine gaps.
 
 Read the requirements guide for the full question set and document structure:
-`skills/brainstorming/references/requirements-guide.md`
+`.ai/skills/design/references/requirements-guide.md`
 
 **Ask one question at a time.** After each answer, decide whether to follow up on that topic or move to the next gap. Never batch questions.
 
@@ -154,7 +150,7 @@ When a design choice implies adding, removing, or modifying a requirement — pa
 
 1. Flag it explicitly: *"This design choice affects [requirement ID or description] — [explain how]."*
 2. Propose the updated requirement.
-3. Check for contradictions: does this conflict with any other FR, invariant, or Out of Scope item? (Use the contradiction detection guide in `references/requirements-guide.md`.)
+3. Check for contradictions: does this conflict with any other FR, invariant, or Out of Scope item? (Use the contradiction detection guide in `.ai/skills/design/references/requirements-guide.md`.)
 4. Get user confirmation before updating.
 5. Update the requirements doc or inline section.
 6. Continue design.
@@ -196,7 +192,7 @@ Don't silently absorb requirement changes into the design. Keeping requirements 
   - If requirements are inline: include the requirements section at the top of this file
   - If requirements are a separate file: open with a link: `Requirements: [../requirements/<topic>-requirements.md]`
   - (User preferences for spec location override this default)
-- Use elements-of-style:writing-clearly-and-concisely skill if available
+- Write clearly and concisely: short sentences, one idea per paragraph, no filler
 
 **Requirements-Design Alignment Check:**
 

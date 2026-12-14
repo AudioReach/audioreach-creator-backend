@@ -1,6 +1,6 @@
 ---
 name: executing-plans
-description: "Executes written implementation plans by loading the plan, reviewing it critically, and running each task in sequence with CI verification. Use when the user has a written implementation plan ready to execute in a dedicated session with human review checkpoints."
+description: "Legacy skill. Executes an existing written implementation plan from docs/<feature>/plans/ task by task. Use ONLY when the developer explicitly asks for executing-plans by name or asks to execute an existing plan file. For new or resumed multi-step work, use the deliver skill instead."
 ---
 
 
@@ -20,7 +20,7 @@ Load plan, review critically, execute all tasks, report when complete.
 2. Read the plan file in full.
 3. Review critically - identify any questions or concerns about the plan before starting.
 4. If concerns: Raise them with your human partner before starting.
-5. If no concerns: Create a task checklist (use `TodoWrite` if available; otherwise maintain a checklist in your response) and proceed.
+5. If no concerns: Create a task checklist (use your agent's task-tracking tool if it has one; otherwise keep a checklist in your response) and proceed.
 
 ### Step 2: Execute Tasks
 
@@ -70,91 +70,14 @@ The author decides when (and whether) to commit — do not initiate `git commit`
 
 ## Code Conventions
 
-Apply these conventions in all code you write or modify during plan execution. They reflect the project's established patterns and keep the codebase consistent.
-
-### 1. Use the Issue Factory for Error/Issue Objects
-
-Never construct issue or validation-result objects inline. The project has a dedicated factory (look for `IssueFactory`, `createIssue`, or a similar factory pattern in the codebase) so that all issues are defined in one place, are easy to audit, and have consistent shape.
-
-**Wrong:**
-```ts
-throw new Error('...');
-// or
-return {
-  code: 'ARC-SESSION-ALREADY-ACTIVE',
-  message: `An active session already exists...`,
-  severity: IssueSeverity.Error,
-};
-```
-
-**Right:**
-```ts
-return IssueFactory.sessionAlreadyActive(cmd.projectId, existing.sessionId, existing.mode);
-```
-
-If the factory doesn't yet have a method for the issue you need, add one to the factory rather than creating the object inline at the call site.
-
-### 2. Derive Types from Existing Object Literals — Don't Repeat String Unions
-
-When a set of valid string values is already captured in a `const` object, enum, or similar structure, derive the type from it. Repeating the values as a string literal union (e.g., `'STAGED' | 'UNSTAGED' | 'PARTIAL'`) creates two sources of truth that can drift.
-
-**Wrong:**
-```ts
-private computeStatus(rows: Row[]): 'STAGED' | 'UNSTAGED' | 'PARTIAL' { ... }
-```
-
-**Right (if a const/enum exists or should exist):**
-```ts
-const PendingChangeStatus = { STAGED: 'STAGED', UNSTAGED: 'UNSTAGED', PARTIAL: 'PARTIAL' } as const;
-type PendingChangeStatus = typeof PendingChangeStatus[keyof typeof PendingChangeStatus];
-
-private computeStatus(rows: Row[]): PendingChangeStatus { ... }
-```
-
-If no such object exists yet and more than two callers would benefit, introduce one.
-
-### 3. Prefer TypeORM Query Builder Over Raw SQL
-
-For all database queries and writes, use TypeORM's `QueryBuilder`, repository methods, or entity manager APIs rather than raw SQL strings — unless profiling shows a measurable performance difference that justifies the trade-off.
-
-**Wrong:**
-```ts
-await dataSource.query(`SELECT * FROM edit_action WHERE workspace_id = $1`, [id]);
-```
-
-**Right:**
-```ts
-await dataSource
-  .getRepository(EditAction)
-  .createQueryBuilder('ea')
-  .where('ea.workspaceId = :id', { id })
-  .getMany();
-```
-
-Raw SQL is acceptable for complex aggregations or queries where the TypeORM abstraction would be significantly harder to read, but note the reason in a comment.
-
-### 4. No Underscore Prefix for Private Members
-
-TypeScript's `private` keyword (or `#` for truly hard-private fields) makes the intent clear. The `_` naming convention adds noise without benefit.
-
-**Wrong:**
-```ts
-private _sessionId: string;
-```
-
-**Right:**
-```ts
-private sessionId: string;
-```
-
-This applies to all new code and to any existing `_`-prefixed members you touch while implementing a plan step.
+Apply the **Code Conventions** section of `.ai/context/CLAUDE.md` (also available as `AGENTS.md`) to all code you write or modify. For client-facing errors and warnings, use the `add-issue` skill; do not add `IssueFactory` or `LegacyIssue` producers.
 
 ---
 
 ## Remember
 - Review plan critically first
 - Follow plan steps exactly
-- Apply code conventions above to all code written or modified
+- Apply the code conventions in `CLAUDE.md` to all code written or modified
 - Don't skip verifications
 - Reference skills when plan says to
 - Stop when blocked, don't guess
@@ -162,10 +85,6 @@ This applies to all new code and to any existing `_`-prefixed members you touch 
 
 ## Integration
 
-This skill is the third step in the ARC development workflow:
-
-1. **brainstorming** → Explores requirements and produces a design spec
-2. **writing-plans** → Converts the spec into a step-by-step implementation plan
-3. **executing-plans** (this skill) → Executes the plan task by task
+This skill is the third step of the legacy workflow (brainstorming → writing-plans → executing-plans). It is kept for plans already written in that format. New work uses `design` and `deliver`; see `docs/ai-support/skill-redesign/architecture.md`.
 
 The plan file is produced by the writing-plans skill and saved to `docs/<feature>/plans/`.

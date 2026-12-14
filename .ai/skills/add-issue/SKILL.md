@@ -14,8 +14,10 @@ description: >
   logging-enhancement tasks), adds fix options to an issue, or rewrites an issue
   message that shows a systemId - even when the user just says "throw a 422 for
   X", "convert the subsystem issues", or "this error message is unreadable".
-  Also use it from writing-plans or executing-plans when a plan step creates or
-  converts an issue.
+  Also use it from deliver, writing-plans or executing-plans when a step creates or
+  converts an issue. Changing an existing issue's code, severity or HTTP status
+  (for example 409 to 422) is a contract change: use the design skill first, and
+  this skill only to implement the agreed change.
 ---
 
 # Add or Convert an Issue

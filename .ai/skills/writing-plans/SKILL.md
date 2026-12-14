@@ -1,6 +1,6 @@
 ---
 name: writing-plans
-description: "Produces comprehensive, TDD-driven implementation plans from specs or requirements, with exact file paths and complete code in every step. Use when the user has a spec or requirements document for a multi-step task and needs a structured plan before touching code."
+description: "Legacy skill. Produces a detailed, task-by-task implementation plan document with complete code in every step. Use ONLY when the developer explicitly asks for writing-plans by name or explicitly asks for a full written implementation plan file. For normal multi-step work, use the deliver skill, which plans each slice just in time."
 ---
 
 # Writing Plans
@@ -40,7 +40,7 @@ Before defining tasks, identify the project's structure:
 - Read `pnpm-workspace.yaml` or `package.json` workspaces field to identify monorepo packages.
 - Use the discovered package names and commands in all task steps — do not hardcode assumptions.
 
-For the ARC project specifically, the packages are `@arc/core`, `@arc/api`, and `@arc/persistence`, and the test runner is `pnpm --filter <package> run test:<package-short-name>`.
+For the ARC project specifically, the packages are `@arc/core`, `@arc/api`, and `@arc/persistence`. Each package has `test:unit` and `test:integration` scripts, and `@arc/api` also has `test:e2e`: `pnpm --filter <package> run test:unit`.
 
 ## File Structure
 
@@ -83,4 +83,4 @@ If you find issues, fix them inline. No need to re-review — just fix and move 
 
 ## Execution Handoff
 
-After saving the plan, present the three-option execution handoff defined in `plan-format.md`. Use `ask_followup_question` and wait for the user's selection before taking any action.
+After saving the plan, present the three-option execution handoff defined in `plan-format.md`. Ask the developer and wait for their selection before taking any action.
