@@ -1,18 +1,25 @@
 # Requirements Gathering Guide
 
-Use this reference during the Requirements Phase of brainstorming. It tells you what to ask, how to structure the output, and how to verify completeness before moving to design.
+Use this reference when a design needs written requirements (the `design` skill, or the legacy `brainstorming` skill). It tells you what to ask, how to structure the output, and how to check completeness before design starts.
+
+For the `design` skill, keep its routing and artifact choice: do not turn routine
+code investigation into a requirements/design document. A small chat-only design
+can state its few requirements in the summary. This reference does not add a
+separate external-review gate; the developer chooses review or implementation
+after the design is ready. The explicitly requested legacy workflow keeps its
+own staged approvals.
 
 ---
 
 ## Why requirements before design
 
-Requirements freeze what the system must do so that design can focus on how. Without a frozen requirements baseline, design conversations drift — scope creeps in, constraints get assumed, and contradictions surface late when they're expensive to fix. Getting requirements written and approved first gives you a stable target to design against and a clear way to detect when design changes the problem.
+Requirements pin down what the system must do so that design can focus on how. Without an agreed requirements baseline, design conversations drift — scope creeps in, constraints get assumed, and contradictions surface late when they're expensive to fix. Getting requirements written and approved first gives you a stable target to design against and a clear way to detect when design changes the problem.
 
 ---
 
 ## What to ask (Phase 2 question categories)
 
-Ask **one question at a time**. After each answer, decide whether you need a follow-up or can move to the next gap. Scan the repo first (docs, data models, recent commits) so you only ask about what's genuinely unknown — don't ask what the codebase already answers.
+Scan the repo first (docs, data models, recent commits) so you only ask about what is genuinely unknown. Do not ask what the codebase already answers. Under the `design` skill, ask a small batch for the current stage only, with proposed answers and blocking/default labels, then wait. Resolve framing through follow-up discussion before asking approach questions; never combine the two stages in one response (see `design` SKILL.md section 3). The categories below are a completeness checklist, not a questionnaire to send all at once. The legacy `brainstorming` skill asks one question at a time.
 
 Work through these in roughly this order, skipping what's already clear and digging into what's vague:
 
@@ -84,7 +91,7 @@ When in doubt: inline keeps things together, separate keeps things clean. Either
 # [Feature Name]: Requirements
 
 **Date:** [today]
-**Status:** Draft → Frozen
+**Status:** Draft → Agreed
 
 ---
 
@@ -191,7 +198,7 @@ When keeping requirements inline, add this section at the top of the design doc,
 
 ## Completeness checklist
 
-Before calling requirements frozen:
+Before asking the developer to mark requirements Agreed:
 
 - [ ] Every entity in Definitions appears in at least one functional requirement
 - [ ] Every operation has a success case and at least one error/invalid case
