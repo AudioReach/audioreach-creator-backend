@@ -34,6 +34,50 @@ const PROPERTY: EntityRef<'ContainerPropertyDefinition'> = {
   systemId: 10,
   identity: {name: 'prop-10', naturalId: 0x64},
 };
+const SOURCE_MODULE: EntityRef<'SpfModule'> = {
+  entityType: 'SpfModule',
+  systemId: 0x51,
+  identity: {alias: 'src', definitionName: 'MFC', naturalId: 0x4001},
+};
+const DEST_MODULE: EntityRef<'SpfModule'> = {
+  entityType: 'SpfModule',
+  systemId: 0x52,
+  identity: {alias: 'dst', definitionName: 'MFC', naturalId: 0x4002},
+};
+const DANGLING_DATA_LINK: EntityRef<'DataLink'> = {
+  entityType: 'DataLink',
+  systemId: 0x70,
+  identity: {
+    source: {node: SOURCE_MODULE, port: {name: 'out', naturalId: 1}},
+    destination: {node: DEST_MODULE, port: {name: 'in', naturalId: 2}},
+  },
+};
+const SPEAKER_USECASE: EntityRef<'UseCase'> = {
+  entityType: 'UseCase',
+  systemId: 0x500,
+  identity: {
+    alias: 'uc-1',
+    gkv: [
+      {
+        key: {name: 'Device', naturalId: 1},
+        value: {name: 'Speaker', naturalId: 2},
+      },
+    ],
+  },
+};
+const HEADSET_USECASE: EntityRef<'UseCase'> = {
+  entityType: 'UseCase',
+  systemId: 0x501,
+  identity: {
+    alias: 'uc-2',
+    gkv: [
+      {
+        key: {name: 'Device', naturalId: 1},
+        value: {name: 'Headset', naturalId: 3},
+      },
+    ],
+  },
+};
 
 describe('validation rule templates', () => {
   describe('ARC-MOD-005', () => {
@@ -109,6 +153,56 @@ describe('validation rule templates', () => {
           'Container 0x000003E8 does not parse.',
       );
       expect(issue.fixOptions).toBeUndefined();
+    });
+  });
+
+  describe('ARC-LINK-008', () => {
+    const DATA_LINK_NAME =
+      "DataLink Module 'src' (0x00004001) / port 'out' (1) → " +
+      "Module 'dst' (0x00004002) / port 'in' (2)";
+
+    it('names the link and the one use case both subgraphs are in', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([
+        {
+          code: ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
+          severity: IssueSeverity.Error,
+          category: IssueCategory.Blocking,
+          impactedEntity: DANGLING_DATA_LINK,
+          impactedUsecases: [SPEAKER_USECASE],
+          relatedEntities: {sharedUsecases: [SPEAKER_USECASE]},
+        },
+      ]);
+      expect(issue.message).toBe(
+        `${DATA_LINK_NAME} is a dangling link, but both of its subgraphs ` +
+          "are in UseCase 'uc-1' [Device:Speaker]. It should be an " +
+          'SG-pair link.',
+      );
+      expect(issue.fixOptions).toBeUndefined();
+    });
+
+    it('counts the use cases when both subgraphs share more than one', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([
+        {
+          code: ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
+          severity: IssueSeverity.Error,
+          category: IssueCategory.Blocking,
+          impactedEntity: DANGLING_DATA_LINK,
+          impactedUsecases: [SPEAKER_USECASE, HEADSET_USECASE],
+          relatedEntities: {
+            sharedUsecases: [SPEAKER_USECASE, HEADSET_USECASE],
+          },
+        },
+      ]);
+      expect(issue.message).toBe(
+        `${DATA_LINK_NAME} is a dangling link, but both of its subgraphs ` +
+          'are in 2 use cases. It should be an SG-pair link.',
+      );
+      expect(
+        issue.relatedEntities.sharedUsecases.map(uc => uc.displayName),
+      ).toEqual([
+        "UseCase 'uc-1' [Device:Speaker]",
+        "UseCase 'uc-2' [Device:Headset]",
+      ]);
     });
   });
 });

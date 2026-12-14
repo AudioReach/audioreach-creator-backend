@@ -90,6 +90,17 @@ function missingKinds(missing: {
   );
 }
 
+/**
+ * Describes a list without repeating it: the entity's name for a list of
+ * one, otherwise a count such as `2 use cases`.
+ */
+function describeList(
+  refs: readonly RenderedEntityRef[],
+  plural: string,
+): string {
+  return refs.length === 1 ? name(refs[0]) : `${refs.length} ${plural}`;
+}
+
 /** What an ARC-INSERT-* message reads from its issue (§5.9.6). */
 interface InsertFailureDraft {
   /** The refused row, when its entity type has an identity type. */
@@ -628,6 +639,12 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: issue =>
     `The payload of ${name(issue.relatedEntities.property)} on ` +
     `${impacted(issue, 'a container')} does not parse.`,
+
+  [ISSUE_CODE.LINK_DANGLING_SAME_USECASE]: issue =>
+    `${impacted(issue, 'A link')} is a dangling link, but both of its ` +
+    'subgraphs are in ' +
+    `${describeList(issue.relatedEntities.sharedUsecases, 'use cases')}. ` +
+    'It should be an SG-pair link.',
 
   [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]: issue =>
     `Module instance ${hexId(issue.params.instanceId)} ` +

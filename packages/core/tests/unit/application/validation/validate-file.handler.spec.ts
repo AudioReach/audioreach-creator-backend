@@ -24,6 +24,10 @@ import {
   IssueCategory,
   IssueSeverity,
 } from '../../../../src/shared/issues/index.js';
+import {DataLink} from '../../../../src/domain/entities/usecase-data/links/data-link.js';
+import {DATA_LINK_TYPE} from '../../../../src/domain/entities/usecase-data/links/data-link-type.js';
+import {UseCase} from '../../../../src/domain/entities/usecase-data/usecase/usecase.js';
+import {USECASE_TYPE} from '../../../../src/domain/entities/usecase-data/usecase/usecase-type.js';
 
 const FILE_SYSTEM_ID = 5;
 
@@ -61,20 +65,24 @@ function makeServices(
     getFileId?: ReturnType<typeof jest.fn>;
     modules?: SpfModule[];
     storedIssues?: Issue[];
+    dataLinks?: DataLink[];
+    usecases?: UseCase[];
   } = {},
 ) {
   const {
     getFileId = jest.fn().mockResolvedValue(FILE_SYSTEM_ID),
     modules = [makeMixedCkvModule()],
     storedIssues = [],
+    dataLinks = [],
+    usecases = [],
   } = options;
   const services = {
     projectQueryService: {getFileIdByProjectId: getFileId},
     validationQueryService: {
       findModulesByFile: jest.fn().mockResolvedValue(modules),
-      findUsecasesByFile: jest.fn().mockResolvedValue([]),
+      findUsecasesByFile: jest.fn().mockResolvedValue(usecases),
       findSubgraphsByFile: jest.fn().mockResolvedValue([]),
-      findDataLinksByFile: jest.fn().mockResolvedValue([]),
+      findDataLinksByFile: jest.fn().mockResolvedValue(dataLinks),
       findControlLinksByFile: jest.fn().mockResolvedValue([]),
       findDefinitionsByFile: jest.fn().mockResolvedValue([]),
       findContainersByFile: jest.fn().mockResolvedValue([]),
@@ -104,6 +112,21 @@ function makeServices(
       findContainerIdentities: jest
         .fn()
         .mockResolvedValue({entityType: 'Container', items: [], failed: []}),
+    },
+    dataLinkQueryService: {
+      findDataLinkIdentities: jest
+        .fn()
+        .mockResolvedValue({entityType: 'DataLink', items: [], failed: []}),
+    },
+    controlLinkQueryService: {
+      findControlLinkIdentities: jest
+        .fn()
+        .mockResolvedValue({entityType: 'ControlLink', items: [], failed: []}),
+    },
+    useCaseQueryService: {
+      findUseCaseIdentities: jest
+        .fn()
+        .mockResolvedValue({entityType: 'UseCase', items: [], failed: []}),
     },
   } as unknown as QueryServices;
   return {services, getFileId};
@@ -245,6 +268,47 @@ describe('ValidateFileQueryHandler', () => {
         }
       ).findModulesByFile,
     ).not.toHaveBeenCalled();
+  });
+
+  it('runs ARC-LINK-008 on the file links and use cases', async () => {
+    const danglingLink = new DataLink({
+      systemId: 70,
+      sourceNodeSystemId: 50,
+      destinationNodeSystemId: 51,
+      sourcePortSystemId: 60,
+      destinationPortSystemId: 61,
+      linkType: DATA_LINK_TYPE.InterUsecase,
+      sourceSubgraphSystemId: 400,
+      destSubgraphSystemId: 401,
+      fileSystemId: FILE_SYSTEM_ID,
+    });
+    const usecase = new UseCase({
+      systemId: 500,
+      fileSystemId: FILE_SYSTEM_ID,
+      keyVector: {valueSystemIds: []},
+      subgraphSystemIds: [400, 401],
+      subgraphPairs: [],
+      type: USECASE_TYPE.Linked,
+    });
+    const {services} = makeServices({
+      modules: [],
+      dataLinks: [danglingLink],
+      usecases: [usecase],
+    });
+    const handler = new ValidateFileQueryHandler(services);
+
+    const result = await handler.handle(
+      new ValidateFileQuery('7', undefined, 'client-1'),
+    );
+
+    const issue = result.issues?.find(i => i.code === 'ARC-LINK-008');
+    expect(issue).toBeDefined();
+    expect(issue?.impactedEntity).toMatchObject({
+      entityType: 'DataLink',
+      systemId: 70,
+    });
+    expect(issue?.impactedUsecases?.map(uc => uc.systemId)).toEqual([500]);
+    expect(dataOf(result).blockedSave).toBe(true);
   });
 
   it('propagates ResourceNotFoundException when the project has no file', async () => {

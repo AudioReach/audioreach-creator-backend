@@ -92,6 +92,7 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:
     'property: ContainerPropertyDefinition',
+  [ISSUE_CODE.LINK_DANGLING_SAME_USECASE]: 'sharedUsecases: UseCase[]',
   [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]:
     'params: instanceId (number), moduleId (number), processorId (number), ' +
     'uploadIssueKey (string); fix options: RESOLVE',

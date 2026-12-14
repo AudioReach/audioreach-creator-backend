@@ -358,6 +358,15 @@ export interface IssueContextMap {
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
   /** The container's payload for the property does not parse. */
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: ContainerPropertyIssue;
+  /**
+   * `impactedEntity`: the dangling (`INTER_USECASE`) data or control link.
+   * `sharedUsecases`: the use cases that hold both of its subgraphs; the
+   * same list is the fact's `impactedUsecases`. No fix options yet
+   * (design §9.7).
+   */
+  [ISSUE_CODE.LINK_DANGLING_SAME_USECASE]: CodeContext<{
+    sharedUsecases: readonly EntityRef<'UseCase'>[];
+  }>;
 
   // Type 1 upload issues (validation-rules-design §5.9.4). The entity is
   // never created, so there is no impactedEntity: what was not found is

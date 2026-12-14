@@ -8,7 +8,6 @@ import type {
   ValidationQueryRepository,
   ValidationPreferences,
   Issue,
-  UseCase,
   Subgraph,
   DataLink,
   ControlLink,
@@ -21,6 +20,7 @@ import {
   Container,
   ContainerPropertyValue,
   PropertyDefinition,
+  UseCase,
 } from '@arc/core';
 import {TypeOrmValidationPreferencesRepository} from './typeorm-validation-preferences.repository.js';
 import {ArcDbFileSchema} from '../../entity-schema/project-data/arc-db-file.schema.js';
@@ -32,6 +32,21 @@ import type {ContainerRow} from '../../entity-schema/usecase-data/container/cont
 import type {ContainerPropertyDataRow} from '../../entity-schema/usecase-data/container/container-property-data.js';
 import type {ContainerPropertyRow} from '../../entity-schema/definitions/container/container-property-definition.schema.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
+import {DataLinkSchema} from '../../entity-schema/usecase-data/Links/data-link.js';
+import type {DataLinkRow} from '../../entity-schema/usecase-data/Links/data-link.js';
+import {ControlLinkSchema} from '../../entity-schema/usecase-data/Links/control-link.js';
+import type {ControlLinkRow} from '../../entity-schema/usecase-data/Links/control-link.js';
+import {
+  toControlLink,
+  toDataLink,
+} from '../../queries/link/link-entity-mappers.js';
+import {UseCaseSchema} from '../../entity-schema/usecase-data/use-case.js';
+import type {
+  UseCaseRow,
+  UsecaseGkvValuesRow,
+} from '../../entity-schema/usecase-data/use-case.js';
+import type {UseCaseSubgraphRow} from '../../entity-schema/usecase-data/use-case-subgraph.schema.js';
+import type {UseCaseSubgraphPairRow} from '../../entity-schema/usecase-data/use-case-subgraph-pair.schema.js';
 
 const CHUNK_SIZE = 999;
 
@@ -108,9 +123,62 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
     });
   }
 
-  // TODO: add async when real DB query is implemented
-  findUsecasesByFile(_fileSystemId: number): Promise<UseCase[]> {
-    return Promise.resolve([]);
+  /**
+   * The file's committed use cases, each with its GKV value
+   * IDs, its subgraphs and its subgraph pairs. No session overlay.
+   * Categories and `orderedKeys` are not loaded; no rule reads them.
+   */
+  async findUsecasesByFile(fileSystemId: number): Promise<UseCase[]> {
+    const ucRows = await this.dataSource
+      .getRepository<UseCaseRow>(UseCaseSchema)
+      .find({where: {fileSystemId}, order: {systemId: 'ASC'}});
+
+    if (ucRows.length === 0) return [];
+
+    const ucIds = ucRows.map(r => r.systemId);
+    const [gkvRows, subgraphRows, pairRows] = await Promise.all([
+      this.findByIdsInChunks<UsecaseGkvValuesRow>(
+        ENTITY_NAMES.UsecaseGkvValues,
+        'usecaseSystemId',
+        ucIds,
+      ),
+      this.findByIdsInChunks<UseCaseSubgraphRow>(
+        ENTITY_NAMES.UseCaseSubgraph,
+        'usecaseSystemId',
+        ucIds,
+      ),
+      this.findByIdsInChunks<UseCaseSubgraphPairRow>(
+        ENTITY_NAMES.UseCaseSubgraphPair,
+        'usecaseSystemId',
+        ucIds,
+      ),
+    ]);
+    const gkvByUc = groupByUsecase(gkvRows);
+    const subgraphsByUc = groupByUsecase(subgraphRows);
+    const pairsByUc = groupByUsecase(pairRows);
+
+    return ucRows.map(
+      row =>
+        new UseCase({
+          systemId: row.systemId,
+          fileSystemId: row.fileSystemId,
+          keyVector: {
+            valueSystemIds: (gkvByUc.get(row.systemId) ?? []).map(
+              g => g.valueDefSystemId,
+            ),
+          },
+          alias: row.alias ?? undefined,
+          aliasId: row.aliasId ?? undefined,
+          subgraphSystemIds: (subgraphsByUc.get(row.systemId) ?? []).map(
+            s => s.subgraphSystemId,
+          ),
+          subgraphPairs: (pairsByUc.get(row.systemId) ?? []).map(p => ({
+            sourceSubgraphSystemId: p.sourceSubgraphSystemId,
+            destSubgraphSystemId: p.destSubgraphSystemId,
+          })),
+          type: row.type,
+        }),
+    );
   }
 
   // TODO: add async when real DB query is implemented
@@ -118,14 +186,28 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
     return Promise.resolve([]);
   }
 
-  // TODO: add async when real DB query is implemented
-  findDataLinksByFile(_fileSystemId: number): Promise<DataLink[]> {
-    return Promise.resolve([]);
+  /**
+   * The file's committed data links. No session overlay.
+   * Subsystem data link segments are not loaded; no rule reads them.
+   */
+  async findDataLinksByFile(fileSystemId: number): Promise<DataLink[]> {
+    const rows = await this.dataSource
+      .getRepository<DataLinkRow>(DataLinkSchema)
+      .find({where: {fileSystemId}, order: {systemId: 'ASC'}});
+    // Arrow, not `rows.map(toDataLink)`: map would pass the index as toDataLink's second argument.
+    return rows.map(row => toDataLink(row));
   }
 
-  // TODO: add async when real DB query is implemented
-  findControlLinksByFile(_fileSystemId: number): Promise<ControlLink[]> {
-    return Promise.resolve([]);
+  /**
+   * The file's committed control links. No session overlay.
+   * Subsystem control link segments are not loaded; no rule reads them.
+   */
+  async findControlLinksByFile(fileSystemId: number): Promise<ControlLink[]> {
+    const rows = await this.dataSource
+      .getRepository<ControlLinkRow>(ControlLinkSchema)
+      .find({where: {fileSystemId}, order: {systemId: 'ASC'}});
+    // Arrow, not `rows.map(toControlLink)`: map would pass the index as the second argument.
+    return rows.map(row => toControlLink(row));
   }
 
   // TODO: add async when real DB query is implemented
@@ -223,4 +305,41 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
       return [];
     }
   }
+
+  /**
+   * Reads the rows of `entityName` whose `column` is in `ids`, at most
+   * CHUNK_SIZE IDs per query (SQLite variable limit), in
+   * ascending systemId order within each chunk.
+   */
+  private async findByIdsInChunks<T>(
+    entityName: string,
+    column: string,
+    ids: readonly number[],
+  ): Promise<T[]> {
+    const rows: T[] = [];
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + CHUNK_SIZE);
+      const found = (await this.dataSource
+        .getRepository(entityName)
+        .createQueryBuilder('r')
+        .where(`r.${column} IN (:...ids)`, {ids: chunk})
+        .orderBy('r.systemId', 'ASC')
+        .getMany()) as T[];
+      rows.push(...found);
+    }
+    return rows;
+  }
+}
+
+/** Groups use case child rows by their use case systemId, keeping row order. */
+function groupByUsecase<T extends {usecaseSystemId: number}>(
+  rows: readonly T[],
+): Map<number, T[]> {
+  const byUsecase = new Map<number, T[]>();
+  for (const row of rows) {
+    const existing = byUsecase.get(row.usecaseSystemId) ?? [];
+    existing.push(row);
+    byUsecase.set(row.usecaseSystemId, existing);
+  }
+  return byUsecase;
 }
