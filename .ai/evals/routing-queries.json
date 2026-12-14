@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "note": "Prompts only. Expected routes are in expected-routes.json so the agent under test is not primed.",
+  "queries": [
+    {"id": "R01", "query": "BulkImportRepository logs container IDs as plain decimal numbers. Our logging rule says hex. Can you fix that?"},
+    {"id": "R02", "query": "rename the private _cache field in EntityIdServiceRegistry so it follows our conventions"},
+    {"id": "R03", "query": "Upload crashes on one of the customer awsp files: TypeError: Cannot read properties of undefined (reading 'map') at AwspFileOrchestrator.buildContainers. Looks like a subgraph with no containers. Please fix."},
+    {"id": "R04", "query": "ForeignKeyMapper has no tests for the naturalKey -> systemId mapping when two entities share a natural key. add some"},
+    {"id": "R05", "query": "We need a way to push calibration data to a real device over adb and read back the result, probably reusable later for other transports too. Let's design it properly before anyone writes code."},
+    {"id": "R06", "query": "QueryHandler.handle is synchronous in the interface, which blocks async DB access. Change it to return a Promise and update every query handler."},
+    {"id": "R07", "query": "Product wants a 'revert to last saved state' button: drop every pending edit_actions entry for the session in one call. What would it take to add this?"},
+    {"id": "R08", "query": "write the LLD for the persistence section of docs/logging/design/distributed-observability-hld.md"},
+    {"id": "R09", "query": "Duplicate data links currently come back as 409. Frontend wants 422 so they can show it inline in the form. Switch it."},
+    {"id": "R10", "query": "component lookups hit sqlite on every request and the UI calls them constantly. add a caching layer for the query services"},
+    {"id": "R11", "query": "The architects approved the OpenTelemetry LLD (docs/logging/design/opentelemetry-adoption-lld.md) in yesterday's review. Let's start implementing it."},
+    {"id": "R12", "query": "pick up where we left off on the module write work, progress file is docs/module-write/progress.md"},
+    {"id": "R13", "query": "continue with the next slice from yesterday"},
+    {"id": "R14", "query": "Do the handler registry cleanup from Known Issues #1: move every registration out of the two registry files into per-feature register.ts files."},
+    {"id": "R15", "query": "Implement the three write endpoints in docs/module-write/design/ckv-tkv-write-apis-design.md. Design is approved."},
+    {"id": "R16", "query": "We should warn the user when a module has an output port that isn't connected to anything. Add that as a warning in the validation result."},
+    {"id": "R17", "query": "add an inserter for ControlLink to BulkImportRepository so uploads persist control links"},
+    {"id": "R18", "query": "use the brainstorming skill for the new key-definition editor feature"},
+    {"id": "R19", "query": "execute the plan in docs/data-links/plans/data-links-post.md"},
+    {"id": "R20", "query": "I need a full written implementation plan file, every task with complete code, for docs/module-write/design/delete-module-design.md. Use writing-plans."},
+    {"id": "R21", "query": "Add a nullable description column to Subgraph: entity, schema, migration and the GET DTO. Already agreed with frontend, no design doc needed, just do it."},
+    {"id": "R22", "query": "Design this: the generate:swagger script should accept a --verbose flag that prints each controller it scans."},
+    {"id": "R23", "query": "what does the CommandBus do if a handler returns without committing the transaction?"},
+    {"id": "R24", "query": "The example response for the upload-files endpoint in the swagger decorators is outdated, it's missing the warnings array. Update it."},
+    {"id": "R25", "query": "add a priority field to each component in the response of POST /projects/:id/usecases/components/get"},
+    {"id": "R26", "query": "start implementing docs/edit-crud/design/future-undo-redo-implementation-design.md"}
+  ]
+}
