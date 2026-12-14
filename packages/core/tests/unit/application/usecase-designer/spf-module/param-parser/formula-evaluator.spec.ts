@@ -15,7 +15,7 @@ describe('FormulaEvaluator', () => {
     });
 
     it('evaluates a decimal literal', () => {
-      expect(evaluate('3.14')).toBeCloseTo(3.14);
+      expect(evaluate('3.14 * 100')).toBe(314);
     });
   });
 
@@ -32,8 +32,8 @@ describe('FormulaEvaluator', () => {
       expect(evaluate('3 * 4')).toBe(12);
     });
 
-    it('divides two numbers', () => {
-      expect(evaluate('10 / 4')).toBe(2.5);
+    it('divides two numbers with C integer division', () => {
+      expect(evaluate('10 / 4')).toBe(2);
     });
 
     it('respects operator precedence (* before +)', () => {
@@ -47,11 +47,11 @@ describe('FormulaEvaluator', () => {
 
   describe('unary minus', () => {
     it('negates a literal', () => {
-      expect(evaluate('-5')).toBe(-5);
+      expect(evaluate('-5 + 8')).toBe(3);
     });
 
     it('negates a variable', () => {
-      expect(evaluate('-x', {x: 3})).toBe(-3);
+      expect(evaluate('-x + 10', {x: 3})).toBe(7);
     });
 
     it('double negation', () => {
@@ -97,25 +97,25 @@ describe('FormulaEvaluator', () => {
 
   describe('built-in constants', () => {
     it("resolves e (Euler's number)", () => {
-      expect(evaluate('e')).toBeCloseTo(Math.E);
+      expect(evaluate('e * 1000')).toBe(2718);
     });
 
     it('resolves pi', () => {
-      expect(evaluate('pi')).toBeCloseTo(Math.PI);
+      expect(evaluate('pi * 100')).toBe(314);
     });
   });
 
   describe('built-in functions', () => {
     it('evaluates log(100) ≈ 2', () => {
-      expect(evaluate('log(100)')).toBeCloseTo(2);
+      expect(evaluate('log(100)')).toBe(2);
     });
 
     it('evaluates ln(e) ≈ 1', () => {
-      expect(evaluate('ln(e)')).toBeCloseTo(1);
+      expect(evaluate('ln(e)')).toBe(1);
     });
 
     it('evaluates sqrt(9) = 3', () => {
-      expect(evaluate('sqrt(9)')).toBeCloseTo(3);
+      expect(evaluate('sqrt(9)')).toBe(3);
     });
 
     it('throws on unknown function', () => {
@@ -148,6 +148,56 @@ describe('FormulaEvaluator', () => {
 
     it('ignores whitespace around operators', () => {
       expect(evaluate('  2  +  3  ')).toBe(5);
+    });
+  });
+
+  describe('C integer division', () => {
+    it('truncates integer division', () => {
+      expect(evaluate('1 / 3')).toBe(0);
+    });
+
+    it('truncates intermediate terms, not just the final result', () => {
+      expect(
+        evaluate(
+          '((xover_filter_order)/3 + 1)*5*2 + 5*bpass_filter_order + 5 + 5',
+          {xover_filter_order: 1, bpass_filter_order: 2},
+        ),
+      ).toBe(30);
+    });
+
+    it('truncates toward zero for negative operands', () => {
+      expect(evaluate('-7 / 2 + 10')).toBe(7);
+    });
+
+    it('keeps float division when an operand is non-integer', () => {
+      expect(evaluate('5 / 2.5')).toBe(2);
+      expect(evaluate('1.5 / 2 * 4')).toBe(3);
+    });
+
+    it('still throws on division by zero', () => {
+      expect(() => evaluate('1 / 0')).toThrow('Division by zero');
+    });
+  });
+  describe('array-length semantics', () => {
+    it('maps a negative result (num_channels = -1, native) to 0', () => {
+      expect(evaluate('num_channels', {num_channels: -1})).toBe(0);
+    });
+    it('returns 0 for a zero result', () => {
+      expect(evaluate('0')).toBe(0);
+    });
+    it('uses C integer division', () => {
+      expect(evaluate('7 / 2')).toBe(3);
+    });
+    it('truncates fractional results', () => {
+      expect(evaluate('2.9')).toBe(2);
+    });
+    it('throws on a non-finite result', () => {
+      expect(() => evaluate('sqrt(-1)')).toThrow(
+        'Array length formula evaluated to NaN',
+      );
+    });
+    it('propagates evaluation errors', () => {
+      expect(() => evaluate('missing')).toThrow('Unknown variable: missing');
     });
   });
 });

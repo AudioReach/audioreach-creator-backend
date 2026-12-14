@@ -4,6 +4,7 @@
  */
 import {describe, it, expect} from '@jest/globals';
 import {serializeDefaultParameterData} from '../../../../../src/application/usecase-designer/shared/serialize-elements.js';
+import {parseParameterData} from '../../../../../src/application/usecase-designer/shared/parse-elements.js';
 
 const UINT32_DEF = {
   systemId: 1,
@@ -110,6 +111,52 @@ function scenarioDef(defaultValue: string, withRangeList: boolean) {
   };
 }
 
+/** MFC-style: int16 num_channels (-1 = native) drives channel_type[num_channels]. */
+function nativeChannelsDef(
+  arrayType: 'ElementArray' | 'StructArray',
+  numChannelsDefault = '-1',
+) {
+  const template =
+    arrayType === 'ElementArray'
+      ? {
+          elementType: 'ConfigElement',
+          name: 'channel_type',
+          dataType: 'UInt16',
+          defaultValue: '1',
+        }
+      : {
+          elementType: 'Struct',
+          name: 'ch',
+          structureType: 'Ch',
+          elements: [
+            {
+              elementType: 'ConfigElement',
+              name: 'channel_type',
+              dataType: 'UInt16',
+              defaultValue: '1',
+            },
+          ],
+        };
+  return {
+    systemId: 10,
+    elementsStructure: JSON.stringify([
+      {
+        elementType: 'ConfigElement',
+        name: 'num_channels',
+        dataType: 'Int16',
+        defaultValue: numChannelsDefault,
+      },
+      {
+        elementType: arrayType,
+        name: 'channel_type',
+        arrayLength: 8,
+        arrayLenFormulaStr: 'num_channels',
+        template,
+      },
+    ]),
+  };
+}
+
 describe('serializeDefaultParameterData', () => {
   it('serializes a single UInt32 ConfigElement using its defaultValue', () => {
     const result = serializeDefaultParameterData(UINT32_DEF);
@@ -187,6 +234,33 @@ describe('serializeDefaultParameterData', () => {
     if (!result.ok) return;
     expect([...result.value.slice(0, 4)]).toEqual([1, 0, 0, 0]);
     expect(result.warnings).toHaveLength(1);
+  });
+
+  it.each(['ElementArray', 'StructArray'] as const)(
+    'keeps num_channels = -1 (0xFFFF) and emits an empty %s',
+    arrayType => {
+      const def = nativeChannelsDef(arrayType);
+      const result = serializeDefaultParameterData(def);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect([...result.value.slice(0, 2)]).toEqual([0xff, 0xff]);
+      // Only the int16 header; array not expanded to arrayLength (8).
+      expect(result.value.slice(2).every(b => b === 0)).toBe(true);
+      expect(result.value.length).toBeLessThanOrEqual(8);
+
+      const parsed = parseParameterData(result.value, def.elementsStructure);
+      expect(parsed[0]).toMatchObject({name: 'num_channels', value: '-1'});
+      expect(parsed[1]).toMatchObject({name: 'channel_type', value: []});
+    },
+  );
+
+  it('does not expand to arrayLength when the formula evaluates to 0', () => {
+    const result = serializeDefaultParameterData(
+      nativeChannelsDef('ElementArray', '0'),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.length).toBeLessThanOrEqual(8);
   });
 
   it('returns ok:false for malformed elementsStructure', () => {
