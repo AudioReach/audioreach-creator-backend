@@ -420,6 +420,41 @@ describe('parseParameterData', () => {
       expect(arr.length).toBe(3);
       expect(arr.value).toHaveLength(3);
     });
+
+    it('evaluates array-length formulas with C integer division (PBE filter coeffs)', () => {
+      // Mirrors PARAM_ID_PBE_PARAMS_CONFIG: with xover_filter_order=1 and
+      // bpass_filter_order=2, C gives ((1)/3 + 1)*5*2 + 5*2 + 5 + 5 = 30.
+      // Float division would give 33.33 and read past the payload.
+      const coeffs = Array.from({length: 30}, (_, i) => [i, 0, 0, 0]).flat();
+      const payload = new Uint8Array([0x01, 0x00, 0x02, 0x00, ...coeffs]);
+      const structure = JSON.stringify([
+        {
+          elementType: 'ConfigElement',
+          name: 'xover_filter_order',
+          dataType: 'UInt16',
+          isReadOnly: false,
+        },
+        {
+          elementType: 'ConfigElement',
+          name: 'bpass_filter_order',
+          dataType: 'UInt16',
+          isReadOnly: false,
+        },
+        {
+          elementType: 'ElementArray',
+          name: 'pbe_filt_coeffs_q30',
+          arrayLenFormulaStr:
+            '((xover_filter_order)/3 + 1)*5*2 + 5*bpass_filter_order + 5 + 5',
+          dataType: 'Int32',
+          isReadOnly: false,
+        },
+      ]);
+      const result = parseParameterData(payload, structure);
+      const arr = result[2] as ElementArrayData;
+      expect(arr.type).toBe(PARAMETER_ELEMENT_TYPE.ElementArray);
+      expect(arr.length).toBe(30);
+      expect((arr.value[29] as ConfigElementData).value).toBe('29');
+    });
   });
 
   describe('StructArray', () => {

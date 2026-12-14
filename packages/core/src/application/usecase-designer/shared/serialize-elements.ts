@@ -605,18 +605,20 @@ function resolveDefaultArrayLength(
   element: ElementArray | StructArray,
   parsedSoFar: Map<string, number>,
 ): number {
-  // Design: formula-driven arrays use the evaluated positive length and
-  // otherwise fall back to arrayLength (e.g. formula references a variable
-  // not yet parsed, yields NaN/negative, or no formula is present).
-  const formulaResult = element.arrayLenFormulaStr
-    ? evaluateFormula(element.arrayLenFormulaStr, parsedSoFar)
-    : undefined;
+  // Design: formula-driven arrays use the normalized formula result (same
+  // rule as serializeArray and the parser, so a zero/negative result such as
+  // num_channels = -1 yields an empty array and is never expanded to
+  // arrayLength). arrayLength is the fallback only when there is no formula
+  // or it cannot be evaluated (e.g. references a variable not yet parsed).
+  if (element.arrayLenFormulaStr) {
+    try {
+      return evaluateFormula(element.arrayLenFormulaStr, parsedSoFar);
+    } catch {
+      // fall through to static arrayLength
+    }
+  }
 
-  const length =
-    Number.isInteger(formulaResult) && (formulaResult as number) > 0
-      ? (formulaResult as number)
-      : (element.arrayLength ?? 0);
-
+  const length = element.arrayLength ?? 0;
   if (!Number.isInteger(length) || length < 0) {
     throw new Error(`Invalid default array length: ${length}`);
   }
