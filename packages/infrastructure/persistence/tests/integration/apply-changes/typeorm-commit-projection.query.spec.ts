@@ -6,6 +6,8 @@
 import {
   CHANGE_OPERATION,
   CHANGE_STATUS,
+  CONTROL_LINK_TYPE,
+  DATA_LINK_TYPE,
   SESSION_MODE,
   SOURCE,
   USECASE_TYPE,
@@ -211,6 +213,68 @@ describe('TypeOrmCommitProjectionQuery', () => {
         usecase: expect.objectContaining({systemId: 102}),
       }),
     ]);
+  });
+
+  it('keeps inter-usecase links apart from the routed links', async () => {
+    const {dataSource, sessionId, query} = await seed();
+    const dataLinkRow = (systemId: number, linkType: string) =>
+      row(sessionId, {
+        aggregateId: systemId,
+        targetSystemId: systemId,
+        targetTable: ENTITY_NAMES.DataLink,
+        operation: CHANGE_OPERATION.Create,
+        newValue: {
+          sourceNodeSystemId: 1,
+          destinationNodeSystemId: 2,
+          sourcePortSystemId: 3,
+          destinationPortSystemId: 4,
+          linkType,
+          sourceSubgraphSystemId: 200,
+          destSubgraphSystemId: 201,
+          fileSystemId: FILE_SYSTEM_ID,
+        },
+      });
+    const controlLinkRow = (systemId: number, linkType: string) =>
+      row(sessionId, {
+        aggregateId: systemId,
+        targetSystemId: systemId,
+        targetTable: ENTITY_NAMES.ControlLink,
+        operation: CHANGE_OPERATION.Create,
+        newValue: {
+          peerNodeASystemId: 1,
+          peerNodeBSystemId: 2,
+          nodeAPortSystemId: 3,
+          nodeBPortSystemId: 4,
+          heapId: 0,
+          linkType,
+          sourceSubgraphSystemId: 200,
+          destSubgraphSystemId: 201,
+          fileSystemId: FILE_SYSTEM_ID,
+        },
+      });
+    await dataSource
+      .getRepository(EditActionSchema)
+      .insert([
+        dataLinkRow(300, DATA_LINK_TYPE.Normal),
+        dataLinkRow(301, DATA_LINK_TYPE.InterUsecase),
+        controlLinkRow(400, CONTROL_LINK_TYPE.Normal),
+        controlLinkRow(401, CONTROL_LINK_TYPE.InterUsecase),
+      ]);
+
+    const {after} = await query.load();
+
+    const ids = (links: readonly {systemId: number}[]) =>
+      links.map(link => link.systemId);
+    expect(ids(after.dataLinks)).toEqual([300]);
+    expect(ids(after.interUsecaseDataLinks)).toEqual([301]);
+    expect(ids(after.controlLinks)).toEqual([400]);
+    expect(ids(after.interUsecaseControlLinks)).toEqual([401]);
+    expect(after.interUsecaseDataLinks[0]).toEqual(
+      expect.objectContaining({
+        sourceSubgraphSystemId: 200,
+        destSubgraphSystemId: 201,
+      }),
+    );
   });
 
   it('classifies a use case edited only through its membership rows as updated', async () => {

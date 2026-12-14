@@ -65,6 +65,8 @@ export function graphState(
     subgraphSystemIds: [],
     dataLinks: [],
     controlLinks: [],
+    interUsecaseDataLinks: [],
+    interUsecaseControlLinks: [],
     usecases: [],
     orphanSubsystemSystemIds: [],
     ...overrides,
