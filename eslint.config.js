@@ -277,6 +277,8 @@ export default [
             'ipcTxId',
             'ipcRxId',
             'HeapId',
+            // A fix option's string key, e.g. 'insert-link-once'; not a system or natural ID.
+            'fixOptionId',
             // OpenTelemetry service.instance.id values: UUIDs, not system IDs.
             'serviceInstanceId',
             'clientInstanceId',

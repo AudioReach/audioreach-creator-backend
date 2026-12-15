@@ -114,6 +114,26 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'missing (string, comma-separated: PEER1_MODULE, ' +
     'PEER2_MODULE, PEER1_PORT, PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH), ' +
     'uploadIssueKey (string); fix options: RESOLVE',
+  [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]:
+    'relatedEntities: sourcePort and destinationPort (DataPort, for DATA) ' +
+    'or peer1Port and peer2Port (ControlPort, for CONTROL); ' +
+    'params: linkKind (string: DATA or CONTROL), uploadIssueKey (string); ' +
+    'fix options: KEEP_AS_DANGLING, KEEP_AS_SG_PAIR',
+  [ISSUE_CODE.LINK_DATA_DUPLICATE]:
+    'relatedEntities: sourcePort, destinationPort (DataPort), ' +
+    'placeSubgraphs (Subgraph[]); params: copyCount (number), placeKind ' +
+    '(string: SUBGRAPH or SUBGRAPH_PAIR), uploadIssueKey (string); fix ' +
+    'options: INSERT_ONCE',
+  [ISSUE_CODE.LINK_CONTROL_DUPLICATE]:
+    'relatedEntities: peer1Port, peer2Port (ControlPort), placeSubgraphs ' +
+    '(Subgraph[]); params: copyCount (number), placeKind (string: SUBGRAPH ' +
+    'or SUBGRAPH_PAIR), uploadIssueKey (string); fix options: INSERT_ONCE',
+  [ISSUE_CODE.LINK_DANGLING_MISSING_COPY]:
+    'relatedEntities: sourcePort and destinationPort (DataPort, for DATA) ' +
+    'or peer1Port and peer2Port (ControlPort, for CONTROL), ' +
+    'missingCopySubgraphs (Subgraph[], the subgraphs with no copy); ' +
+    'params: linkKind (string: DATA or CONTROL), uploadIssueKey (string); ' +
+    'fix options: INSERT_LINK, DONT_LOAD',
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]: INSERT_FAILURE_DOCS,

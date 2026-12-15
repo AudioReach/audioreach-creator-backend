@@ -951,7 +951,9 @@ describe('ControlLinkBuilder', () => {
 
       it('skips a link whose module is not found and logs control_link_endpoint_not_found with the record key in hex', async () => {
         mockForeignKeyMapper.getSpfModuleRef.mockImplementation(instanceId =>
-          Number(instanceId) === 101 ? undefined : moduleRefOf(Number(instanceId)),
+          Number(instanceId) === 101
+            ? undefined
+            : moduleRefOf(Number(instanceId)),
         );
 
         const result = await builder.buildControlLinks(
@@ -1006,13 +1008,8 @@ describe('ControlLinkBuilder', () => {
       };
       // controlLinkRecordKey of LINK (101 = 0x65, 102 = 0x66)
       const KEY = 'ARC-LINK-004:0x00000065:0x00000001<->0x00000066:0x00000002';
-      const {
-        Peer1Module,
-        Peer2Module,
-        Peer1Port,
-        Peer2Port,
-        Peer2Subgraph,
-      } = CONTROL_LINK_ENDPOINT_PART;
+      const {Peer1Module, Peer2Module, Peer1Port, Peer2Port, Peer2Subgraph} =
+        CONTROL_LINK_ENDPOINT_PART;
 
       // Makes the mapper find nothing for the given module instance IDs,
       // control port IDs, and module instances whose subgraph is unknown.
@@ -1044,9 +1041,7 @@ describe('ControlLinkBuilder', () => {
       }
 
       // Builds the records and checks: no candidate, no intents, exactly one fact. Returns the fact.
-      async function buildOneIssue(
-        properties: ControlLinkProperty[] = [LINK],
-      ) {
+      async function buildOneIssue(properties: ControlLinkProperty[] = [LINK]) {
         const result = await builder.buildControlLinks(
           asRecords(properties),
           TEST_FILE_SYSTEM_ID,
@@ -1217,11 +1212,11 @@ describe('ControlLinkBuilder', () => {
         expect(result.candidates).toEqual([]);
         expect(result.uploadIssueFacts).toEqual([]);
         expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({eventName: 'control_link_conversion_failed'}),
+          expect.objectContaining({
+            eventName: 'control_link_conversion_failed',
+          }),
         );
       });
     });
   });
 });
-
-

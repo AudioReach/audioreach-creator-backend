@@ -1087,7 +1087,10 @@ describe('SpfModuleBuilder', () => {
         expect(result.entities).toEqual([]);
         expect(result.issues).toEqual([]);
         expect(result.uploadIssueFacts).toEqual([
-          newModuleDefinitionNotFoundIssue({instanceId: 101, moduleId: 9999}, 10),
+          newModuleDefinitionNotFoundIssue(
+            {instanceId: 101, moduleId: 9999},
+            10,
+          ),
         ]);
         const uploadIssueKey = buildUploadIssueKey(
           ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
@@ -1095,7 +1098,12 @@ describe('SpfModuleBuilder', () => {
         );
         expect(result.uploadIssueFacts[0]).toMatchObject({
           code: ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
-          params: {instanceId: 101, moduleId: 9999, processorId: 10, uploadIssueKey},
+          params: {
+            instanceId: 101,
+            moduleId: 9999,
+            processorId: 10,
+            uploadIssueKey,
+          },
           fixOptions: [
             {
               kind: 'RESOLVE',
@@ -1117,7 +1125,10 @@ describe('SpfModuleBuilder', () => {
         expect(result.entities).toEqual([]);
         expect(result.issues).toEqual([]);
         expect(result.uploadIssueFacts).toEqual([
-          newModuleDefinitionNotFoundIssue({instanceId: 101, moduleId: 1001}, 10),
+          newModuleDefinitionNotFoundIssue(
+            {instanceId: 101, moduleId: 1001},
+            10,
+          ),
         ]);
       });
 
@@ -1147,4 +1158,3 @@ describe('SpfModuleBuilder', () => {
     });
   });
 });
-

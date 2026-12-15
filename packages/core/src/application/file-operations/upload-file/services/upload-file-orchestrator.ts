@@ -55,6 +55,11 @@ import {UiSwitchesResolver} from './ui-switches-resolver.js';
 import {asNaturalId, asSystemId} from '../../../../shared/types/branded-ids.js';
 import {PORT_IO_TYPE} from '../../../../domain/entities/common/enums/port-io-type.js';
 import type {SubgraphPairDataChunk} from '../../shared/acdb-chunks/subgraph-pair-data-chunk.js';
+import type {
+  UploadControlLinkCandidate,
+  UploadDataLinkCandidate,
+} from '../../../../domain/validation/upload/upload-link-candidate.js';
+import {runUploadRuleStep} from './upload-rule-step.js';
 
 /**
  * Large block size for ID reservation to cover all entities in a file upload.
@@ -457,33 +462,10 @@ export class UploadFileOrchestrator {
       // connection ports whose count exceeds maxInputPorts in the ACDB).
       await this.expandModulePortsForSubgraphLinks();
 
-      // Phase 5: Build links, compute subsystem boundary ports, insert all three
-      const dataLinks = await this.buildDataLinks();
-      const {controlLinks, controlPortIntents} = await this.buildControlLinks();
-      const {
-        subsystems,
-        dataLinks: finalDataLinks,
-        controlLinks: finalControlLinks,
-        issues: subsystemIssues,
-      } = uiSubsystems.length > 0
-        ? await this.builderService.completeSubsystems(
-            uiSubsystems,
-            this.preparedSubsystems,
-            dataLinks,
-            controlLinks,
-            this.currentFileSystemId,
-          )
-        : {subsystems: [], dataLinks, controlLinks, issues: []};
-
-      this.issueCollector.addIssues(subsystemIssues);
-
-      await this.insertSubsystems(bulkRepo, subsystems);
-      await this.insertSpfModules(bulkRepo);
-      await this.insertDataLinks(bulkRepo, finalDataLinks);
-      await this.insertControlLinks(
+      // Phase 5: Build links, run upload rules, insert kept links
+      const finalDataLinks = await this.buildAndInsertLinks(
         bulkRepo,
-        finalControlLinks,
-        controlPortIntents,
+        uiSubsystems,
       );
 
       // Phase 7: Build and Insert Usecases (depend on all value definitions)
@@ -1521,7 +1503,7 @@ export class UploadFileOrchestrator {
     }
   }
 
-  private async buildDataLinks(): Promise<DataLink[]> {
+  private async buildDataLinks(): Promise<UploadDataLinkCandidate[]> {
     this.profiler?.start(PROFILER_OPERATIONS.DATA_LINK_BUILDING);
     const {candidates, uploadIssueFacts} =
       await this.builderService.buildDataLinks(
@@ -1531,20 +1513,18 @@ export class UploadFileOrchestrator {
       );
     // ARC-LINK-002 facts from the builder (§9.1); stored with the other upload issues (§5.9.2)
     this.uploadIssueFacts.push(...uploadIssueFacts);
-    // Upload rules on candidates come in the link rule step chapter; for now every candidate's link is kept
-    const dataLinks = candidates.map(candidate => candidate.link);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.DATA_LINK_BUILDING),
-      dataLinks.length,
+      candidates.length,
     );
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_DATA_LINK_BUILD),
     );
-    return dataLinks;
+    return candidates;
   }
 
   private async buildControlLinks(): Promise<{
-    controlLinks: ControlLink[];
+    candidates: UploadControlLinkCandidate[];
     controlPortIntents: Map<number, number[]>;
   }> {
     this.profiler?.start(PROFILER_OPERATIONS.CONTROL_LINK_BUILDING);
@@ -1552,17 +1532,73 @@ export class UploadFileOrchestrator {
       this.parsedAcdb!,
       this.currentFileSystemId,
     );
-    // ARC-LINK-004 facts (§9.3); the link rule chapter runs the upload rules on the candidates
+    // ARC-LINK-004 facts (§9.3); stored with the other upload issues (§5.9.2)
     this.uploadIssueFacts.push(...result.uploadIssueFacts);
-    const controlLinks = result.candidates.map(candidate => candidate.link);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.CONTROL_LINK_BUILDING),
-      controlLinks.length,
+      result.candidates.length,
     );
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_BUILD),
     );
-    return {controlLinks, controlPortIntents: result.controlPortIntents};
+    return {
+      candidates: result.candidates,
+      controlPortIntents: result.controlPortIntents,
+    };
+  }
+
+  private async buildAndInsertLinks(
+    bulkRepo: BulkImportRepository,
+    uiSubsystems: UiSubsystem[],
+  ): Promise<DataLink[]> {
+    const dataCandidates = await this.buildDataLinks();
+    const {candidates: controlCandidates, controlPortIntents} =
+      await this.buildControlLinks();
+
+    const {
+      dataLinks: keptDataLinks,
+      controlLinks: keptControlLinks,
+      uploadIssueFacts,
+    } = runUploadRuleStep({
+      fileSystemId: this.currentFileSystemId,
+      dataLinkCandidates: dataCandidates,
+      controlLinkCandidates: controlCandidates,
+      subgraphs: this.builtSubgraphs,
+    });
+    this.uploadIssueFacts.push(...uploadIssueFacts);
+
+    const {
+      subsystems,
+      dataLinks: finalDataLinks,
+      controlLinks: finalControlLinks,
+      issues: subsystemIssues,
+    } = uiSubsystems.length > 0
+      ? await this.builderService.completeSubsystems(
+          uiSubsystems,
+          this.preparedSubsystems,
+          keptDataLinks,
+          keptControlLinks,
+          this.currentFileSystemId,
+        )
+      : {
+          subsystems: [],
+          dataLinks: keptDataLinks,
+          controlLinks: keptControlLinks,
+          issues: [],
+        };
+
+    this.issueCollector.addIssues(subsystemIssues);
+
+    await this.insertSubsystems(bulkRepo, subsystems);
+    await this.insertSpfModules(bulkRepo);
+    await this.insertDataLinks(bulkRepo, finalDataLinks);
+    await this.insertControlLinks(
+      bulkRepo,
+      finalControlLinks,
+      controlPortIntents,
+    );
+
+    return finalDataLinks;
   }
 
   private async insertSubsystems(
@@ -1643,39 +1679,40 @@ export class UploadFileOrchestrator {
     controlLinks: ControlLink[],
     controlPortIntents: Map<number, number[]>,
   ): Promise<void> {
-    if (controlLinks.length === 0) return;
-    this.profiler?.start(PROFILER_OPERATIONS.CONTROL_LINK_INSERT);
-    const insertResult = await bulkRepo.insertControlLinks(controlLinks);
-    this.logEntityInsertMetrics(
-      this.profiler?.end(PROFILER_OPERATIONS.CONTROL_LINK_INSERT),
-      controlLinks.length,
-    );
-    this.logMemorySnapshot(
-      this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_INSERT),
-    );
-    this.collectInsertionErrors(
-      insertResult,
-      ENTITY_TYPE.ControlLink,
-      controlLinks,
-      link => this.insertFailureNamer.controlLink(link),
-    );
-    if (insertResult.ok) {
-      this.logger?.logInfo({
-        eventName: 'control_links_persisted',
-        description: `Successfully inserted ${controlLinks.length} control links`,
-        component: 'UploadFileOrchestrator',
-        tag: 'database-persistence',
-      });
-    } else {
-      this.logger?.logError({
-        eventName: 'control_links_insertion_failed',
-        description: `Failed to insert some control links: ${insertResult.errors.length} insertion failures out of ${controlLinks.length} entities`,
-        component: 'UploadFileOrchestrator',
-        tag: 'database-persistence',
-        error: new Error(
-          `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
-        ),
-      });
+    if (controlLinks.length > 0) {
+      this.profiler?.start(PROFILER_OPERATIONS.CONTROL_LINK_INSERT);
+      const insertResult = await bulkRepo.insertControlLinks(controlLinks);
+      this.logEntityInsertMetrics(
+        this.profiler?.end(PROFILER_OPERATIONS.CONTROL_LINK_INSERT),
+        controlLinks.length,
+      );
+      this.logMemorySnapshot(
+        this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_INSERT),
+      );
+      this.collectInsertionErrors(
+        insertResult,
+        ENTITY_TYPE.ControlLink,
+        controlLinks,
+        link => this.insertFailureNamer.controlLink(link),
+      );
+      if (insertResult.ok) {
+        this.logger?.logInfo({
+          eventName: 'control_links_persisted',
+          description: `Successfully inserted ${controlLinks.length} control links`,
+          component: 'UploadFileOrchestrator',
+          tag: 'database-persistence',
+        });
+      } else {
+        this.logger?.logError({
+          eventName: 'control_links_insertion_failed',
+          description: `Failed to insert some control links: ${insertResult.errors.length} insertion failures out of ${controlLinks.length} entities`,
+          component: 'UploadFileOrchestrator',
+          tag: 'database-persistence',
+          error: new Error(
+            `${insertResult.errors.length} insertion failures; see the upload.insert_row.refused log lines.`,
+          ),
+        });
+      }
     }
 
     if (controlPortIntents.size > 0) {

@@ -772,7 +772,6 @@ export type {
 } from './domain/issues/issue-context-map.js';
 
 // Validation framework — domain types
-export * from './domain/validation/issue.js';
 export * from './domain/validation/validation-preferences.js';
 export * from './domain/validation/validation-report.js';
 export * from './domain/validation/validation-rule.js';
@@ -788,6 +787,7 @@ export * from './application/ports/persistence/repositories/session/session.repo
 export * from './application/validation/queries/validate-file.query.js';
 export * from './application/validation/commands/update-validation-preferences.command.js';
 export * from './application/validation/commands/acknowledge-data-loss.command.js';
+export * from './application/validation/upload-fix/fix-upload-issue.command.js';
 export * from './application/validation/validation-orchestrator.js';
 
 // SPF Constants

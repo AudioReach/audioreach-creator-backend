@@ -14,6 +14,8 @@ import type {
   InsertFailurePart,
   InsertFailureReason,
 } from '../validation/insert-failures/insert-failure-reason.js';
+import type {LinkRecordOrigin} from '../validation/upload/upload-link-candidate.js';
+import type {LinkKind} from '../validation/upload/upload-link-issue-words.js';
 
 /** No related entities, params, or fix options. */
 export type NoContext = Record<never, never>;
@@ -150,6 +152,22 @@ type InsertFailureIssue = CodeContext<
   },
   {RESOLVE: Context}
 >;
+
+/**
+ * The two port references that name a type 2 upload link, for a code that
+ * covers data and control links (design §9, "Link upload issue facts").
+ * `params.linkKind` says which pair is set.
+ */
+type LinkPortRefs = {
+  /** Data link: the source port, named with its module. Set when `linkKind` is `DATA`. */
+  sourcePort?: DataPortRef;
+  /** Data link: the destination port, named with its module. Set when `linkKind` is `DATA`. */
+  destinationPort?: DataPortRef;
+  /** Control link: peer 1's control port, named with its module. Set when `linkKind` is `CONTROL`. */
+  peer1Port?: ControlPortRef;
+  /** Control link: peer 2's control port, named with its module. Set when `linkKind` is `CONTROL`. */
+  peer2Port?: ControlPortRef;
+};
 
 /**
  * The context of every issue code that is produced as a fact, keyed by the
@@ -424,6 +442,97 @@ export interface IssueContextMap {
       uploadIssueKey: string;
     },
     {RESOLVE: Context}
+  >;
+
+  // Type 2 upload issues (validation-rules-design §5.9.5). The link was
+  // created in memory but held back, so it is not in the DB and there is no
+  // impactedEntity. Both its ends are in the DB, so the link is named by its
+  // two port references; params have no file IDs.
+  /**
+   * A data or control link stored both as a dangling link and as an
+   * SG-pair link (§9.2). The user picks which one to keep.
+   */
+  [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]: CodeContext<
+    LinkPortRefs,
+    {
+      /** `DATA` or `CONTROL`: which pair of port references is set. */
+      linkKind: LinkKind;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {KEEP_AS_DANGLING: Context; KEEP_AS_SG_PAIR: Context}
+  >;
+
+  /**
+   * The same data link stored more than once in one subgraph's link
+   * property or in one SG-pair (§9.5). The ports and subgraphs are in the
+   * DB, so they are references; each has its identity from the upload, so
+   * no DB read is needed.
+   */
+  [ISSUE_CODE.LINK_DATA_DUPLICATE]: CodeContext<
+    {
+      /** The link's source port, named with its module. */
+      sourcePort: DataPortRef;
+      /** The link's destination port, named with its module. */
+      destinationPort: DataPortRef;
+      /** SUBGRAPH: the one subgraph; SUBGRAPH_PAIR: the pair's source then destination subgraph. */
+      placeSubgraphs: Subgraphs;
+    },
+    {
+      /** How many copies the place holds (at least 2). */
+      copyCount: number;
+      /** Where the copies are: `SUBGRAPH` or `SUBGRAPH_PAIR`. */
+      placeKind: LinkRecordOrigin;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {INSERT_ONCE: Context}
+  >;
+
+  /**
+   * The same control link (same peers and ports, in either order) stored
+   * more than once in one subgraph's link property or in one SG-pair
+   * (§9.6). The ports and subgraphs are references, each with its identity
+   * from the upload.
+   */
+  [ISSUE_CODE.LINK_CONTROL_DUPLICATE]: CodeContext<
+    {
+      /** Peer 1's control port, named with its module. */
+      peer1Port: ControlPortRef;
+      /** Peer 2's control port, named with its module. */
+      peer2Port: ControlPortRef;
+      /** SUBGRAPH: the one subgraph; SUBGRAPH_PAIR: the pair's source then destination subgraph. */
+      placeSubgraphs: Subgraphs;
+    },
+    {
+      /** How many copies the place holds (at least 2). */
+      copyCount: number;
+      /** Where the copies are: `SUBGRAPH` or `SUBGRAPH_PAIR`. */
+      placeKind: LinkRecordOrigin;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {INSERT_ONCE: Context}
+  >;
+
+  /**
+   * A dangling data or control link stored in only one of its two
+   * subgraphs (§9.8). The link is named by its port pair; the subgraphs
+   * that hold no copy are references, each with its identity from the
+   * upload.
+   */
+  [ISSUE_CODE.LINK_DANGLING_MISSING_COPY]: CodeContext<
+    LinkPortRefs & {
+      /** The link's source and/or destination subgraph that holds no copy (one or two, source first). */
+      missingCopySubgraphs: Subgraphs;
+    },
+    {
+      /** `DATA` or `CONTROL`: which pair of port references is set. */
+      linkKind: LinkKind;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {INSERT_LINK: Context; DONT_LOAD: Context}
   >;
 
   // Upload: the DB refused a row (validation-rules-design §5.9.6).

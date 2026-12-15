@@ -11,7 +11,6 @@ import {
   IssueSeverity,
   type Issue,
   type LegacyIssue,
-  type ValidationIssue,
 } from '@arc/core';
 import {
   toApiIssueItem,
@@ -35,43 +34,6 @@ describe('api-issue-item.mapper', () => {
       expect(dto.category).toBeUndefined();
       expect(dto.impactedEntity).toBeUndefined();
       expect(dto.impactedUsecases).toBeUndefined();
-      expect(dto.fixOptions).toBeUndefined();
-    });
-
-    it('projects a full ValidationIssue and drops name/defaultSeverity', () => {
-      const rule: ValidationIssue = {
-        code: 'ARC-MOD-001',
-        name: 'Missing Module Definition',
-        message:
-          "Module 'PCM Decoder' references missing definition 0x07010105",
-        severity: IssueSeverity.Error,
-        defaultSeverity: IssueSeverity.Error,
-        category: IssueCategory.Blocking,
-        impactedEntity: {
-          entityType: ENTITY_TYPE.SpfModule,
-          systemId: 1001,
-          displayName: 'PCM Decoder',
-        },
-        impactedUsecases: [101, 102],
-        fixOptions: [],
-      };
-
-      const dto = toApiIssueItem(rule);
-
-      // Base fields project through
-      expect(dto.code).toBe('ARC-MOD-001');
-      expect(dto.severity).toBe(IssueSeverity.Error);
-      expect(dto.category).toBe(IssueCategory.Blocking);
-      expect(dto.impactedUsecases).toEqual([
-        {entityType: ENTITY_TYPE.UseCase, systemId: '101'},
-        {entityType: ENTITY_TYPE.UseCase, systemId: '102'},
-      ]);
-      // ValidationIssue-only fields are absent
-      expect((dto as unknown as {name?: unknown}).name).toBeUndefined();
-      expect(
-        (dto as unknown as {defaultSeverity?: unknown}).defaultSeverity,
-      ).toBeUndefined();
-      // Empty fixOptions collapses — mapper omits when length === 0
       expect(dto.fixOptions).toBeUndefined();
     });
 

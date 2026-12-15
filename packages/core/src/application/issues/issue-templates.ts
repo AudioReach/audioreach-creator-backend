@@ -11,6 +11,8 @@ import {
   CONTROL_LINK_ENDPOINT_PART,
   DATA_LINK_ENDPOINT_PART,
 } from '../../domain/validation/upload/upload-build-issue.factory.js';
+import {LINK_RECORD_ORIGIN} from '../../domain/validation/upload/upload-link-candidate.js';
+import {LINK_KIND} from '../../domain/validation/upload/upload-link-issue-words.js';
 import {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
 import {BinaryUtils} from '../../shared/utilities/binary-utils.js';
 import {
@@ -367,6 +369,67 @@ function controlLinkMissingText(
 }
 
 /**
+ * A port of a type 2 upload link: its display name (port and module).
+ * `unknown port` is shown only for a fact that was not built by its rule.
+ */
+function portText(port: RenderedEntityRef | undefined): string {
+  return port?.displayName ?? 'unknown port';
+}
+
+/** A data link's ends by its two ports: `from <port> to <port>`. */
+function dataLinkByPorts(
+  sourcePort: RenderedEntityRef | undefined,
+  destinationPort: RenderedEntityRef | undefined,
+): string {
+  return `from ${portText(sourcePort)} to ${portText(destinationPort)}`;
+}
+
+/** A control link's ends by its two peer ports: `between <port> and <port>`. */
+function controlLinkByPorts(
+  peer1Port: RenderedEntityRef | undefined,
+  peer2Port: RenderedEntityRef | undefined,
+): string {
+  return `between ${portText(peer1Port)} and ${portText(peer2Port)}`;
+}
+
+/** The rendered port references of a type 2 link code that covers both kinds. */
+interface RenderedLinkPorts {
+  /** Data link: the source port. */
+  readonly sourcePort?: RenderedEntityRef;
+  /** Data link: the destination port. */
+  readonly destinationPort?: RenderedEntityRef;
+  /** Control link: peer 1's control port. */
+  readonly peer1Port?: RenderedEntityRef;
+  /** Control link: peer 2's control port. */
+  readonly peer2Port?: RenderedEntityRef;
+}
+
+/** `data link from …` or `control link between …`, by `params.linkKind`. */
+function linkByPorts(linkKind: string, ports: RenderedLinkPorts): string {
+  return linkKind === LINK_KIND.Data
+    ? `data link ${dataLinkByPorts(ports.sourcePort, ports.destinationPort)}`
+    : `control link ${controlLinkByPorts(ports.peer1Port, ports.peer2Port)}`;
+}
+
+/** The text with its first letter in upper case. */
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Where the copies of a link are: `the link list of <subgraph>` or
+ * `the SG-pair from <subgraph> to <subgraph>`.
+ */
+function placeOfCopies(
+  placeKind: string,
+  subgraphs: readonly RenderedEntityRef[],
+): string {
+  return placeKind === LINK_RECORD_ORIGIN.Subgraph
+    ? `the link list of ${name(subgraphs[0])}`
+    : `the SG-pair from ${name(subgraphs[0])} to ${name(subgraphs[1])}`;
+}
+
+/**
  * Message templates. A message names single entities by `displayName`;
  * lists stay in `relatedEntities` and are described, not repeated.
  */
@@ -593,6 +656,35 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
     );
   },
 
+  [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]: ({params, relatedEntities}) =>
+    `${capitalized(linkByPorts(params.linkKind, relatedEntities))} was not ` +
+    'loaded: the file stores it both as a dangling link and as an SG-pair ' +
+    'link. Choose which one to keep.',
+
+  [ISSUE_CODE.LINK_DATA_DUPLICATE]: ({params, relatedEntities}) =>
+    `Data link ${dataLinkByPorts(
+      relatedEntities.sourcePort,
+      relatedEntities.destinationPort,
+    )} was not loaded: it is stored ${params.copyCount} times in ` +
+    `${placeOfCopies(params.placeKind, relatedEntities.placeSubgraphs)}.`,
+
+  [ISSUE_CODE.LINK_CONTROL_DUPLICATE]: ({params, relatedEntities}) =>
+    `Control link ${controlLinkByPorts(
+      relatedEntities.peer1Port,
+      relatedEntities.peer2Port,
+    )} was not loaded: it is stored ${params.copyCount} times in ` +
+    `${placeOfCopies(params.placeKind, relatedEntities.placeSubgraphs)}.`,
+
+  [ISSUE_CODE.LINK_DANGLING_MISSING_COPY]: ({params, relatedEntities}) => {
+    const subgraphs = relatedEntities.missingCopySubgraphs;
+    const one = subgraphs.length === 1;
+    return (
+      `Dangling ${linkByPorts(params.linkKind, relatedEntities)} was not ` +
+      `loaded: its ${one ? 'copy' : 'copies'} in ` +
+      `${joinWithAnd(subgraphs.map(subgraph => name(subgraph)))} ${one ? 'is' : 'are'} missing.`
+    );
+  },
+
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: insertFailureMessage('key'),
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: insertFailureMessage('tag'),
   [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]:
@@ -662,6 +754,20 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
   [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]: {
     RESOLVE: () =>
       'Accept that this control link is not loaded and remove the issue.',
+  },
+  [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]: {
+    KEEP_AS_DANGLING: () => 'Keep it as a dangling link (subgraph level).',
+    KEEP_AS_SG_PAIR: () => 'Keep it as an SG-pair link (use-case level).',
+  },
+  [ISSUE_CODE.LINK_DATA_DUPLICATE]: {
+    INSERT_ONCE: () => 'Load this data link once.',
+  },
+  [ISSUE_CODE.LINK_CONTROL_DUPLICATE]: {
+    INSERT_ONCE: () => 'Load this control link once.',
+  },
+  [ISSUE_CODE.LINK_DANGLING_MISSING_COPY]: {
+    INSERT_LINK: () => 'Load the link.',
+    DONT_LOAD: () => "Don't load the link.",
   },
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: resolveInsertFailure('key'),
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: resolveInsertFailure('tag'),

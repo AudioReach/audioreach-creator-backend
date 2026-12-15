@@ -7,15 +7,13 @@ import {ValidationReport} from '../../../../src/domain/validation/validation-rep
 import {
   IssueCategory,
   IssueSeverity,
+  type LegacyIssue,
 } from '../../../../src/shared/issues/index.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
 
-function makeIssue(overrides: Partial<ValidationIssue> = {}): ValidationIssue {
+function makeIssue(overrides: Partial<LegacyIssue> = {}): LegacyIssue {
   return {
     code: 'ARC-TEST-001',
-    name: 'Test Issue',
     message: 'A test issue',
-    defaultSeverity: IssueSeverity.Warning,
     severity: IssueSeverity.Warning,
     category: IssueCategory.NonBlocking,
     fixOptions: [],

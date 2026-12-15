@@ -70,8 +70,13 @@ export function classifyLinkCopies(
   return LINK_COPY_CLASSIFICATION.Ok;
 }
 
-/** Where a copy was stored: its subgraph, or its SG-pair (source and destination). */
-function placeOf(copy: LinkRecordCopy): string {
+/**
+ * Where a copy was stored: its subgraph, or its SG-pair (source and
+ * destination). Two copies are "in the same place" when this gives the same
+ * string. Also used by `findRepeatedPlace()`, so the classifier and the
+ * ARC-LINK-006 / 007 rules agree on what a place is.
+ */
+export function placeOf(copy: LinkRecordCopy): string {
   return copy.origin === LINK_RECORD_ORIGIN.Subgraph
     ? `${copy.origin}:${copy.subgraphSystemId}`
     : `${copy.origin}:${copy.pairSourceSubgraphSystemId}->${copy.pairDestSubgraphSystemId}`;

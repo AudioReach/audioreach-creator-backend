@@ -8,9 +8,8 @@ import type {LegacyIssue} from '../../../../shared/issues/index.js';
 /**
  * Result of building entities with issue collection.
  *
- * `issues` is a flat list of base `LegacyIssue`s (ValidationIssue is structurally
- * assignable to LegacyIssue, so validation-shaped entries flow through without
- * translation). Downstream consumers hand this straight to `Result.partial(data, issues)`.
+ * `issues` is a flat list of base `LegacyIssue`s.
+ * Downstream consumers hand this straight to `Result.partial(data, issues)`.
  */
 export interface BuildResult<T> {
   entities: T[];

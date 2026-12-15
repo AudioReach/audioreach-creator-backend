@@ -10,6 +10,15 @@ import {KeyDefinition} from '../../../../../../src/domain/entities/definitions/k
 import {ERROR_CODES} from '../../../../../../src/shared/errors/error-codes.js';
 import {IssueSeverity} from '../../../../../../src/shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../../../src/shared/entity-type.js';
+import {Subgraph} from '../../../../../../src/domain/entities/usecase-data/subgraph/subgraph.js';
+import {CONTROL_LINK_TYPE} from '../../../../../../src/domain/entities/usecase-data/links/control-link-type.js';
+import {
+  controlCandidate,
+  dataCandidate,
+  inSubgraph,
+  SG_A,
+  SG_B,
+} from '../../../../domain/validation/rules/upload-link-candidate-fixtures.js';
 import type {UnitOfWork} from '../../../../../../src/application/ports/persistence/unit-of-work.js';
 import type {BulkImportRepository} from '../../../../../../src/application/ports/persistence/repositories/bulk-import/bulk-import.repository.js';
 import type {IdGenerationPort} from '../../../../../../src/application/ports/id-generation/id-generation.port.js';
@@ -688,6 +697,132 @@ describe('UploadFileOrchestrator', () => {
           ).toHaveBeenCalled();
         });
       });
+    });
+  });
+
+  describe('buildAndInsertLinks', () => {
+    let buildAndInsertLinks: (
+      bulkRepo: BulkImportRepository,
+      uiSubsystems: unknown[],
+    ) => Promise<unknown>;
+
+    const SG_A_SUBGRAPH = new Subgraph({
+      systemId: SG_A,
+      naturalId: 0x10001,
+      name: 'Playback',
+      isImported: false,
+      fileSystemId: 1,
+    });
+    const SG_B_SUBGRAPH = new Subgraph({
+      systemId: SG_B,
+      naturalId: 0x10002,
+      name: 'Speaker',
+      isImported: false,
+      fileSystemId: 1,
+    });
+
+    beforeEach(() => {
+      buildAndInsertLinks = (orchestrator as any).buildAndInsertLinks.bind(
+        orchestrator,
+      );
+      (orchestrator as any).parsedAcdb = {};
+      (orchestrator as any).parsedAwsp = {};
+      (orchestrator as any).currentFileSystemId = 1;
+      (orchestrator as any).builtSubgraphs = [SG_A_SUBGRAPH, SG_B_SUBGRAPH];
+      (orchestrator as any).builtSpfModules = [];
+      (orchestrator as any).preparedSubsystems = [];
+
+      mockBulkRepo = {
+        ...mockBulkRepo,
+        insertDataLinks: jest.fn().mockResolvedValue({ok: true}),
+        insertControlLinks: jest.fn().mockResolvedValue({ok: true}),
+        insertControlLinkIntents: jest.fn().mockResolvedValue(undefined),
+        insertSubsystems: jest.fn().mockResolvedValue({ok: true}),
+        insertSpfModules: jest.fn().mockResolvedValue({ok: true}),
+      } as unknown as jest.Mocked<BulkImportRepository>;
+      mockUow.getBulkImportRepository.mockReturnValue(mockBulkRepo);
+    });
+
+    it('holds back flagged candidates and inserts only the kept links', async () => {
+      const goodData = {
+        ...dataCandidate([inSubgraph(SG_A, false)], {destSubgraph: SG_A}),
+      };
+      const flaggedData = dataCandidate(
+        [inSubgraph(SG_A, false), inSubgraph(SG_A, false)],
+        {destSubgraph: SG_A},
+      );
+      const goodControl = controlCandidate(
+        [inSubgraph(SG_A, true), inSubgraph(SG_B, true)],
+        {linkType: CONTROL_LINK_TYPE.InterUsecase},
+      );
+      const flaggedControl = controlCandidate([inSubgraph(SG_A, true)], {
+        linkType: CONTROL_LINK_TYPE.InterUsecase,
+      });
+
+      jest.spyOn(mockBuilderService, 'buildDataLinks').mockResolvedValue({
+        candidates: [goodData, flaggedData],
+        uploadIssueFacts: [],
+      });
+      jest.spyOn(mockBuilderService, 'buildControlLinks').mockResolvedValue({
+        candidates: [goodControl, flaggedControl],
+        controlPortIntents: new Map(),
+        uploadIssueFacts: [],
+      });
+
+      await buildAndInsertLinks(mockBulkRepo, []);
+
+      expect(mockBulkRepo.insertDataLinks).toHaveBeenCalledWith([
+        goodData.link,
+      ]);
+      expect(mockBulkRepo.insertControlLinks).toHaveBeenCalledWith([
+        goodControl.link,
+      ]);
+    });
+
+    it('skips insertDataLinks when all data candidates are held back', async () => {
+      const flaggedData = dataCandidate(
+        [inSubgraph(SG_A, false), inSubgraph(SG_A, false)],
+        {destSubgraph: SG_A},
+      );
+
+      jest.spyOn(mockBuilderService, 'buildDataLinks').mockResolvedValue({
+        candidates: [flaggedData],
+        uploadIssueFacts: [],
+      });
+      jest.spyOn(mockBuilderService, 'buildControlLinks').mockResolvedValue({
+        candidates: [],
+        controlPortIntents: new Map(),
+        uploadIssueFacts: [],
+      });
+
+      await buildAndInsertLinks(mockBulkRepo, []);
+
+      expect(mockBulkRepo.insertDataLinks).not.toHaveBeenCalled();
+    });
+
+    it('still inserts control port intents when all control candidates are held back', async () => {
+      const flaggedControl = controlCandidate([inSubgraph(SG_A, true)], {
+        linkType: CONTROL_LINK_TYPE.InterUsecase,
+      });
+      const intents = new Map([[801, [802]]]);
+
+      jest.spyOn(mockBuilderService, 'buildDataLinks').mockResolvedValue({
+        candidates: [],
+        uploadIssueFacts: [],
+      });
+      jest.spyOn(mockBuilderService, 'buildControlLinks').mockResolvedValue({
+        candidates: [flaggedControl],
+        controlPortIntents: intents,
+        uploadIssueFacts: [],
+      });
+
+      await buildAndInsertLinks(mockBulkRepo, []);
+
+      expect(mockBulkRepo.insertControlLinks).not.toHaveBeenCalled();
+      expect(mockBulkRepo.insertControlLinkIntents).toHaveBeenCalledWith(
+        intents,
+        1,
+      );
     });
   });
 });
