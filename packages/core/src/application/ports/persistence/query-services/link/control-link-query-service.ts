@@ -9,7 +9,6 @@ import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
 import type {IdentifiedEntityRef} from '../../../../../domain/identity/entity-identity.js';
 import type {SessionChanged} from '../../repositories/shared/session-changed.js';
 import type {ControlLinkReadModel} from './control-link-read-model.js';
-import type {SubgraphPeerLinkFilter} from '../shared/subgraph-peer-link-filter.js';
 import type {ControlLinkWithUsecaseIdsReadModel} from './control-link-with-usecase-ids-read-model.js';
 
 /**
@@ -37,15 +36,16 @@ export interface ControlLinkQueryService {
   ): Promise<ControlLinkReadModel[]>;
 
   /**
-   * Returns the links between subgraphs that match the filter, each with
-   * the usecases that contain its subgraph pair.
-   *
-   * TODO: split into `findByModulePort` and `findBySubgraph`; see
-   * `subgraph-peer-link-filter.ts` for why it is one method today.
+   * Returns incoming and outgoing links for a module, optionally limited to
+   * selected ports on that module.
+   * Omitted or empty port IDs select all module ports.
+   * NORMAL links carry usecases containing both endpoint subgraphs;
+   * INTER_USECASE links carry usecases containing either endpoint subgraph.
    */
-  findSubgraphPeerLinks(
+  findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<ControlLinkWithUsecaseIdsReadModel[]>;
 
   /**

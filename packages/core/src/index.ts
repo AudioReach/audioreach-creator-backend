@@ -172,7 +172,6 @@ export * from './application/ports/persistence/query-services/link/data-link-rea
 export * from './application/ports/persistence/query-services/link/control-link-read-model.js';
 export * from './application/ports/persistence/query-services/link/data-link-query-service.js';
 export * from './application/ports/persistence/query-services/link/control-link-query-service.js';
-export * from './application/ports/persistence/query-services/shared/subgraph-peer-link-filter.js';
 export * from './application/ports/persistence/query-services/link/data-link-with-usecase-ids-read-model.js';
 export * from './application/ports/persistence/query-services/link/control-link-with-usecase-ids-read-model.js';
 
@@ -582,20 +581,16 @@ export * from './application/usecase-designer/data-links/create/create-data-link
 export * from './application/usecase-designer/data-links/create/create-data-link-with-subsystems.command.js';
 export * from './application/usecase-designer/data-links/delete/delete-data-link.command.js';
 export * from './application/usecase-designer/data-links/delete/delete-data-link.handler.js';
-export * from './application/usecase-designer/data-links/get-subgraph-peer/get-subgraph-peer-data-links.query.js';
-export * from './application/usecase-designer/data-links/get-subgraph-peer/get-subgraph-peer-data-links.handler.js';
-export * from './application/usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.query.js';
-export * from './application/usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.handler.js';
+export * from './application/usecase-designer/data-links/get-by-module/get-data-links-by-module.query.js';
+export * from './application/usecase-designer/data-links/get-by-module/get-data-links-by-module.handler.js';
 export * from './application/usecase-designer/control-links/create/create-control-link.command.js';
 export * from './application/usecase-designer/control-links/create/create-control-link-flat.handler.js';
 export * from './application/usecase-designer/control-links/create/create-control-link-with-subsystems.command.js';
 export * from './application/usecase-designer/control-links/create/create-control-link-with-subsystems.handler.js';
 export * from './application/usecase-designer/control-links/delete/delete-control-link.command.js';
 export * from './application/usecase-designer/control-links/delete/delete-control-link.handler.js';
-export * from './application/usecase-designer/control-links/get-subgraph-peer/get-subgraph-peer-control-links.query.js';
-export * from './application/usecase-designer/control-links/get-subgraph-peer/get-subgraph-peer-control-links.handler.js';
-export * from './application/usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.query.js';
-export * from './application/usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.handler.js';
+export * from './application/usecase-designer/control-links/get-by-module/get-control-links-by-module.query.js';
+export * from './application/usecase-designer/control-links/get-by-module/get-control-links-by-module.handler.js';
 export * from './application/usecase-designer/control-links/patch/patch-control-link-properties.command.js';
 export * from './application/usecase-designer/control-links/patch/patch-control-link-properties.handler.js';
 export * from './application/usecase-designer/control-links/queries/get-control-link-properties.query.js';
@@ -604,9 +599,6 @@ export * from './application/usecase-designer/control-links/queries/get-control-
 export * from './application/usecase-designer/control-links/queries/get-control-links.handler.js';
 export * from './application/usecase-designer/control-links/get-with-subsystems/get-control-links-with-subsystems.query.js';
 export * from './application/usecase-designer/control-links/get-with-subsystems/get-control-links-with-subsystems.handler.js';
-export * from './application/usecase-designer/subgraph-links/dto/subgraph-links-dto.js';
-export * from './application/usecase-designer/subgraph-links/get/get-subgraph-links.query.js';
-export * from './application/usecase-designer/subgraph-links/get/get-subgraph-links.handler.js';
 export {ControlLinkPropertiesDtoSchema} from './application/usecase-designer/control-links/dto/control-link-properties-dto.js';
 export type {ControlLinkPropertiesDto} from './application/usecase-designer/control-links/dto/control-link-properties-dto.js';
 // Generic Worker Abstractions
@@ -795,7 +787,7 @@ export * from './domain/entities/definitions/spf-ids.js';
 export * from './domain/entities/definitions/subgraph/subgraph-ids.js';
 
 // AWSP serializer v1 - configuration types (MODULE_PORT_STRATEGIES, PROCESSOR_DOMAINS, etc.)
-// MODULE_PORT_STRATEGIES canonical source is domain/entities/common/enums/module-port-strategy.ts
+// MODULE_PORT_STRATEGIES canonical source is domain/entities/common/enums/module-strategy.ts
 export * from './application/file-operations/shared/awsp-serializers/v1/configuration/index.js';
 
 // Port ID calculator — gap-filling natural ID generation for dynamic ports

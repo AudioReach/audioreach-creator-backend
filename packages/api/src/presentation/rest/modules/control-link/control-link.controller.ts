@@ -12,13 +12,12 @@ import {
   Delete,
   Body,
   Param,
-  Query,
   UseGuards,
   UseInterceptors,
   HttpStatus,
   ParseIntPipe,
 } from '@nestjs/common';
-import {ApiTags, ApiParam, ApiQuery} from '@nestjs/swagger';
+import {ApiTags, ApiParam} from '@nestjs/swagger';
 import {BaseController} from '../base/base.controller.js';
 import {AuthGuard} from '@nestjs/passport';
 import {
@@ -38,10 +37,8 @@ import {PartialSuccessInterceptor} from '../../common/interceptors/partial-succe
 import {toApiResult} from '../../common/result/to-api-result.js';
 import {ClientId} from '../../../../decorators/client-id.decorator.js';
 import {ArcSession} from '../../../../guards/arc-session.decorator.js';
-import {parseModulePortLinkFilter} from '../../common/utils/subgraph-peer-link-filter.js';
 import {ComponentsResponseDto} from '../../common/dto/component-collection-response.dto.js';
 import {ComponentsWithSubsystemsResponseDto} from '../../common/dto/component-collection-with-subsystems.dto.js';
-import {ControlLinkWithUsecasesResponseDto} from '../usecase/dto/control-link-with-usecases.dto.js';
 import {SessionGuard} from '../../../../guards/session-guard.js';
 import {
   CommandBus,
@@ -58,8 +55,6 @@ import {
   DEFAULT_CONTAINER_HEAP_ID,
   Result,
   RESULT_KIND,
-  GetControlLinksByModulePortQuery,
-  type ControlLinkWithUsecasesDto,
   type ActiveSession,
   type ControlLinkDto,
   type ControlLinkPropertiesDto,
@@ -86,68 +81,6 @@ export class ControlLinkController extends BaseController {
     private readonly queryBus: QueryBus,
   ) {
     super();
-  }
-
-  @Get()
-  @ApiQuery({
-    name: 'moduleSystemId',
-    required: true,
-    type: String,
-    description: 'Module system ID for the selected endpoint.',
-  })
-  @ApiQuery({
-    name: 'portSystemId',
-    required: true,
-    type: String,
-    description: 'Port system ID for the selected endpoint.',
-  })
-  @ApiDocumentationWithExample({
-    summary:
-      'GET /arc-api/v1/projects/{projectId}/control-links - Get control links by module and port',
-    description:
-      'Returns all control links connected to the requested module and port, including matches on either stored peer endpoint. Each link includes its associated usecases. subgraphSystemId is not supported on this endpoint; use /subgraph-links for subgraph lookup.',
-    responses: [
-      {
-        status: HttpStatus.OK,
-        description: 'Control links retrieved successfully',
-        dto: [ControlLinkWithUsecasesResponseDto],
-      },
-      {
-        status: HttpStatus.BAD_REQUEST,
-        description: 'Invalid filter combination or identifier',
-      },
-      {status: HttpStatus.NOT_FOUND, description: 'Project not found'},
-      {
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to retrieve link(s)',
-      },
-    ],
-  })
-  async getControlLinks(
-    @Param('projectId') projectId: string,
-    @ClientId() clientId: string,
-    @Query()
-    query: {
-      subgraphSystemId?: string;
-      moduleSystemId?: string;
-      portSystemId?: string;
-    },
-  ): Promise<ApiResult<ControlLinkWithUsecasesResponseDto[]>> {
-    const projectIdValue = projectId.trim();
-    const parsedProjectId = Number(projectIdValue);
-    if (
-      projectIdValue.length === 0 ||
-      !/^\d+$/.test(projectIdValue) ||
-      !Number.isSafeInteger(parsedProjectId)
-    ) {
-      throw new BadRequestException(`Invalid project ID: ${projectId}`);
-    }
-
-    const filter = parseModulePortLinkFilter(query);
-    const result = await this.queryBus.execute<
-      Result<ControlLinkWithUsecasesDto[]>
-    >(new GetControlLinksByModulePortQuery(parsedProjectId, clientId, filter));
-    return toApiResult(result);
   }
 
   /**

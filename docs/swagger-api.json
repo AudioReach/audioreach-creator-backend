@@ -4288,6 +4288,176 @@
         ]
       }
     },
+    "/arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/data-links": {
+      "get": {
+        "description": "Returns NORMAL, EC, and INTER_USECASE data links connected to either endpoint of the requested module. Optional portSystemIds limits links to the selected ports on that module. NORMAL and EC links include usecases containing both endpoint subgraphs. INTER_USECASE links include usecases containing either endpoint subgraph.",
+        "operationId": "SpfModuleController_getDataLinks",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "The unique identifier of the project",
+            "schema": {
+              "example": "12345",
+              "type": "string"
+            }
+          },
+          {
+            "name": "spfModuleSystemId",
+            "required": true,
+            "in": "path",
+            "description": "System ID of the selected SPF module",
+            "schema": {
+              "example": "101",
+              "type": "string"
+            }
+          },
+          {
+            "name": "portSystemIds",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated port system IDs on the requested module (for example, 201,202). Omit to return all incoming and outgoing links.",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": [
+                201,
+                202
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data links retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResult"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DataLinkWithUsecasesResponseDto"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid project, module, or port system ID"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "422": {
+            "description": "Failed to retrieve link(s)"
+          }
+        },
+        "summary": "GET /arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/data-links - Get data links for a module",
+        "tags": [
+          "spf-modules"
+        ]
+      }
+    },
+    "/arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/control-links": {
+      "get": {
+        "description": "Returns NORMAL and INTER_USECASE control links connected to either endpoint of the requested module. Optional portSystemIds limits links to the selected ports on that module. NORMAL links include usecases containing both endpoint subgraphs. INTER_USECASE links include usecases containing either endpoint subgraph.",
+        "operationId": "SpfModuleController_getControlLinks",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "The unique identifier of the project",
+            "schema": {
+              "example": "12345",
+              "type": "string"
+            }
+          },
+          {
+            "name": "spfModuleSystemId",
+            "required": true,
+            "in": "path",
+            "description": "System ID of the selected SPF module",
+            "schema": {
+              "example": "101",
+              "type": "string"
+            }
+          },
+          {
+            "name": "portSystemIds",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated port system IDs on the requested module (for example, 201,202). Omit to return all incoming and outgoing links.",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": [
+                201,
+                202
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Control links retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResult"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ControlLinkWithUsecasesResponseDto"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid project, module, or port system ID"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "422": {
+            "description": "Failed to retrieve link(s)"
+          }
+        },
+        "summary": "GET /arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/control-links - Get control links for a module",
+        "tags": [
+          "spf-modules"
+        ]
+      }
+    },
     "/arc-api/v1/projects/{projectId}/spf-modules": {
       "get": {
         "description": "Get SPF modules for provided systemIds with optional data inclusion.\n\n**Optional Query Parameters:**\n- `include`: Comma-separated list of optional data to include\n  - `ckvs`: Include Calibration Key-Values\n  - `tags`: Include Tags with Tag Key-Values\n  - `properties`: Include module properties\n\n**Examples:**\n```\nGET /spf-modules?systemId=101,102\nGET /spf-modules?systemId=101,102&include=ckvs\nGET /spf-modules?systemId=101,102&include=ckvs,tags\nGET /spf-modules?systemId=101,102&include=ckvs,tags,properties\n```",
@@ -8027,79 +8197,6 @@
       }
     },
     "/arc-api/v1/projects/{projectId}/data-links": {
-      "get": {
-        "description": "Returns all data links connected to the requested module and port, including source-side and destination-side matches. Each link includes its associated usecases. subgraphSystemId is not supported on this endpoint; use /subgraph-links for subgraph lookup.",
-        "operationId": "DataLinkController_getDataLinks",
-        "parameters": [
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
-            "name": "portSystemId",
-            "required": true,
-            "in": "query",
-            "description": "Port system ID for the selected endpoint.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "moduleSystemId",
-            "required": true,
-            "in": "query",
-            "description": "Module system ID for the selected endpoint.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Data links retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/DataLinkWithUsecasesResponseDto"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid filter combination or identifier"
-          },
-          "404": {
-            "description": "Project not found"
-          },
-          "422": {
-            "description": "Failed to retrieve link(s)"
-          }
-        },
-        "summary": "GET /arc-api/v1/projects/{projectId}/data-links - Get data links by module and port",
-        "tags": [
-          "data-links"
-        ]
-      },
       "post": {
         "description": "Creates a data link between two modules. Stores all segments (mod→SS, SS→SS, SS→mod) in the DB. Returns a flat ComponentsResponseDto with the created link.",
         "operationId": "DataLinkController_createDataLink",
@@ -8290,79 +8387,6 @@
       }
     },
     "/arc-api/v1/projects/{projectId}/control-links": {
-      "get": {
-        "description": "Returns all control links connected to the requested module and port, including matches on either stored peer endpoint. Each link includes its associated usecases. subgraphSystemId is not supported on this endpoint; use /subgraph-links for subgraph lookup.",
-        "operationId": "ControlLinkController_getControlLinks",
-        "parameters": [
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
-            "name": "portSystemId",
-            "required": true,
-            "in": "query",
-            "description": "Port system ID for the selected endpoint.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "moduleSystemId",
-            "required": true,
-            "in": "query",
-            "description": "Module system ID for the selected endpoint.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Control links retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/ControlLinkWithUsecasesResponseDto"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid filter combination or identifier"
-          },
-          "404": {
-            "description": "Project not found"
-          },
-          "422": {
-            "description": "Failed to retrieve link(s)"
-          }
-        },
-        "summary": "GET /arc-api/v1/projects/{projectId}/control-links - Get control links by module and port",
-        "tags": [
-          "control-links"
-        ]
-      },
       "post": {
         "description": "Creates a control link between two module nodes. Returns flat ComponentsResponseDto with the created link.",
         "operationId": "ControlLinkController_createControlLink",
@@ -8719,78 +8743,6 @@
         "summary": "Delete a control link",
         "tags": [
           "control-links"
-        ]
-      }
-    },
-    "/arc-api/v1/projects/{projectId}/subgraph-links": {
-      "get": {
-        "description": "Returns incoming and outgoing cross-subgraph data links and control links for the requested subgraph. subgraphPeerSystemId optionally narrows results to one peer subgraph. Link items use the existing link-with-usecases DTOs.",
-        "operationId": "SubgraphLinkController_getSubgraphLinks",
-        "parameters": [
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
-            "name": "subgraphPeerSystemId",
-            "required": false,
-            "in": "query",
-            "description": "Optional peer subgraph system ID used to narrow results.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "subgraphSystemId",
-            "required": true,
-            "in": "query",
-            "description": "Subgraph system ID for the selected subgraph.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Subgraph links retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/SubgraphLinksResponseDto"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid filter combination or identifier"
-          },
-          "404": {
-            "description": "Project not found"
-          },
-          "422": {
-            "description": "Failed to retrieve subgraph links"
-          }
-        },
-        "summary": "GET /arc-api/v1/projects/{projectId}/subgraph-links - Get data and control links by subgraph",
-        "tags": [
-          "subgraph-links"
         ]
       }
     },
@@ -16992,6 +16944,300 @@
           "updated"
         ]
       },
+      "DataLinkWithUsecasesResponseDto": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "object",
+            "properties": {
+              "systemId": {
+                "type": "string",
+                "description": "Data link system ID"
+              },
+              "sourceSystemId": {
+                "type": "string",
+                "description": "Source component system ID"
+              },
+              "sourcePortSystemId": {
+                "type": "string",
+                "description": "Source port system ID"
+              },
+              "destinationSystemId": {
+                "type": "string",
+                "description": "Destination component system ID"
+              },
+              "destinationPortSystemId": {
+                "type": "string",
+                "description": "Destination port system ID"
+              },
+              "linkType": {
+                "type": "string",
+                "description": "Topology classification of the link"
+              }
+            },
+            "required": [
+              "systemId",
+              "sourceSystemId",
+              "sourcePortSystemId",
+              "destinationSystemId",
+              "destinationPortSystemId",
+              "linkType"
+            ],
+            "description": "The data link"
+          },
+          "usecases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "systemId": {
+                  "type": "string",
+                  "description": "System identifier of the usecase"
+                },
+                "usecaseType": {
+                  "type": "string",
+                  "description": "Type of the usecase"
+                },
+                "keyValuePairs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "object",
+                        "properties": {
+                          "naturalId": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Key id"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Key name"
+                          },
+                          "systemId": {
+                            "type": "string",
+                            "description": "Key system identifier"
+                          }
+                        },
+                        "required": [
+                          "naturalId",
+                          "name",
+                          "systemId"
+                        ],
+                        "description": "Key information"
+                      },
+                      "value": {
+                        "type": "object",
+                        "properties": {
+                          "naturalId": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Value id"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Value name"
+                          },
+                          "systemId": {
+                            "type": "string",
+                            "description": "Value system identifier"
+                          }
+                        },
+                        "required": [
+                          "naturalId",
+                          "name",
+                          "systemId"
+                        ],
+                        "description": "Value information"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "value"
+                    ]
+                  },
+                  "description": "Collection of key-value pairs"
+                },
+                "usecaseAliasId": {
+                  "description": "Optional alias identifier for the usecase",
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "usecaseAliasName": {
+                  "description": "Alias name for the usecase",
+                  "type": "string"
+                },
+                "usecaseCategory": {
+                  "description": "Category of the usecase",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "systemId",
+                "usecaseType",
+                "keyValuePairs"
+              ]
+            },
+            "description": "Usecases that this data link is part of"
+          }
+        },
+        "required": [
+          "link",
+          "usecases"
+        ],
+        "description": "Data link with usecases"
+      },
+      "ControlLinkWithUsecasesResponseDto": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "object",
+            "properties": {
+              "systemId": {
+                "type": "string",
+                "description": "Control link system ID"
+              },
+              "sourceSystemId": {
+                "type": "string",
+                "description": "Source (peer A) component system ID"
+              },
+              "sourcePortSystemId": {
+                "type": "string",
+                "description": "Source (peer A) port system ID"
+              },
+              "destinationSystemId": {
+                "type": "string",
+                "description": "Destination (peer B) component system ID"
+              },
+              "destinationPortSystemId": {
+                "type": "string",
+                "description": "Destination (peer B) port system ID"
+              },
+              "linkType": {
+                "type": "string",
+                "description": "Topology classification of the link"
+              }
+            },
+            "required": [
+              "systemId",
+              "sourceSystemId",
+              "sourcePortSystemId",
+              "destinationSystemId",
+              "destinationPortSystemId",
+              "linkType"
+            ],
+            "description": "The control link"
+          },
+          "usecases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "systemId": {
+                  "type": "string",
+                  "description": "System identifier of the usecase"
+                },
+                "usecaseType": {
+                  "type": "string",
+                  "description": "Type of the usecase"
+                },
+                "keyValuePairs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "object",
+                        "properties": {
+                          "naturalId": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Key id"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Key name"
+                          },
+                          "systemId": {
+                            "type": "string",
+                            "description": "Key system identifier"
+                          }
+                        },
+                        "required": [
+                          "naturalId",
+                          "name",
+                          "systemId"
+                        ],
+                        "description": "Key information"
+                      },
+                      "value": {
+                        "type": "object",
+                        "properties": {
+                          "naturalId": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Value id"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Value name"
+                          },
+                          "systemId": {
+                            "type": "string",
+                            "description": "Value system identifier"
+                          }
+                        },
+                        "required": [
+                          "naturalId",
+                          "name",
+                          "systemId"
+                        ],
+                        "description": "Value information"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "value"
+                    ]
+                  },
+                  "description": "Collection of key-value pairs"
+                },
+                "usecaseAliasId": {
+                  "description": "Optional alias identifier for the usecase",
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "usecaseAliasName": {
+                  "description": "Alias name for the usecase",
+                  "type": "string"
+                },
+                "usecaseCategory": {
+                  "description": "Category of the usecase",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "systemId",
+                "usecaseType",
+                "keyValuePairs"
+              ]
+            },
+            "description": "Usecases that this control link is part of"
+          }
+        },
+        "required": [
+          "link",
+          "usecases"
+        ],
+        "description": "Control link with usecases"
+      },
       "ConfigElementSummaryDto": {
         "type": "object",
         "properties": {
@@ -18249,153 +18495,6 @@
           "updatedModuleHeapIds"
         ]
       },
-      "DataLinkWithUsecasesResponseDto": {
-        "type": "object",
-        "properties": {
-          "link": {
-            "type": "object",
-            "properties": {
-              "systemId": {
-                "type": "string",
-                "description": "Data link system ID"
-              },
-              "sourceSystemId": {
-                "type": "string",
-                "description": "Source component system ID"
-              },
-              "sourcePortSystemId": {
-                "type": "string",
-                "description": "Source port system ID"
-              },
-              "destinationSystemId": {
-                "type": "string",
-                "description": "Destination component system ID"
-              },
-              "destinationPortSystemId": {
-                "type": "string",
-                "description": "Destination port system ID"
-              },
-              "linkType": {
-                "type": "string",
-                "description": "Topology classification of the link"
-              }
-            },
-            "required": [
-              "systemId",
-              "sourceSystemId",
-              "sourcePortSystemId",
-              "destinationSystemId",
-              "destinationPortSystemId",
-              "linkType"
-            ],
-            "description": "The data link"
-          },
-          "usecases": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "systemId": {
-                  "type": "string",
-                  "description": "System identifier of the usecase"
-                },
-                "usecaseType": {
-                  "type": "string",
-                  "description": "Type of the usecase"
-                },
-                "keyValuePairs": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "key": {
-                        "type": "object",
-                        "properties": {
-                          "naturalId": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991,
-                            "description": "Key id"
-                          },
-                          "name": {
-                            "type": "string",
-                            "description": "Key name"
-                          },
-                          "systemId": {
-                            "type": "string",
-                            "description": "Key system identifier"
-                          }
-                        },
-                        "required": [
-                          "naturalId",
-                          "name",
-                          "systemId"
-                        ],
-                        "description": "Key information"
-                      },
-                      "value": {
-                        "type": "object",
-                        "properties": {
-                          "naturalId": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991,
-                            "description": "Value id"
-                          },
-                          "name": {
-                            "type": "string",
-                            "description": "Value name"
-                          },
-                          "systemId": {
-                            "type": "string",
-                            "description": "Value system identifier"
-                          }
-                        },
-                        "required": [
-                          "naturalId",
-                          "name",
-                          "systemId"
-                        ],
-                        "description": "Value information"
-                      }
-                    },
-                    "required": [
-                      "key",
-                      "value"
-                    ]
-                  },
-                  "description": "Collection of key-value pairs"
-                },
-                "usecaseAliasId": {
-                  "description": "Optional alias identifier for the usecase",
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "usecaseAliasName": {
-                  "description": "Alias name for the usecase",
-                  "type": "string"
-                },
-                "usecaseCategory": {
-                  "description": "Category of the usecase",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "systemId",
-                "usecaseType",
-                "keyValuePairs"
-              ]
-            },
-            "description": "Usecases that this data link is part of"
-          }
-        },
-        "required": [
-          "link",
-          "usecases"
-        ],
-        "description": "Data link with usecases"
-      },
       "CreateDataLinkRequest": {
         "type": "object",
         "properties": {
@@ -18514,153 +18613,6 @@
         "required": [
           "deleted"
         ]
-      },
-      "ControlLinkWithUsecasesResponseDto": {
-        "type": "object",
-        "properties": {
-          "link": {
-            "type": "object",
-            "properties": {
-              "systemId": {
-                "type": "string",
-                "description": "Control link system ID"
-              },
-              "sourceSystemId": {
-                "type": "string",
-                "description": "Source (peer A) component system ID"
-              },
-              "sourcePortSystemId": {
-                "type": "string",
-                "description": "Source (peer A) port system ID"
-              },
-              "destinationSystemId": {
-                "type": "string",
-                "description": "Destination (peer B) component system ID"
-              },
-              "destinationPortSystemId": {
-                "type": "string",
-                "description": "Destination (peer B) port system ID"
-              },
-              "linkType": {
-                "type": "string",
-                "description": "Topology classification of the link"
-              }
-            },
-            "required": [
-              "systemId",
-              "sourceSystemId",
-              "sourcePortSystemId",
-              "destinationSystemId",
-              "destinationPortSystemId",
-              "linkType"
-            ],
-            "description": "The control link"
-          },
-          "usecases": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "systemId": {
-                  "type": "string",
-                  "description": "System identifier of the usecase"
-                },
-                "usecaseType": {
-                  "type": "string",
-                  "description": "Type of the usecase"
-                },
-                "keyValuePairs": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "key": {
-                        "type": "object",
-                        "properties": {
-                          "naturalId": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991,
-                            "description": "Key id"
-                          },
-                          "name": {
-                            "type": "string",
-                            "description": "Key name"
-                          },
-                          "systemId": {
-                            "type": "string",
-                            "description": "Key system identifier"
-                          }
-                        },
-                        "required": [
-                          "naturalId",
-                          "name",
-                          "systemId"
-                        ],
-                        "description": "Key information"
-                      },
-                      "value": {
-                        "type": "object",
-                        "properties": {
-                          "naturalId": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991,
-                            "description": "Value id"
-                          },
-                          "name": {
-                            "type": "string",
-                            "description": "Value name"
-                          },
-                          "systemId": {
-                            "type": "string",
-                            "description": "Value system identifier"
-                          }
-                        },
-                        "required": [
-                          "naturalId",
-                          "name",
-                          "systemId"
-                        ],
-                        "description": "Value information"
-                      }
-                    },
-                    "required": [
-                      "key",
-                      "value"
-                    ]
-                  },
-                  "description": "Collection of key-value pairs"
-                },
-                "usecaseAliasId": {
-                  "description": "Optional alias identifier for the usecase",
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "usecaseAliasName": {
-                  "description": "Alias name for the usecase",
-                  "type": "string"
-                },
-                "usecaseCategory": {
-                  "description": "Category of the usecase",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "systemId",
-                "usecaseType",
-                "keyValuePairs"
-              ]
-            },
-            "description": "Usecases that this control link is part of"
-          }
-        },
-        "required": [
-          "link",
-          "usecases"
-        ],
-        "description": "Control link with usecases"
       },
       "CreateControlLinkFlatRequest": {
         "type": "object",
@@ -19061,317 +19013,6 @@
         "required": [
           "deleted",
           "updated"
-        ]
-      },
-      "SubgraphLinksResponseDto": {
-        "type": "object",
-        "properties": {
-          "dataLinks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "link": {
-                  "type": "object",
-                  "properties": {
-                    "systemId": {
-                      "type": "string",
-                      "description": "Data link system ID"
-                    },
-                    "sourceSystemId": {
-                      "type": "string",
-                      "description": "Source component system ID"
-                    },
-                    "sourcePortSystemId": {
-                      "type": "string",
-                      "description": "Source port system ID"
-                    },
-                    "destinationSystemId": {
-                      "type": "string",
-                      "description": "Destination component system ID"
-                    },
-                    "destinationPortSystemId": {
-                      "type": "string",
-                      "description": "Destination port system ID"
-                    },
-                    "linkType": {
-                      "type": "string",
-                      "description": "Topology classification of the link"
-                    }
-                  },
-                  "required": [
-                    "systemId",
-                    "sourceSystemId",
-                    "sourcePortSystemId",
-                    "destinationSystemId",
-                    "destinationPortSystemId",
-                    "linkType"
-                  ],
-                  "description": "The data link"
-                },
-                "usecases": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "systemId": {
-                        "type": "string",
-                        "description": "System identifier of the usecase"
-                      },
-                      "usecaseType": {
-                        "type": "string",
-                        "description": "Type of the usecase"
-                      },
-                      "keyValuePairs": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "key": {
-                              "type": "object",
-                              "properties": {
-                                "naturalId": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991,
-                                  "description": "Key id"
-                                },
-                                "name": {
-                                  "type": "string",
-                                  "description": "Key name"
-                                },
-                                "systemId": {
-                                  "type": "string",
-                                  "description": "Key system identifier"
-                                }
-                              },
-                              "required": [
-                                "naturalId",
-                                "name",
-                                "systemId"
-                              ],
-                              "description": "Key information"
-                            },
-                            "value": {
-                              "type": "object",
-                              "properties": {
-                                "naturalId": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991,
-                                  "description": "Value id"
-                                },
-                                "name": {
-                                  "type": "string",
-                                  "description": "Value name"
-                                },
-                                "systemId": {
-                                  "type": "string",
-                                  "description": "Value system identifier"
-                                }
-                              },
-                              "required": [
-                                "naturalId",
-                                "name",
-                                "systemId"
-                              ],
-                              "description": "Value information"
-                            }
-                          },
-                          "required": [
-                            "key",
-                            "value"
-                          ]
-                        },
-                        "description": "Collection of key-value pairs"
-                      },
-                      "usecaseAliasId": {
-                        "description": "Optional alias identifier for the usecase",
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      "usecaseAliasName": {
-                        "description": "Alias name for the usecase",
-                        "type": "string"
-                      },
-                      "usecaseCategory": {
-                        "description": "Category of the usecase",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "systemId",
-                      "usecaseType",
-                      "keyValuePairs"
-                    ]
-                  },
-                  "description": "Usecases that this data link is part of"
-                }
-              },
-              "required": [
-                "link",
-                "usecases"
-              ],
-              "description": "Data link with usecases"
-            },
-            "description": "Data links associated with the requested subgraph"
-          },
-          "controlLinks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "link": {
-                  "type": "object",
-                  "properties": {
-                    "systemId": {
-                      "type": "string",
-                      "description": "Control link system ID"
-                    },
-                    "sourceSystemId": {
-                      "type": "string",
-                      "description": "Source (peer A) component system ID"
-                    },
-                    "sourcePortSystemId": {
-                      "type": "string",
-                      "description": "Source (peer A) port system ID"
-                    },
-                    "destinationSystemId": {
-                      "type": "string",
-                      "description": "Destination (peer B) component system ID"
-                    },
-                    "destinationPortSystemId": {
-                      "type": "string",
-                      "description": "Destination (peer B) port system ID"
-                    },
-                    "linkType": {
-                      "type": "string",
-                      "description": "Topology classification of the link"
-                    }
-                  },
-                  "required": [
-                    "systemId",
-                    "sourceSystemId",
-                    "sourcePortSystemId",
-                    "destinationSystemId",
-                    "destinationPortSystemId",
-                    "linkType"
-                  ],
-                  "description": "The control link"
-                },
-                "usecases": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "systemId": {
-                        "type": "string",
-                        "description": "System identifier of the usecase"
-                      },
-                      "usecaseType": {
-                        "type": "string",
-                        "description": "Type of the usecase"
-                      },
-                      "keyValuePairs": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "key": {
-                              "type": "object",
-                              "properties": {
-                                "naturalId": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991,
-                                  "description": "Key id"
-                                },
-                                "name": {
-                                  "type": "string",
-                                  "description": "Key name"
-                                },
-                                "systemId": {
-                                  "type": "string",
-                                  "description": "Key system identifier"
-                                }
-                              },
-                              "required": [
-                                "naturalId",
-                                "name",
-                                "systemId"
-                              ],
-                              "description": "Key information"
-                            },
-                            "value": {
-                              "type": "object",
-                              "properties": {
-                                "naturalId": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991,
-                                  "description": "Value id"
-                                },
-                                "name": {
-                                  "type": "string",
-                                  "description": "Value name"
-                                },
-                                "systemId": {
-                                  "type": "string",
-                                  "description": "Value system identifier"
-                                }
-                              },
-                              "required": [
-                                "naturalId",
-                                "name",
-                                "systemId"
-                              ],
-                              "description": "Value information"
-                            }
-                          },
-                          "required": [
-                            "key",
-                            "value"
-                          ]
-                        },
-                        "description": "Collection of key-value pairs"
-                      },
-                      "usecaseAliasId": {
-                        "description": "Optional alias identifier for the usecase",
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      "usecaseAliasName": {
-                        "description": "Alias name for the usecase",
-                        "type": "string"
-                      },
-                      "usecaseCategory": {
-                        "description": "Category of the usecase",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "systemId",
-                      "usecaseType",
-                      "keyValuePairs"
-                    ]
-                  },
-                  "description": "Usecases that this control link is part of"
-                }
-              },
-              "required": [
-                "link",
-                "usecases"
-              ],
-              "description": "Control link with usecases"
-            },
-            "description": "Control links associated with the requested subgraph"
-          }
-        },
-        "required": [
-          "dataLinks",
-          "controlLinks"
         ]
       },
       "LogLevel": {

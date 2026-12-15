@@ -10,26 +10,26 @@ import {failedToIssues} from '../../../shared/result/failed-to-issues.js';
 import type {DataLinkWithUsecasesDto} from '../../subgraph/dto/subgraph-pair-dto.js';
 import {mapDataLink} from '../../usecase/dto/component-collection-dto.js';
 import {mapUseCase} from '../../usecase/dto/usecase-dto.js';
-import type {GetSubgraphPeerDataLinksQuery} from './get-subgraph-peer-data-links.query.js';
+import type {GetDataLinksByModuleQuery} from './get-data-links-by-module.query.js';
 
-export class GetSubgraphPeerDataLinksHandler implements QueryHandler<
-  GetSubgraphPeerDataLinksQuery,
+export class GetDataLinksByModuleHandler implements QueryHandler<
+  GetDataLinksByModuleQuery,
   Promise<Result<DataLinkWithUsecasesDto[]>>
 > {
   constructor(private readonly queryServices: QueryServices) {}
 
   async handle(
-    query: GetSubgraphPeerDataLinksQuery,
+    query: GetDataLinksByModuleQuery,
   ): Promise<Result<DataLinkWithUsecasesDto[]>> {
     const fileSystemId =
       await this.queryServices.projectQueryService.getFileIdByProjectId(
         query.projectId,
       );
-    const links =
-      await this.queryServices.dataLinkQueryService.findSubgraphPeerLinks(
-        fileSystemId,
-        query.filter,
-      );
+    const links = await this.queryServices.dataLinkQueryService.findModuleLinks(
+      fileSystemId,
+      query.moduleSystemId,
+      query.portSystemIds,
+    );
     if (links.length === 0) return Result.ok([]);
 
     const usecaseIds = [

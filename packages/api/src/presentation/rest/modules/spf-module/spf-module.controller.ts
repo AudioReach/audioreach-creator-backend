@@ -61,6 +61,10 @@ import {
   SpfModulesQuery as SpfModuleQuery,
   GetCkvCalibrationDataQuery,
   GetTkvCalibrationDataQuery,
+  GetDataLinksByModuleQuery,
+  GetControlLinksByModuleQuery,
+  type DataLinkWithUsecasesDto,
+  type ControlLinkWithUsecasesDto,
   type SpfModuleDto,
   type ActiveSession,
   type ParameterDto,
@@ -89,6 +93,12 @@ import {
   type RemoveTkvParametersResult,
 } from '@arc/core';
 import {PartialSuccessInterceptor} from '../../common/interceptors/partial-success.interceptor.js';
+import {DataLinkWithUsecasesResponseDto} from '../usecase/dto/data-link-with-usecases.dto.js';
+import {ControlLinkWithUsecasesResponseDto} from '../usecase/dto/control-link-with-usecases.dto.js';
+import {
+  parsePortSystemIds,
+  parseRequiredSystemId,
+} from '../../common/utils/link-query-params.js';
 import {toApiResult} from '../../common/result/to-api-result.js';
 import {SessionGuard} from '../../../../guards/session-guard.js';
 import {ArcSession} from '../../../../guards/arc-session.decorator.js';
@@ -161,6 +171,136 @@ export class SpfModuleController extends BaseController {
     private readonly commandBus: CommandBus,
   ) {
     super();
+  }
+
+  /** Get incoming and outgoing data links for the selected SPF module. */
+  @Get(':spfModuleSystemId/data-links')
+  @ApiParam({
+    name: 'spfModuleSystemId',
+    required: true,
+    type: String,
+    description: 'System ID of the selected SPF module',
+    example: '101',
+  })
+  @ApiQuery({
+    name: 'portSystemIds',
+    required: false,
+    description:
+      'Comma-separated port system IDs on the requested module (for example, 201,202). Omit to return all incoming and outgoing links.',
+    style: 'form',
+    explode: false,
+    schema: {type: 'array', items: {type: 'integer'}, example: [201, 202]},
+  })
+  @ApiDocumentationWithExample({
+    summary:
+      'GET /arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/data-links - Get data links for a module',
+    description:
+      'Returns NORMAL, EC, and INTER_USECASE data links connected to either endpoint of the requested module. Optional portSystemIds limits links to the selected ports on that module. NORMAL and EC links include usecases containing both endpoint subgraphs. INTER_USECASE links include usecases containing either endpoint subgraph.',
+    responses: [
+      {
+        status: HttpStatus.OK,
+        description: 'Data links retrieved successfully',
+        dto: [DataLinkWithUsecasesResponseDto],
+      },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Invalid project, module, or port system ID',
+      },
+      {status: HttpStatus.NOT_FOUND, description: 'Project not found'},
+      {
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        description: 'Failed to retrieve link(s)',
+      },
+    ],
+  })
+  async getDataLinks(
+    @Param('projectId') projectId: string,
+    @Param('spfModuleSystemId') spfModuleSystemId: string,
+    @ClientId() clientId: string,
+    @Query('portSystemIds') portSystemIds?: string,
+  ): Promise<ApiResult<DataLinkWithUsecasesResponseDto[]>> {
+    const parsedProjectId = parseRequiredSystemId(projectId, 'projectId');
+    const moduleSystemId = parseRequiredSystemId(
+      spfModuleSystemId,
+      'spfModuleSystemId',
+    );
+    const parsedPortSystemIds = parsePortSystemIds(portSystemIds);
+    const result = await this.queryBus.execute<
+      Result<DataLinkWithUsecasesDto[]>
+    >(
+      new GetDataLinksByModuleQuery(
+        parsedProjectId,
+        clientId,
+        moduleSystemId,
+        parsedPortSystemIds,
+      ),
+    );
+    return toApiResult(result);
+  }
+
+  /** Get incoming and outgoing control links for the selected SPF module. */
+  @Get(':spfModuleSystemId/control-links')
+  @ApiParam({
+    name: 'spfModuleSystemId',
+    required: true,
+    type: String,
+    description: 'System ID of the selected SPF module',
+    example: '101',
+  })
+  @ApiQuery({
+    name: 'portSystemIds',
+    required: false,
+    description:
+      'Comma-separated port system IDs on the requested module (for example, 201,202). Omit to return all incoming and outgoing links.',
+    style: 'form',
+    explode: false,
+    schema: {type: 'array', items: {type: 'integer'}, example: [201, 202]},
+  })
+  @ApiDocumentationWithExample({
+    summary:
+      'GET /arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/control-links - Get control links for a module',
+    description:
+      'Returns NORMAL and INTER_USECASE control links connected to either endpoint of the requested module. Optional portSystemIds limits links to the selected ports on that module. NORMAL links include usecases containing both endpoint subgraphs. INTER_USECASE links include usecases containing either endpoint subgraph.',
+    responses: [
+      {
+        status: HttpStatus.OK,
+        description: 'Control links retrieved successfully',
+        dto: [ControlLinkWithUsecasesResponseDto],
+      },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Invalid project, module, or port system ID',
+      },
+      {status: HttpStatus.NOT_FOUND, description: 'Project not found'},
+      {
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        description: 'Failed to retrieve link(s)',
+      },
+    ],
+  })
+  async getControlLinks(
+    @Param('projectId') projectId: string,
+    @Param('spfModuleSystemId') spfModuleSystemId: string,
+    @ClientId() clientId: string,
+    @Query('portSystemIds') portSystemIds?: string,
+  ): Promise<ApiResult<ControlLinkWithUsecasesResponseDto[]>> {
+    const parsedProjectId = parseRequiredSystemId(projectId, 'projectId');
+    const moduleSystemId = parseRequiredSystemId(
+      spfModuleSystemId,
+      'spfModuleSystemId',
+    );
+    const parsedPortSystemIds = parsePortSystemIds(portSystemIds);
+    const result = await this.queryBus.execute<
+      Result<ControlLinkWithUsecasesDto[]>
+    >(
+      new GetControlLinksByModuleQuery(
+        parsedProjectId,
+        clientId,
+        moduleSystemId,
+        parsedPortSystemIds,
+      ),
+    );
+    return toApiResult(result);
   }
 
   /**

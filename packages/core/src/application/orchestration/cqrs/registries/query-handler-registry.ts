@@ -86,16 +86,10 @@ import {GetProjectsQuery} from '../../../project/get-all/get-projects.query.js';
 import {GetProjectsHandler} from '../../../project/get-all/get-projects.handler.js';
 import {GetProjectQuery} from '../../../project/get/get-project.query.js';
 import {GetProjectHandler} from '../../../project/get/get-project.handler.js';
-import {GetSubgraphPeerDataLinksQuery} from '../../../usecase-designer/data-links/get-subgraph-peer/get-subgraph-peer-data-links.query.js';
-import {GetSubgraphPeerDataLinksHandler} from '../../../usecase-designer/data-links/get-subgraph-peer/get-subgraph-peer-data-links.handler.js';
-import {GetSubgraphPeerControlLinksQuery} from '../../../usecase-designer/control-links/get-subgraph-peer/get-subgraph-peer-control-links.query.js';
-import {GetSubgraphPeerControlLinksHandler} from '../../../usecase-designer/control-links/get-subgraph-peer/get-subgraph-peer-control-links.handler.js';
-import {GetDataLinksByModulePortQuery} from '../../../usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.query.js';
-import {GetDataLinksByModulePortHandler} from '../../../usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.handler.js';
-import {GetControlLinksByModulePortQuery} from '../../../usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.query.js';
-import {GetControlLinksByModulePortHandler} from '../../../usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.handler.js';
-import {GetSubgraphLinksQuery} from '../../../usecase-designer/subgraph-links/get/get-subgraph-links.query.js';
-import {GetSubgraphLinksHandler} from '../../../usecase-designer/subgraph-links/get/get-subgraph-links.handler.js';
+import {GetDataLinksByModuleQuery} from '../../../usecase-designer/data-links/get-by-module/get-data-links-by-module.query.js';
+import {GetDataLinksByModuleHandler} from '../../../usecase-designer/data-links/get-by-module/get-data-links-by-module.handler.js';
+import {GetControlLinksByModuleQuery} from '../../../usecase-designer/control-links/get-by-module/get-control-links-by-module.query.js';
+import {GetControlLinksByModuleHandler} from '../../../usecase-designer/control-links/get-by-module/get-control-links-by-module.handler.js';
 import {GetSubgraphPropertyQuery} from '../../../usecase-designer/subgraph/get-property/get-subgraph-property.query.js';
 import {GetSubgraphPropertyHandler} from '../../../usecase-designer/subgraph/get-property/get-subgraph-property.handler.js';
 import {GetControlLinksWithSubsystemsQuery} from '../../../usecase-designer/control-links/get-with-subsystems/get-control-links-with-subsystems.query.js';
@@ -345,29 +339,14 @@ export class QueryHandlerRegistry {
         new GetProjectHandler(deps.queryServices),
     });
 
-    this.queryHandlerFactories.set(GetSubgraphPeerDataLinksQuery, {
+    this.queryHandlerFactories.set(GetDataLinksByModuleQuery, {
       create: (deps: QueryHandlerDependencies) =>
-        new GetSubgraphPeerDataLinksHandler(deps.queryServices),
+        new GetDataLinksByModuleHandler(deps.queryServices),
     });
 
-    this.queryHandlerFactories.set(GetSubgraphPeerControlLinksQuery, {
+    this.queryHandlerFactories.set(GetControlLinksByModuleQuery, {
       create: (deps: QueryHandlerDependencies) =>
-        new GetSubgraphPeerControlLinksHandler(deps.queryServices),
-    });
-
-    this.queryHandlerFactories.set(GetDataLinksByModulePortQuery, {
-      create: (deps: QueryHandlerDependencies) =>
-        new GetDataLinksByModulePortHandler(deps.queryServices),
-    });
-
-    this.queryHandlerFactories.set(GetControlLinksByModulePortQuery, {
-      create: (deps: QueryHandlerDependencies) =>
-        new GetControlLinksByModulePortHandler(deps.queryServices),
-    });
-
-    this.queryHandlerFactories.set(GetSubgraphLinksQuery, {
-      create: (deps: QueryHandlerDependencies) =>
-        new GetSubgraphLinksHandler(deps.queryServices),
+        new GetControlLinksByModuleHandler(deps.queryServices),
     });
 
     this.queryHandlerFactories.set(GetSubgraphPropertyQuery, {

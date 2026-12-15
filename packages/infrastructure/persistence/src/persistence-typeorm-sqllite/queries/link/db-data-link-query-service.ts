@@ -14,7 +14,6 @@ import type {
   DataLinkWithUsecaseIdsReadModel,
   ReadOptions,
   SessionChanged,
-  SubgraphPeerLinkFilter,
   SubsystemDataLink,
   SubsystemDataLinkReadModel,
 } from '@arc/core';
@@ -105,18 +104,22 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
     );
   }
 
-  async findSubgraphPeerLinks(
+  async findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<DataLinkWithUsecaseIdsReadModel[]> {
+    // Empty and omitted selections both include every port of the module.
+    const selectedPortSystemIds =
+      portSystemIds?.length === 0 ? undefined : portSystemIds;
     const sessionId = await this.sessionId(fileSystemId);
     const links = await this.linkFetcher.loadDataLinkRows(
       fileSystemId,
       sessionId,
-      this.buildCandidateFilters(filter),
+      this.buildCandidateFilters(moduleSystemId, selectedPortSystemIds),
     );
     const matchingLinks = links.filter(link =>
-      this.matchesSubgraphPeerFilter(link, filter),
+      this.matchesModuleFilter(link, moduleSystemId, selectedPortSystemIds),
     );
     if (matchingLinks.length === 0) return [];
 
@@ -126,7 +129,7 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
     );
     return matchingLinks.map(link => ({
       link: UseCaseQueryMappers.mapToComponentDataLinkReadModel(link),
-      usecaseSystemIds: this.resolveUsecaseSystemIds(link, filter, usecases),
+      usecaseSystemIds: this.resolveUsecaseSystemIds(link, usecases),
     }));
   }
 
@@ -426,68 +429,24 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
 
   private resolveUsecaseSystemIds(
     link: DataLinkBase,
-    filter: SubgraphPeerLinkFilter,
     usecases: readonly OverlaidUseCase[],
   ): number[] {
-    // Normal/EC links belong to an imported usecase SG pair. A dangling
-    // inter-usecase link has no owning pair, so associate it with every
-    // usecase containing the endpoint from which the link was queried.
-    if (link.linkType !== DATA_LINK_TYPE.InterUsecase) {
-      return usecases
-        .filter(usecase =>
-          usecase.subgraphPairs.some(
-            pair =>
-              pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
-              pair.destSubgraphSystemId === link.destSubgraphSystemId,
-          ),
-        )
-        .map(usecase => usecase.systemId);
-    }
-
-    const queriedSubgraphSystemId = this.resolveQueriedSubgraphSystemId(
-      link,
-      filter,
-    );
-    if (
-      queriedSubgraphSystemId === undefined ||
-      (link.sourceSubgraphSystemId !== queriedSubgraphSystemId &&
-        link.destSubgraphSystemId !== queriedSubgraphSystemId)
-    ) {
-      return [];
-    }
-
+    const isDangling = link.linkType === DATA_LINK_TYPE.InterUsecase;
     return usecases
-      .filter(usecase =>
-        usecase.subgraphSystemIds.includes(queriedSubgraphSystemId),
-      )
+      .filter(usecase => {
+        const containsSource = usecase.subgraphSystemIds.includes(
+          link.sourceSubgraphSystemId,
+        );
+        const containsDestination = usecase.subgraphSystemIds.includes(
+          link.destSubgraphSystemId,
+        );
+        // NORMAL/EC links require both SGs. Dangling links carry the
+        // union of usecases from both endpoints, independent of the queried side.
+        return isDangling
+          ? containsSource || containsDestination
+          : containsSource && containsDestination;
+      })
       .map(usecase => usecase.systemId);
-  }
-
-  private resolveQueriedSubgraphSystemId(
-    link: DataLinkBase,
-    filter: SubgraphPeerLinkFilter,
-  ): number | undefined {
-    // Subgraph queries identify the endpoint directly. Module-port queries
-    // identify it by matching the directed data-link endpoint.
-    if (filter.subgraphSystemId !== undefined) {
-      return filter.subgraphSystemId;
-    }
-
-    if (
-      link.sourceNodeSystemId === filter.moduleSystemId &&
-      link.sourcePortSystemId === filter.portSystemId
-    ) {
-      return link.sourceSubgraphSystemId;
-    }
-
-    if (
-      link.destinationNodeSystemId === filter.moduleSystemId &&
-      link.destinationPortSystemId === filter.portSystemId
-    ) {
-      return link.destSubgraphSystemId;
-    }
-
-    return undefined;
   }
 
   private sessionId(fileSystemId: number): Promise<number | null> {
@@ -519,77 +478,40 @@ export class DbDataLinkQueryService implements DataLinkQueryService {
     );
   }
 
-  /**
-   * A broad OR prefilter for the database query; matchesSubgraphPeerFilter
-   * applies the exact subgraph and module-port match.
-   */
+  /** Match the module and selected ports together on either endpoint. */
   private buildCandidateFilters(
-    filter: SubgraphPeerLinkFilter,
-  ): DataLinkFilters | undefined {
-    const {subgraphSystemId, moduleSystemId, portSystemId} = filter;
-    const candidateFilters: DataLinkFilters[] = [];
-
-    if (subgraphSystemId !== undefined) {
-      candidateFilters.push(
-        {sourceSubgraphSystemId: subgraphSystemId},
-        {destSubgraphSystemId: subgraphSystemId},
-      );
-    }
-
-    if (moduleSystemId !== undefined && portSystemId !== undefined) {
-      candidateFilters.push(
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
+  ): DataLinkFilters {
+    const ports = portSystemIds === undefined ? undefined : [...portSystemIds];
+    return {
+      $or: [
         {
           sourceNodeSystemId: moduleSystemId,
-          sourcePortSystemId: portSystemId,
+          ...(ports === undefined ? {} : {sourcePortSystemId: ports}),
         },
         {
           destinationNodeSystemId: moduleSystemId,
-          destinationPortSystemId: portSystemId,
+          ...(ports === undefined ? {} : {destinationPortSystemId: ports}),
         },
-      );
-    }
-
-    return candidateFilters.length > 0 ? {$or: candidateFilters} : undefined;
+      ],
+    };
   }
 
-  private matchesSubgraphPeerFilter(
+  private matchesModuleFilter(
     link: DataLinkBase,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): boolean {
-    const hasModulePortFilter =
-      filter.moduleSystemId !== undefined || filter.portSystemId !== undefined;
-    const matchesModulePort =
-      filter.moduleSystemId !== undefined && filter.portSystemId !== undefined
-        ? (link.sourceNodeSystemId === filter.moduleSystemId &&
-            link.sourcePortSystemId === filter.portSystemId) ||
-          (link.destinationNodeSystemId === filter.moduleSystemId &&
-            link.destinationPortSystemId === filter.portSystemId)
-        : !hasModulePortFilter;
-
-    return this.matchesSubgraphFilter(link, filter) && matchesModulePort;
-  }
-
-  private matchesSubgraphFilter(
-    link: DataLinkBase,
-    filter: SubgraphPeerLinkFilter,
-  ): boolean {
-    if (filter.subgraphSystemId === undefined) return true;
-    if (link.sourceSubgraphSystemId === link.destSubgraphSystemId) return false;
-
-    const selectedSubgraph = filter.subgraphSystemId;
-    const peerSubgraph = filter.subgraphPeerSystemId;
-    const matchesSelected =
-      link.sourceSubgraphSystemId === selectedSubgraph ||
-      link.destSubgraphSystemId === selectedSubgraph;
-    if (!matchesSelected) return false;
-
-    if (peerSubgraph === undefined) return true;
-
+    // The selected port must belong to the requested module's endpoint.
+    // Omitting ports includes every incoming and outgoing module link.
     return (
-      (link.sourceSubgraphSystemId === selectedSubgraph &&
-        link.destSubgraphSystemId === peerSubgraph) ||
-      (link.sourceSubgraphSystemId === peerSubgraph &&
-        link.destSubgraphSystemId === selectedSubgraph)
+      (link.sourceNodeSystemId === moduleSystemId &&
+        (portSystemIds === undefined ||
+          portSystemIds.includes(link.sourcePortSystemId))) ||
+      (link.destinationNodeSystemId === moduleSystemId &&
+        (portSystemIds === undefined ||
+          portSystemIds.includes(link.destinationPortSystemId)))
     );
   }
 }

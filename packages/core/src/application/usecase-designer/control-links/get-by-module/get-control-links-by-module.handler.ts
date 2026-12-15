@@ -10,25 +10,26 @@ import {failedToIssues} from '../../../shared/result/failed-to-issues.js';
 import type {ControlLinkWithUsecasesDto} from '../../subgraph/dto/subgraph-pair-dto.js';
 import {mapControlLink} from '../../usecase/dto/component-collection-dto.js';
 import {mapUseCase} from '../../usecase/dto/usecase-dto.js';
-import type {GetControlLinksByModulePortQuery} from './get-control-links-by-module-port.query.js';
+import type {GetControlLinksByModuleQuery} from './get-control-links-by-module.query.js';
 
-export class GetControlLinksByModulePortHandler implements QueryHandler<
-  GetControlLinksByModulePortQuery,
+export class GetControlLinksByModuleHandler implements QueryHandler<
+  GetControlLinksByModuleQuery,
   Promise<Result<ControlLinkWithUsecasesDto[]>>
 > {
   constructor(private readonly queryServices: QueryServices) {}
 
   async handle(
-    query: GetControlLinksByModulePortQuery,
+    query: GetControlLinksByModuleQuery,
   ): Promise<Result<ControlLinkWithUsecasesDto[]>> {
     const fileSystemId =
       await this.queryServices.projectQueryService.getFileIdByProjectId(
         query.projectId,
       );
     const links =
-      await this.queryServices.controlLinkQueryService.findSubgraphPeerLinks(
+      await this.queryServices.controlLinkQueryService.findModuleLinks(
         fileSystemId,
-        query.filter,
+        query.moduleSystemId,
+        query.portSystemIds,
       );
     if (links.length === 0) return Result.ok([]);
 

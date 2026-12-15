@@ -235,6 +235,83 @@ describe.each([
     );
   });
 
+  it('uses effective link types and membership when associating usecases', async () => {
+    await ds.getRepository(ENTITY_NAMES.UseCaseSubgraph).insert({
+      systemId: 802,
+      usecaseSystemId: USECASE_A,
+      subgraphSystemId: SUBGRAPH_B,
+    });
+    const baseline = await service.findModuleLinks(
+      FILE_ID,
+      400,
+      scenario.name === 'data links' ? [4002, 4004] : [3002, 3004],
+    );
+    expect(baseline.map(item => item.link.systemId).sort()).toEqual([
+      scenario.updateOutId,
+      scenario.usecaseIds[2],
+    ]);
+    expect(
+      baseline.every(
+        item =>
+          item.usecaseSystemIds.length === 1 &&
+          item.usecaseSystemIds[0] === USECASE_A,
+      ),
+    ).toBe(true);
+
+    const session = await ds.getRepository(ProjectSessionSchema).save({
+      fileSystemId: FILE_ID,
+      userId: 'user',
+      clientId: 'client',
+      sessionMode: SESSION_MODE.Designer,
+      status: SESSION_STATUS.Active,
+      endedAt: null,
+    });
+    await ds.getRepository(ENTITY_NAMES.EditAction).save([
+      {
+        sessionId: session.sessionId,
+        aggregateId: scenario.updateOutId,
+        targetSystemId: scenario.updateOutId,
+        targetTable: scenario.table,
+        operation: CHANGE_OPERATION.Update,
+        fieldPath: 'linkType',
+        newValue:
+          scenario.name === 'data links'
+            ? DATA_LINK_TYPE.InterUsecase
+            : CONTROL_LINK_TYPE.InterUsecase,
+        source: SOURCE.Manual,
+        changeStatus: CHANGE_STATUS.Staged,
+      },
+      {
+        sessionId: session.sessionId,
+        aggregateId: USECASE_A,
+        targetSystemId: 802,
+        targetTable: ENTITY_NAMES.UseCaseSubgraph,
+        operation: CHANGE_OPERATION.Delete,
+        newValue: {},
+        source: SOURCE.Manual,
+        changeStatus: CHANGE_STATUS.Staged,
+      },
+    ]);
+    const updated = await service.findModuleLinks(
+      FILE_ID,
+      400,
+      scenario.name === 'data links' ? [4002, 4004] : [3002, 3004],
+    );
+    // The module query returns both matching link types without a scope filter.
+    expect(updated.map(item => item.link.systemId).sort()).toEqual([
+      scenario.updateOutId,
+      scenario.usecaseIds[2],
+    ]);
+    const dangling = updated.find(
+      item => item.link.systemId === scenario.updateOutId,
+    );
+    expect(dangling?.usecaseSystemIds).toEqual([USECASE_A, USECASE_B]);
+    const normal = updated.find(
+      item => item.link.systemId === scenario.usecaseIds[2],
+    );
+    expect(normal?.usecaseSystemIds).toEqual([]);
+  });
+
   it('uses both effective endpoints after session updates move links into and out of scope', async () => {
     const session = await ds.getRepository(ProjectSessionSchema).save({
       fileSystemId: FILE_ID,

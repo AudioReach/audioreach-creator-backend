@@ -9,22 +9,20 @@ import {
   Result,
   RESULT_KIND,
 } from '../../../../../../src/application/shared/result/result.js';
-import {GetControlLinksByModulePortHandler} from '../../../../../../src/application/usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.handler.js';
-import {GetControlLinksByModulePortQuery} from '../../../../../../src/application/usecase-designer/control-links/get-by-module-port/get-control-links-by-module-port.query.js';
+import {GetControlLinksByModuleHandler} from '../../../../../../src/application/usecase-designer/control-links/get-by-module/get-control-links-by-module.handler.js';
+import {GetControlLinksByModuleQuery} from '../../../../../../src/application/usecase-designer/control-links/get-by-module/get-control-links-by-module.query.js';
 import {ENTITY_TYPE} from '../../../../../../src/shared/entity-type.js';
 
-describe('GetControlLinksByModulePortHandler', () => {
-  it('maps module-port control links and hydrates their associated usecases', async () => {
-    const filter = {
-      moduleSystemId: 101,
-      portSystemId: 202,
-    };
+describe('GetControlLinksByModuleHandler', () => {
+  it('maps module control links and hydrates their associated usecases', async () => {
+    const moduleSystemId = 101;
+    const portSystemIds = [202];
     const services = {
       projectQueryService: {
         getFileIdByProjectId: jest.fn().mockResolvedValue(55),
       },
       controlLinkQueryService: {
-        findSubgraphPeerLinks: jest.fn().mockResolvedValue([
+        findModuleLinks: jest.fn().mockResolvedValue([
           {
             link: {
               systemId: 303,
@@ -54,15 +52,20 @@ describe('GetControlLinksByModulePortHandler', () => {
       },
     } as unknown as QueryServices;
 
-    const result = await new GetControlLinksByModulePortHandler(
-      services,
-    ).handle(new GetControlLinksByModulePortQuery(7, 'client-1', filter));
+    const result = await new GetControlLinksByModuleHandler(services).handle(
+      new GetControlLinksByModuleQuery(
+        7,
+        'client-1',
+        moduleSystemId,
+        portSystemIds,
+      ),
+    );
 
     expect(result.kind).toBe(RESULT_KIND.Ok);
     if (result.kind !== RESULT_KIND.Ok) return;
     expect(
-      services.controlLinkQueryService.findSubgraphPeerLinks,
-    ).toHaveBeenCalledWith(55, filter);
+      services.controlLinkQueryService.findModuleLinks,
+    ).toHaveBeenCalledWith(55, moduleSystemId, portSystemIds);
     expect(result.data[0]).toEqual({
       link: {
         systemId: '303',
