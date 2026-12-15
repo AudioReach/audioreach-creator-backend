@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import type {EntityRef} from '../identity/entity-identity.js';
+import type {
+  ControlPortRef,
+  DataPortRef,
+  EntityRef,
+  SpfModuleRef,
+} from '../identity/entity-identity.js';
 import type {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
 import type {
   InsertFailurePart,
@@ -335,6 +340,91 @@ export interface IssueContextMap {
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
   /** The container's payload for the property does not parse. */
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: ContainerPropertyIssue;
+
+  // Type 1 upload issues (validation-rules-design §5.9.4). The entity is
+  // never created, so there is no impactedEntity: what was not found is
+  // named by the file's own IDs in params; what was found is a reference.
+  /** A module instance whose module definition cannot be found for its container's processor (§7.1). */
+  [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]: CodeContext<
+    NoContext,
+    {
+      /** Module instance ID from the file. */
+      instanceId: number;
+      /** Module ID (definition ID) of the instance, from the file. */
+      moduleId: number;
+      /** Processor ID of the instance's container. */
+      processorId: number;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {RESOLVE: Context}
+  >;
+  /**
+   * A data link whose module instance, port or subgraph cannot be found
+   * (§9.1). Each end is named one way only: by its port reference when the
+   * module and port were found (and its subgraph is not missing); else by
+   * its module reference and its port ID; else by its instance ID.
+   */
+  [ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND]: CodeContext<
+    {
+      /** The source port, named with its module; set when the source module and port were found and the source subgraph is not missing. */
+      sourcePort?: DataPortRef;
+      /** The source module; set when it was found but `sourcePort` is not set. */
+      sourceModule?: SpfModuleRef;
+      /** The destination port, named with its module; set when the destination module and port were found and the destination subgraph is not missing. */
+      destinationPort?: DataPortRef;
+      /** The destination module; set when it was found but `destinationPort` is not set. */
+      destinationModule?: SpfModuleRef;
+    },
+    {
+      /** Source module instance ID from the file; set when the source module was not found. */
+      sourceInstanceId?: number;
+      /** Source port ID from the file; set when `sourceModule` is set. */
+      sourcePortId?: number;
+      /** Destination module instance ID from the file; set when the destination module was not found. */
+      destinationInstanceId?: number;
+      /** Destination port ID from the file; set when `destinationModule` is set. */
+      destinationPortId?: number;
+      /** Comma-separated `DATA_LINK_ENDPOINT_PART` words: what cannot be found. */
+      missing: string;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {RESOLVE: Context}
+  >;
+  /**
+   * A control link whose module instance, control port or subgraph cannot
+   * be found (§9.3). Each peer is named one way only: by its port reference
+   * when the module and port were found (and its subgraph is not missing);
+   * else by its module reference and its port ID; else by its instance ID.
+   */
+  [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]: CodeContext<
+    {
+      /** Peer 1's control port, named with its module; set when peer 1's module and port were found and its subgraph is not missing. */
+      peer1Port?: ControlPortRef;
+      /** Peer 1's module; set when it was found but `peer1Port` is not set. */
+      peer1Module?: SpfModuleRef;
+      /** Peer 2's control port, named with its module; set when peer 2's module and port were found and its subgraph is not missing. */
+      peer2Port?: ControlPortRef;
+      /** Peer 2's module; set when it was found but `peer2Port` is not set. */
+      peer2Module?: SpfModuleRef;
+    },
+    {
+      /** Peer 1 module instance ID from the file; set when peer 1's module was not found. */
+      peer1InstanceId?: number;
+      /** Peer 1 control port ID from the file; set when `peer1Module` is set. */
+      peer1PortId?: number;
+      /** Peer 2 module instance ID from the file; set when peer 2's module was not found. */
+      peer2InstanceId?: number;
+      /** Peer 2 control port ID from the file; set when `peer2Module` is set. */
+      peer2PortId?: number;
+      /** Comma-separated `CONTROL_LINK_ENDPOINT_PART` words: what cannot be found. */
+      missing: string;
+      /** Links the stored issue to its fix (§5.9.3). */
+      uploadIssueKey: string;
+    },
+    {RESOLVE: Context}
+  >;
 
   // Upload: the DB refused a row (validation-rules-design §5.9.6).
   /** The DB refused a key definition. */

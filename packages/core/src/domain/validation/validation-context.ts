@@ -12,6 +12,11 @@ import type {ValidationPreferences} from './validation-preferences.js';
 import {SpfModuleDefinition} from '../entities/definitions/spf-module/spf-module-definition.js';
 import type {Container} from '../entities/usecase-data/container/container.js';
 import type {PropertyDefinition} from '../entities/definitions/common/entities/property-definition.js';
+import type {IdentityFor} from '../identity/entity-identity.js';
+import type {
+  UploadControlLinkCandidate,
+  UploadDataLinkCandidate,
+} from './upload/upload-link-candidate.js';
 
 /**
  * Base context — always required by every validation rule.
@@ -22,6 +27,28 @@ export interface BaseValidationContext {
   fileSystemId: number;
   /** User preferences (severity overrides, suppressions). Applied after rules run. */
   preferences: ValidationPreferences;
+}
+
+/**
+ * Context for the upload rules (design §5.9.5). It exists only during
+ * upload and is not part of `FileValidationContext`. It is one context for
+ * every upload rule: a later upload rule for another entity type adds a
+ * field here only when it needs data that is not here yet.
+ *
+ * Built by `UploadFileOrchestrator` with `preferences: EMPTY_PREFERENCES`,
+ * because preferences are not in the DB yet during upload.
+ */
+export interface UploadValidationContext extends BaseValidationContext {
+  /** Every data link candidate built from the file. */
+  dataLinkCandidates: ReadonlyArray<UploadDataLinkCandidate>;
+  /** Every control link candidate built from the file. */
+  controlLinkCandidates: ReadonlyArray<UploadControlLinkCandidate>;
+  /**
+   * Lookup: subgraph systemId → its identity (ID from the file + name), taken from the
+   * subgraphs built earlier in the upload. Lets a rule name a subgraph in an issue
+   * without a DB read (§5.8, "Naming entities during upload").
+   */
+  subgraphIdentities: ReadonlyMap<number, IdentityFor<'Subgraph'>>;
 }
 
 /**

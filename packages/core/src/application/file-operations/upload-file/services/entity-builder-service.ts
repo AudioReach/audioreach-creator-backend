@@ -53,7 +53,16 @@ import {
 import {SpfModuleBuilder} from './entity-builders/spf-module-builder.js';
 import {DriverModuleBuilder} from './entity-builders/driver-module-builder.js';
 import {DataLinkBuilder} from './entity-builders/data-link-builder.js';
-import {ControlLinkBuilder} from './entity-builders/control-link-builder.js';
+import type {
+  DataLinkBuildResult,
+  DataLinkRecord,
+} from './entity-builders/data-link-builder.js';
+import {LINK_RECORD_ORIGIN} from '../../../../domain/validation/upload/upload-link-candidate.js';
+import {
+  ControlLinkBuilder,
+  type ControlLinkBuildResult,
+  type ControlLinkRecord,
+} from './entity-builders/control-link-builder.js';
 import type {SubsystemBuildResult} from './entity-builders/subsystem-builder.js';
 import {PARSED_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
 import {asNaturalId, asSystemId} from '../../../../shared/types/branded-ids.js';
@@ -63,16 +72,16 @@ import type {SubgraphDataChunk} from '../../shared/acdb-chunks/subgraph-data-chu
 import type {SubgraphPairDataChunk} from '../../shared/acdb-chunks/subgraph-pair-data-chunk.js';
 import type {DriverCalibrationChunk} from '../../shared/acdb-chunks/driver-calibration-chunk.js';
 import type {GkvAliasChunk} from '../../shared/acdb-chunks/gkv-alias-chunk.js';
-import type {
-  DataLink as DataLinkProperty,
-  ControlLink as ControlLinkProperty,
-} from '../../shared/acdb-chunks/spf-properties/types.js';
+import type {ControlLink as ControlLinkProperty} from '../../shared/acdb-chunks/spf-properties/types.js';
 import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import type {ForeignKeyMapper} from './foreign-key-mapper.js';
 import type {BootUpLoadingChunk} from './acdb-chunk-parsers/bootup-loading-chunk-parser.js';
 import type {ModuleManagerChunk} from './acdb-chunk-parsers/module-manager-chunk-parser.js';
-import type {ActiveControlPortInfo} from './entity-builders/spf-module-builder.js';
+import type {
+  ActiveControlPortInfo,
+  SpfModuleBuildResult,
+} from './entity-builders/spf-module-builder.js';
 import type {PortIoType} from '../../../../domain/entities/common/enums/port-io-type.js';
 import {
   ModuleManagerData,
@@ -494,7 +503,7 @@ export class EntityBuilderService {
     parsedAcdb: ParsedAcdb,
     fileSystemId: number,
     parsedAwsp: ParsedAwsp,
-  ): Promise<BuildResult<SpfModule>> {
+  ): Promise<SpfModuleBuildResult> {
     // Extract subgraph data from ACDB
     const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
       PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
@@ -507,14 +516,14 @@ export class EntityBuilderService {
         component: 'EntityBuilderService',
         tag: 'acdb-processing',
       });
-      return {entities: [], issues: []};
+      return {entities: [], issues: [], uploadIssueFacts: []};
     }
 
     // Extract module instance info from SPF data
     const spfModuleInfos = subgraphDataChunk.getAllModules();
 
     if (!spfModuleInfos || spfModuleInfos.length === 0) {
-      return {entities: [], issues: []};
+      return {entities: [], issues: [], uploadIssueFacts: []};
     }
 
     // Extract module properties from SPF data
@@ -586,132 +595,191 @@ export class EntityBuilderService {
   }
 
   /**
-   * Build data links from ACDB data with system IDs assigned
-   * Includes both intra-subgraph links (from SubgraphDataChunk) and inter-subgraph links (from SubgraphPairDataChunk)
+   * Build data link candidates from ACDB data with system IDs assigned (design §9).
+   * Each record keeps where it was stored: a subgraph's link property (origin
+   * SUBGRAPH, with that subgraph's systemId) or the SG-pair data (origin
+   * SUBGRAPH_PAIR, with the pair's source and destination subgraph systemIds).
    */
   async buildDataLinks(
     parsedAcdb: ParsedAcdb,
     fileSystemId: number,
     parsedAwsp: ParsedAwsp,
-  ): Promise<DataLink[]> {
-    const allDataLinkProperties: DataLinkProperty[] = [];
+  ): Promise<DataLinkBuildResult> {
+    const records: DataLinkRecord[] = [];
     let intraSubgraphCount = 0;
     let interSubgraphCount = 0;
 
-    // 1. Extract intra-subgraph data links from SubgraphDataChunk
+    // 1. Records from each subgraph's link property (SubgraphDataChunk), in file order
     const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
       PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
     );
-
-    if (subgraphDataChunk) {
-      const intraSubgraphLinks = subgraphDataChunk.getAllDataLinks();
-      if (intraSubgraphLinks && intraSubgraphLinks.length > 0) {
-        allDataLinkProperties.push(...intraSubgraphLinks);
-        intraSubgraphCount = intraSubgraphLinks.length;
+    for (const entry of subgraphDataChunk?.subgraphData ?? []) {
+      const subgraphSystemId = this.foreignKeyMapper.getSubgraphSystemId(
+        asNaturalId(entry.subgraphId),
+      );
+      for (const property of entry.spfProperties.dataLinks?.dataLinks ?? []) {
+        records.push({
+          property,
+          copy: {
+            origin: LINK_RECORD_ORIGIN.Subgraph,
+            subgraphSystemId,
+            isInterGraph: property.isInterGraph,
+          },
+        });
+        intraSubgraphCount++;
       }
     }
 
-    // 2. Extract inter-subgraph data links from SubgraphPairDataChunk
+    // 2. Records from the SG-pair data (SubgraphPairDataChunk), in file order
     const subgraphPairChunk = parsedAcdb.getChunk<SubgraphPairDataChunk>(
       PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA,
     );
-
-    if (subgraphPairChunk) {
-      for (const pair of subgraphPairChunk.subgraphPairs) {
-        if (pair.dataLinks && pair.dataLinks.length > 0) {
-          allDataLinkProperties.push(...pair.dataLinks);
-          interSubgraphCount += pair.dataLinks.length;
-        }
+    for (const pair of subgraphPairChunk?.subgraphPairs ?? []) {
+      const pairSourceSubgraphSystemId =
+        this.foreignKeyMapper.getSubgraphSystemId(
+          asNaturalId(pair.sourceSubgraphId),
+        );
+      const pairDestSubgraphSystemId =
+        this.foreignKeyMapper.getSubgraphSystemId(
+          asNaturalId(pair.destinationSubgraphId),
+        );
+      for (const property of pair.dataLinks ?? []) {
+        records.push({
+          property,
+          copy: {
+            origin: LINK_RECORD_ORIGIN.SubgraphPair,
+            pairSourceSubgraphSystemId,
+            pairDestSubgraphSystemId,
+            isInterGraph: false,
+          },
+        });
+        interSubgraphCount++;
       }
     }
 
     // 3. Check if we have any data links to process
-    if (allDataLinkProperties.length === 0) {
-      return [];
+    if (records.length === 0) {
+      return {candidates: [], uploadIssueFacts: []};
     }
 
-    // 4. Build domain data links from all sources with system IDs assigned
-    const dataLinks = await this.dataLinkBuilder.buildDataLinks(
-      allDataLinkProperties,
+    // 4. Build one candidate per link, with system IDs assigned
+    const result = await this.dataLinkBuilder.buildDataLinks(
+      records,
       fileSystemId,
       parsedAwsp.getUiMetadata(),
     );
 
     this.logger?.logInfo({
       eventName: 'acdb_data_links_complete',
-      description: `Successfully built ${dataLinks.length} data links from ACDB (${intraSubgraphCount} intra-subgraph, ${interSubgraphCount} inter-subgraph)`,
-      component: 'EntityBuilderService',
-      tag: 'acdb-processing',
-    });
-
-    return dataLinks;
-  }
-
-  /**
-   * Build control links from ACDB data with system IDs assigned
-   * Includes both intra-subgraph links (from SubgraphDataChunk) and inter-subgraph links (from SubgraphPairDataChunk)
-   * @returns Object containing control links and extracted intents for control ports
-   */
-  async buildControlLinks(
-    parsedAcdb: ParsedAcdb,
-    fileSystemId: number,
-  ): Promise<{
-    controlLinks: ControlLink[];
-    controlPortIntents: Map<number, number[]>;
-  }> {
-    const allControlLinkProperties: ControlLinkProperty[] = [];
-    let intraSubgraphCount = 0;
-    let interSubgraphCount = 0;
-
-    // 1. Extract intra-subgraph control links from SubgraphDataChunk
-    const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
-      PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
-    );
-
-    if (subgraphDataChunk) {
-      const intraSubgraphLinks = subgraphDataChunk.getAllControlLinks();
-      if (intraSubgraphLinks && intraSubgraphLinks.length > 0) {
-        allControlLinkProperties.push(...intraSubgraphLinks);
-        intraSubgraphCount = intraSubgraphLinks.length;
-      }
-    }
-
-    // 2. Extract inter-subgraph control links from SubgraphPairDataChunk
-    const subgraphPairChunk = parsedAcdb.getChunk<SubgraphPairDataChunk>(
-      PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA,
-    );
-
-    if (subgraphPairChunk) {
-      for (const pair of subgraphPairChunk.subgraphPairs) {
-        if (pair.controlLinks && pair.controlLinks.length > 0) {
-          allControlLinkProperties.push(...pair.controlLinks);
-          interSubgraphCount += pair.controlLinks.length;
-        }
-      }
-    }
-
-    // 3. Check if we have any control links to process
-    if (allControlLinkProperties.length === 0) {
-      return {
-        controlLinks: [],
-        controlPortIntents: new Map(),
-      };
-    }
-
-    // 4. Build domain control links from all sources with system IDs assigned and extract intents
-    const result = await this.controlLinkBuilder.buildControlLinks(
-      allControlLinkProperties,
-      fileSystemId,
-    );
-
-    this.logger?.logInfo({
-      eventName: 'acdb_control_links_complete',
-      description: `Successfully built ${result.controlLinks.length} control links from ACDB (${intraSubgraphCount} intra-subgraph, ${interSubgraphCount} inter-subgraph), extracted intents for ${result.controlPortIntents.size} control ports`,
+      description: `Successfully built ${result.candidates.length} data links from ACDB (${intraSubgraphCount} intra-subgraph, ${interSubgraphCount} inter-subgraph)`,
       component: 'EntityBuilderService',
       tag: 'acdb-processing',
     });
 
     return result;
+  }
+
+  /**
+   * Build control link candidates from ACDB data with system IDs assigned.
+   * Each record keeps where it was stored (design §9, "Link candidates and
+   * the link rule step"): a subgraph's link property (origin SUBGRAPH) or
+   * the SG-pair data (origin SUBGRAPH_PAIR).
+   */
+  async buildControlLinks(
+    parsedAcdb: ParsedAcdb,
+    fileSystemId: number,
+  ): Promise<ControlLinkBuildResult> {
+    // 1. Control links from each subgraph's link property, then from the SG-pair data, in file order
+    const subgraphRecords = this.controlLinkRecordsInSubgraphs(parsedAcdb);
+    const pairRecords = this.controlLinkRecordsInSgPairs(parsedAcdb);
+    const records = [...subgraphRecords, ...pairRecords];
+    const intraSubgraphCount = subgraphRecords.length;
+    const interSubgraphCount = pairRecords.length;
+
+    // 2. Check if we have any control links to process
+    if (records.length === 0) {
+      return {
+        candidates: [],
+        controlPortIntents: new Map(),
+        uploadIssueFacts: [],
+      };
+    }
+
+    // 3. Build one candidate per link with system IDs assigned and extract intents
+    const result = await this.controlLinkBuilder.buildControlLinks(
+      records,
+      fileSystemId,
+    );
+
+    this.logger?.logInfo({
+      eventName: 'acdb_control_links_complete',
+      description: `Successfully built ${result.candidates.length} control links from ACDB (${intraSubgraphCount} intra-subgraph, ${interSubgraphCount} inter-subgraph), extracted intents for ${result.controlPortIntents.size} control ports`,
+      component: 'EntityBuilderService',
+      tag: 'acdb-processing',
+    });
+
+    return result;
+  }
+
+  /** Control link records from each subgraph's link property (origin SUBGRAPH), in file order. */
+  private controlLinkRecordsInSubgraphs(
+    parsedAcdb: ParsedAcdb,
+  ): ControlLinkRecord[] {
+    const records: ControlLinkRecord[] = [];
+    const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
+      PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
+    );
+    for (const entry of subgraphDataChunk?.subgraphData ?? []) {
+      const properties = entry.spfProperties.controlLinks?.controlLinks ?? [];
+      if (properties.length === 0) continue;
+      const subgraphSystemId = this.foreignKeyMapper.getSubgraphSystemId(
+        asNaturalId(entry.subgraphId),
+      );
+      for (const property of properties) {
+        records.push({
+          property,
+          copy: {
+            origin: LINK_RECORD_ORIGIN.Subgraph,
+            subgraphSystemId,
+            isInterGraph: property.isInterGraph,
+          },
+        });
+      }
+    }
+    return records;
+  }
+
+  /** Control link records from the SG-pair data (origin SUBGRAPH_PAIR), in file order. */
+  private controlLinkRecordsInSgPairs(
+    parsedAcdb: ParsedAcdb,
+  ): ControlLinkRecord[] {
+    const records: ControlLinkRecord[] = [];
+    const subgraphPairChunk = parsedAcdb.getChunk<SubgraphPairDataChunk>(
+      PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA,
+    );
+    for (const pair of subgraphPairChunk?.subgraphPairs ?? []) {
+      if (!pair.controlLinks || pair.controlLinks.length === 0) continue;
+      const pairSourceSubgraphSystemId =
+        this.foreignKeyMapper.getSubgraphSystemId(
+          asNaturalId(pair.sourceSubgraphId),
+        );
+      const pairDestSubgraphSystemId =
+        this.foreignKeyMapper.getSubgraphSystemId(
+          asNaturalId(pair.destinationSubgraphId),
+        );
+      for (const property of pair.controlLinks) {
+        records.push({
+          property,
+          copy: {
+            origin: LINK_RECORD_ORIGIN.SubgraphPair,
+            pairSourceSubgraphSystemId,
+            pairDestSubgraphSystemId,
+            isInterGraph: false,
+          },
+        });
+      }
+    }
+    return records;
   }
 
   /**

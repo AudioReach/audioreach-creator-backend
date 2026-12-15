@@ -71,6 +71,7 @@ export function createMockForeignKeyMapper(): jest.Mocked<ForeignKeyMapper> {
     // SPF Module mappings
     addSpfModuleMapping: jest.fn(),
     getSpfModuleSystemId: jest.fn(),
+    getSpfModuleRef: jest.fn(),
 
     // Subsystem mappings
     addSubsystemMapping: jest.fn(),
@@ -104,6 +105,9 @@ export function createMockForeignKeyMapper(): jest.Mocked<ForeignKeyMapper> {
     getOutputPortSystemId: jest.fn(),
     getModuleControlPortSystemIds: jest.fn(),
     getControlPortSystemId: jest.fn(),
+    getSourceDataPortRef: jest.fn(),
+    getDestinationDataPortRef: jest.fn(),
+    getControlPortRef: jest.fn(),
 
     // Link mappings
     addDataLinkMapping: jest.fn(),

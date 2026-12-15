@@ -8,6 +8,12 @@ import {
   type PortIoType,
 } from '../../../../domain/entities/common/enums/port-io-type.js';
 import type {
+  EntityIdentityMap,
+  EntityRef,
+  LinkEndpoint,
+} from '../../../../domain/identity/entity-identity.js';
+import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
+import type {
   NaturalId,
   SystemId,
 } from '../../../../shared/types/branded-ids.js';
@@ -48,6 +54,11 @@ export class ForeignKeyMapper {
   private propertyDefinitionMap = new Map<NaturalId, SystemId>();
   private containerTypeMappings = new Map<NaturalId, SystemId>();
   private spfModuleMappings = new Map<NaturalId, SystemId>();
+  /** Identity (alias, definition name, instance ID) of each mapped module instance, for issue refs (design §5.8). */
+  private spfModuleIdentities = new Map<
+    NaturalId,
+    EntityIdentityMap['SpfModule']
+  >();
   private subsystemMappings = new Map<NaturalId, SystemId>();
   private moduleInstanceSubgraphMappings = new Map<NaturalId, SystemId>();
   private moduleInstanceToDefinitionMappings = new Map<SystemId, SystemId>();
@@ -63,6 +74,8 @@ export class ForeignKeyMapper {
     SystemId,
     Map<NaturalId, SystemId>
   >();
+  /** Name of each mapped data or control port, by port systemId, for issue refs (design §5.8). */
+  private portNames = new Map<SystemId, string | null>();
   private dataLinkMappings = new Map<string, SystemId>();
   private controlLinkMappings = new Map<string, SystemId>();
   private tagDefinitionMappings = new Map<NaturalId, SystemId>();
@@ -612,15 +625,21 @@ export class ForeignKeyMapper {
   }
 
   /**
-   * Add a single SPF module mapping
+   * Add a single SPF module mapping, with the module's identity. The identity
+   * lets upload issues name the module without reading the DB (design §5.8).
    */
-  addSpfModuleMapping(instanceNaturalId: NaturalId, systemId: SystemId): void {
+  addSpfModuleMapping(
+    instanceNaturalId: NaturalId,
+    systemId: SystemId,
+    identity: EntityIdentityMap['SpfModule'],
+  ): void {
     if (this.spfModuleMappings.has(instanceNaturalId)) {
       throw new Error(
         `SPF module ${instanceNaturalId} already mapped to systemId ${this.spfModuleMappings.get(instanceNaturalId)}`,
       );
     }
     this.spfModuleMappings.set(instanceNaturalId, systemId);
+    this.spfModuleIdentities.set(instanceNaturalId, identity);
   }
 
   /**
@@ -628,6 +647,22 @@ export class ForeignKeyMapper {
    */
   getSpfModuleSystemId(instanceNaturalId: NaturalId): SystemId | undefined {
     return this.spfModuleMappings.get(instanceNaturalId);
+  }
+
+  /**
+   * Get the ref of a module instance, with its identity set, or undefined if
+   * the instance is not mapped. Used by the link builders to name a module in
+   * an upload issue (design §9.1 Step 1, §9.3).
+   */
+  getSpfModuleRef(
+    instanceNaturalId: NaturalId,
+  ): EntityRef<'SpfModule'> | undefined {
+    const systemId = this.spfModuleMappings.get(instanceNaturalId);
+    const identity = this.spfModuleIdentities.get(instanceNaturalId);
+    if (systemId === undefined || identity === undefined) {
+      return undefined;
+    }
+    return {entityType: ENTITY_TYPE.SpfModule, systemId, identity};
   }
 
   addSubsystemMapping(subsystemNaturalId: NaturalId, systemId: SystemId): void {
@@ -691,13 +726,15 @@ export class ForeignKeyMapper {
   }
 
   /**
-   * Add a data port mapping for a module
+   * Add a data port mapping for a module, with the port's name. The name lets
+   * upload issues name the port without reading the DB (design §5.8).
    */
   addDataPortMapping(
     moduleSystemId: SystemId,
     portNaturalId: NaturalId,
     portSystemId: SystemId,
     portIoType: PortIoType,
+    portName: string | null,
   ): void {
     if (portIoType === PORT_IO_TYPE.Input) {
       if (!this.moduleInputPortMappings.has(moduleSystemId)) {
@@ -722,15 +759,18 @@ export class ForeignKeyMapper {
       }
       portMap.set(portNaturalId, portSystemId);
     }
+    this.portNames.set(portSystemId, portName);
   }
 
   /**
-   * Add a control port mapping for a module
+   * Add a control port mapping for a module, with the port's name. The name
+   * lets upload issues name the port without reading the DB (design §5.8).
    */
   addControlPortMapping(
     moduleSystemId: SystemId,
     portNaturalId: NaturalId,
     portSystemId: SystemId,
+    portName: string | null,
   ): void {
     if (!this.moduleControlPortMappings.has(moduleSystemId)) {
       this.moduleControlPortMappings.set(moduleSystemId, new Map());
@@ -742,6 +782,7 @@ export class ForeignKeyMapper {
       );
     }
     portMap.set(portNaturalId, portSystemId);
+    this.portNames.set(portSystemId, portName);
   }
 
   /**
@@ -805,6 +846,104 @@ export class ForeignKeyMapper {
   ): SystemId | undefined {
     const portMap = this.moduleControlPortMappings.get(moduleSystemId);
     return portMap?.get(portNaturalId);
+  }
+
+  /**
+   * Get the ref of a module instance's output port, the source end of a data
+   * link (design §9.1 Step 2). Its identity names the port with its module.
+   * Undefined if the module instance or the port is not mapped.
+   */
+  getSourceDataPortRef(
+    instanceNaturalId: NaturalId,
+    portNaturalId: NaturalId,
+  ): EntityRef<'DataPort'> | undefined {
+    const found = this.findPort(
+      instanceNaturalId,
+      portNaturalId,
+      this.moduleOutputPortMappings,
+    );
+    return found
+      ? {
+          entityType: ENTITY_TYPE.DataPort,
+          systemId: found.portSystemId,
+          identity: this.endpointOf(found, portNaturalId),
+        }
+      : undefined;
+  }
+
+  /**
+   * Get the ref of a module instance's input port, the destination end of a
+   * data link (design §9.1 Step 2). Its identity names the port with its
+   * module. Undefined if the module instance or the port is not mapped.
+   */
+  getDestinationDataPortRef(
+    instanceNaturalId: NaturalId,
+    portNaturalId: NaturalId,
+  ): EntityRef<'DataPort'> | undefined {
+    const found = this.findPort(
+      instanceNaturalId,
+      portNaturalId,
+      this.moduleInputPortMappings,
+    );
+    return found
+      ? {
+          entityType: ENTITY_TYPE.DataPort,
+          systemId: found.portSystemId,
+          identity: this.endpointOf(found, portNaturalId),
+        }
+      : undefined;
+  }
+
+  /**
+   * Get the ref of a module instance's control port, one end of a control
+   * link (design §9.3). Its identity names the port with its module.
+   * Undefined if the module instance or the port is not mapped.
+   */
+  getControlPortRef(
+    instanceNaturalId: NaturalId,
+    portNaturalId: NaturalId,
+  ): EntityRef<'ControlPort'> | undefined {
+    const found = this.findPort(
+      instanceNaturalId,
+      portNaturalId,
+      this.moduleControlPortMappings,
+    );
+    return found
+      ? {
+          entityType: ENTITY_TYPE.ControlPort,
+          systemId: found.portSystemId,
+          identity: this.endpointOf(found, portNaturalId),
+        }
+      : undefined;
+  }
+
+  /** The module ref and port systemId of one port, or undefined if either is not mapped. */
+  private findPort(
+    instanceNaturalId: NaturalId,
+    portNaturalId: NaturalId,
+    portMappings: Map<SystemId, Map<NaturalId, SystemId>>,
+  ): {node: EntityRef<'SpfModule'>; portSystemId: SystemId} | undefined {
+    const moduleSystemId = this.spfModuleMappings.get(instanceNaturalId);
+    const node = this.getSpfModuleRef(instanceNaturalId);
+    if (moduleSystemId === undefined || node === undefined) {
+      return undefined;
+    }
+    const portSystemId = portMappings.get(moduleSystemId)?.get(portNaturalId);
+    return portSystemId === undefined ? undefined : {node, portSystemId};
+  }
+
+  /** The `LinkEndpoint` identity of a found port: its module and its name and natural ID. */
+  private endpointOf(
+    found: {node: EntityRef<'SpfModule'>; portSystemId: SystemId},
+    portNaturalId: NaturalId,
+  ): LinkEndpoint {
+    return {
+      node: found.node,
+      port: {
+        name: this.portNames.get(found.portSystemId) ?? null,
+        naturalId: portNaturalId,
+      },
+    };
   }
 
   /**
@@ -896,11 +1035,13 @@ export class ForeignKeyMapper {
     this.containerTypeMappings.clear();
     this.propertyDefinitionMap.clear();
     this.spfModuleMappings.clear();
+    this.spfModuleIdentities.clear();
     this.moduleInstanceSubgraphMappings.clear();
     this.moduleInstanceToDefinitionMappings.clear();
     this.moduleInputPortMappings.clear();
     this.moduleOutputPortMappings.clear();
     this.moduleControlPortMappings.clear();
+    this.portNames.clear();
     this.dataLinkMappings.clear();
     this.controlLinkMappings.clear();
     this.tagDefinitionMappings.clear();

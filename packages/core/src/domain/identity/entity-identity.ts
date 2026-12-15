@@ -124,3 +124,12 @@ export type IdentifiedEntityRef<T extends keyof EntityIdentityMap> = {
     readonly identity: IdentityFor<K>;
   };
 }[T];
+
+/** A reference to a module instance (design §9: `SpfModuleRef`). */
+export type SpfModuleRef = EntityRef<typeof ENTITY_TYPE.SpfModule>;
+
+/** A reference to a data port; its identity names the port and its module (design §9: `DataPortRef`). */
+export type DataPortRef = EntityRef<typeof ENTITY_TYPE.DataPort>;
+
+/** A reference to a control port; its identity names the port and its module (design §9: `ControlPortRef`). */
+export type ControlPortRef = EntityRef<typeof ENTITY_TYPE.ControlPort>;

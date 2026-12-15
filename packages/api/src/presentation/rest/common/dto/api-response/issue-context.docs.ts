@@ -92,6 +92,28 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:
     'property: ContainerPropertyDefinition',
+  [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]:
+    'params: instanceId (number), moduleId (number), processorId (number), ' +
+    'uploadIssueKey (string); fix options: RESOLVE',
+  [ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND]:
+    'relatedEntities (all optional; at most one per end): sourcePort or ' +
+    'sourceModule, destinationPort or destinationModule; ' +
+    'params: sourceInstanceId, sourcePortId, destinationInstanceId, ' +
+    'destinationPortId (number, each optional: an instance ID when that ' +
+    'module was not found, a port ID when the end is named by its module), ' +
+    'missing (string, comma-separated: ' +
+    'SOURCE_MODULE, DESTINATION_MODULE, SOURCE_PORT, DESTINATION_PORT, ' +
+    'SOURCE_SUBGRAPH, DESTINATION_SUBGRAPH), uploadIssueKey (string); ' +
+    'fix options: RESOLVE',
+  [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]:
+    'relatedEntities (all optional; at most one per peer): peer1Port or ' +
+    'peer1Module, peer2Port or peer2Module; ' +
+    'params: peer1InstanceId, peer1PortId, peer2InstanceId, peer2PortId ' +
+    '(number, each optional: an instance ID when that module was not found, ' +
+    'a port ID when the peer is named by its module), ' +
+    'missing (string, comma-separated: PEER1_MODULE, ' +
+    'PEER2_MODULE, PEER1_PORT, PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH), ' +
+    'uploadIssueKey (string); fix options: RESOLVE',
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]: INSERT_FAILURE_DOCS,

@@ -1328,6 +1328,8 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
+    // ARC-MOD-001 facts (§7.1)
+    this.uploadIssueFacts.push(...result.uploadIssueFacts);
 
     // Store built entities for reviewed-at collection
     this.builtSpfModules = result.entities;
@@ -1521,11 +1523,16 @@ export class UploadFileOrchestrator {
 
   private async buildDataLinks(): Promise<DataLink[]> {
     this.profiler?.start(PROFILER_OPERATIONS.DATA_LINK_BUILDING);
-    const dataLinks = await this.builderService.buildDataLinks(
-      this.parsedAcdb!,
-      this.currentFileSystemId,
-      this.parsedAwsp!,
-    );
+    const {candidates, uploadIssueFacts} =
+      await this.builderService.buildDataLinks(
+        this.parsedAcdb!,
+        this.currentFileSystemId,
+        this.parsedAwsp!,
+      );
+    // ARC-LINK-002 facts from the builder (§9.1); stored with the other upload issues (§5.9.2)
+    this.uploadIssueFacts.push(...uploadIssueFacts);
+    // Upload rules on candidates come in the link rule step chapter; for now every candidate's link is kept
+    const dataLinks = candidates.map(candidate => candidate.link);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.DATA_LINK_BUILDING),
       dataLinks.length,
@@ -1545,14 +1552,17 @@ export class UploadFileOrchestrator {
       this.parsedAcdb!,
       this.currentFileSystemId,
     );
+    // ARC-LINK-004 facts (§9.3); the link rule chapter runs the upload rules on the candidates
+    this.uploadIssueFacts.push(...result.uploadIssueFacts);
+    const controlLinks = result.candidates.map(candidate => candidate.link);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.CONTROL_LINK_BUILDING),
-      result.controlLinks.length,
+      controlLinks.length,
     );
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_BUILD),
     );
-    return result;
+    return {controlLinks, controlPortIntents: result.controlPortIntents};
   }
 
   private async insertSubsystems(

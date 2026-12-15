@@ -9,6 +9,7 @@ import {
   asNaturalId,
   asSystemId,
 } from '../../../../../../src/shared/types/branded-ids.js';
+import {PORT_IO_TYPE} from '../../../../../../src/domain/entities/common/enums/port-io-type.js';
 
 describe('ForeignKeyMapper', () => {
   let mapper: ForeignKeyMapper;
@@ -636,6 +637,148 @@ describe('ForeignKeyMapper', () => {
       expect(() =>
         mapper.addSubsystemMapping(asNaturalId(0xf0100001), asSystemId(99)),
       ).toThrow();
+    });
+  });
+
+  describe('SPF module refs', () => {
+    it('returns the module ref with the identity stored with the mapping', () => {
+      mapper.addSpfModuleMapping(asNaturalId(0x1001), asSystemId(0x5001), {
+        alias: 'Mixer',
+        definitionName: 'MFC',
+        naturalId: 0x1001,
+      });
+
+      expect(mapper.getSpfModuleRef(asNaturalId(0x1001))).toEqual({
+        entityType: 'SpfModule',
+        systemId: 0x5001,
+        identity: {alias: 'Mixer', definitionName: 'MFC', naturalId: 0x1001},
+      });
+    });
+
+    it('returns undefined for a module instance that is not mapped', () => {
+      expect(mapper.getSpfModuleRef(asNaturalId(0x1009))).toBeUndefined();
+    });
+
+    it('forgets the identity on clear()', () => {
+      mapper.addSpfModuleMapping(asNaturalId(0x1001), asSystemId(0x5001), {
+        definitionName: 'Gain',
+        naturalId: 0x1001,
+      });
+
+      mapper.clear();
+
+      expect(mapper.getSpfModuleRef(asNaturalId(0x1001))).toBeUndefined();
+    });
+  });
+
+  describe('port refs', () => {
+    const MODULE_INSTANCE = asNaturalId(0x1001);
+    const MODULE_SYSTEM_ID = asSystemId(0x5001);
+    const PORT = asNaturalId(1);
+    const moduleRef = {
+      entityType: 'SpfModule',
+      systemId: 0x5001,
+      identity: {definitionName: 'Gain', naturalId: 0x1001},
+    };
+
+    beforeEach(() => {
+      mapper.addSpfModuleMapping(MODULE_INSTANCE, MODULE_SYSTEM_ID, {
+        definitionName: 'Gain',
+        naturalId: 0x1001,
+      });
+      // An output port and an input port with the same natural ID
+      mapper.addDataPortMapping(
+        MODULE_SYSTEM_ID,
+        PORT,
+        asSystemId(0x6001),
+        PORT_IO_TYPE.Output,
+        'out',
+      );
+      mapper.addDataPortMapping(
+        MODULE_SYSTEM_ID,
+        PORT,
+        asSystemId(0x6002),
+        PORT_IO_TYPE.Input,
+        null,
+      );
+      mapper.addControlPortMapping(
+        MODULE_SYSTEM_ID,
+        asNaturalId(0x10),
+        asSystemId(0x7001),
+        'ctrl',
+      );
+    });
+
+    it('returns the output port as the source port, named with its module', () => {
+      expect(mapper.getSourceDataPortRef(MODULE_INSTANCE, PORT)).toEqual({
+        entityType: 'DataPort',
+        systemId: 0x6001,
+        identity: {node: moduleRef, port: {name: 'out', naturalId: 1}},
+      });
+    });
+
+    it('returns the input port as the destination port, keeping a null name', () => {
+      expect(mapper.getDestinationDataPortRef(MODULE_INSTANCE, PORT)).toEqual({
+        entityType: 'DataPort',
+        systemId: 0x6002,
+        identity: {node: moduleRef, port: {name: null, naturalId: 1}},
+      });
+    });
+
+    it('does not return an input port as a source port', () => {
+      mapper.addDataPortMapping(
+        MODULE_SYSTEM_ID,
+        asNaturalId(2),
+        asSystemId(0x6003),
+        PORT_IO_TYPE.Input,
+        'in2',
+      );
+
+      expect(
+        mapper.getSourceDataPortRef(MODULE_INSTANCE, asNaturalId(2)),
+      ).toBeUndefined();
+      expect(
+        mapper.getDestinationDataPortRef(MODULE_INSTANCE, asNaturalId(2))
+          ?.systemId,
+      ).toBe(0x6003);
+    });
+
+    it('returns the control port, named with its module', () => {
+      expect(
+        mapper.getControlPortRef(MODULE_INSTANCE, asNaturalId(0x10)),
+      ).toEqual({
+        entityType: 'ControlPort',
+        systemId: 0x7001,
+        identity: {node: moduleRef, port: {name: 'ctrl', naturalId: 0x10}},
+      });
+    });
+
+    it('returns undefined for each port getter when the module instance is not mapped', () => {
+      const unknownInstance = asNaturalId(0x1009);
+
+      expect(
+        mapper.getSourceDataPortRef(unknownInstance, PORT),
+      ).toBeUndefined();
+      expect(
+        mapper.getDestinationDataPortRef(unknownInstance, PORT),
+      ).toBeUndefined();
+      expect(
+        mapper.getControlPortRef(unknownInstance, asNaturalId(0x10)),
+      ).toBeUndefined();
+    });
+
+    it('returns undefined for each port getter when the port is not mapped on a found module', () => {
+      const unknownPort = asNaturalId(9);
+
+      expect(
+        mapper.getSourceDataPortRef(MODULE_INSTANCE, unknownPort),
+      ).toBeUndefined();
+      expect(
+        mapper.getDestinationDataPortRef(MODULE_INSTANCE, unknownPort),
+      ).toBeUndefined();
+      expect(
+        mapper.getControlPortRef(MODULE_INSTANCE, unknownPort),
+      ).toBeUndefined();
     });
   });
 });

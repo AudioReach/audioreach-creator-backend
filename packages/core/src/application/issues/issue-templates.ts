@@ -7,6 +7,10 @@ import type {
   IssueContextMap,
   IssueFactCode,
 } from '../../domain/issues/issue-context-map.js';
+import {
+  CONTROL_LINK_ENDPOINT_PART,
+  DATA_LINK_ENDPOINT_PART,
+} from '../../domain/validation/upload/upload-build-issue.factory.js';
 import {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
 import {BinaryUtils} from '../../shared/utilities/binary-utils.js';
 import {
@@ -193,6 +197,173 @@ function resolveInsertFailure(noun: string): {readonly RESOLVE: () => string} {
     RESOLVE: () =>
       `Accept that this ${noun} is not loaded and remove the issue.`,
   };
+}
+
+/** A file ID in hex, e.g. `0x00001001`. */
+function hexId(value: number): string {
+  return BinaryUtils.toHexString(value);
+}
+
+/**
+ * A file ID from an upload link issue's `params`, in hex. The factory sets
+ * every ID the template reads; `unknown` is shown only for a fact that was
+ * not built by its factory.
+ */
+function fileId(value: number | undefined): string {
+  return value === undefined ? 'unknown' : hexId(value);
+}
+
+/** What an upload link issue knows about one end of the link (§9.1, §9.3). */
+interface LinkEnd {
+  /** The end's port, named with its module; set when the module and port were found. */
+  readonly port: RenderedEntityRef | undefined;
+  /** The end's module; set when it was found and `port` is not set. */
+  readonly module: RenderedEntityRef | undefined;
+  /** The module instance ID from the file; set when the module was not found. */
+  readonly instanceId: number | undefined;
+  /** The port ID from the file; set when `module` is set. */
+  readonly portId: number | undefined;
+}
+
+/**
+ * Names one end of a link by the most specific name the issue has: the
+ * port; else the module and the port ID; else the instance ID.
+ */
+function linkEndText(end: LinkEnd): string {
+  if (end.port) return end.port.displayName;
+  if (end.module) return `${end.module.displayName} port ${fileId(end.portId)}`;
+  return `module instance ${fileId(end.instanceId)}`;
+}
+
+/** The module of one link end: its display name, else `module instance 0x…`. */
+function linkEndModule(end: LinkEnd): string {
+  return end.module?.displayName ?? `module instance ${fileId(end.instanceId)}`;
+}
+
+/** The part of a link end that a missing-part word names. */
+type LinkEndPart = 'MODULE' | 'PORT' | 'SUBGRAPH';
+
+/**
+ * The text of one missing part of a link end. The word says whether the
+ * module was found: `MODULE` means it was not, so it is named by its
+ * instance ID; `PORT` and `SUBGRAPH` mean it was, so it is named by its
+ * display name.
+ */
+function missingPartText(part: LinkEndPart, end: LinkEnd): string {
+  switch (part) {
+    case 'MODULE':
+      return `module instance ${fileId(end.instanceId)}`;
+    case 'PORT':
+      return `port ${fileId(end.portId)} on ${linkEndModule(end)}`;
+    case 'SUBGRAPH':
+      return `subgraph of ${linkEndModule(end)}`;
+  }
+}
+
+/**
+ * Turns `params.missing` into text: each comma-separated word through
+ * `textOf`, joined as `a`, `a and b`, or `a, b and c`.
+ */
+function describeMissing(
+  missing: string,
+  textOf: (word: string) => string,
+): string {
+  return joinWithAnd(
+    missing
+      .split(',')
+      .filter(word => word !== '')
+      .map(word => textOf(word)),
+  );
+}
+
+/** The two ends of an ARC-LINK-002 issue. */
+function dataLinkEnds(
+  issue: IssueDraft<typeof ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND>,
+): {readonly source: LinkEnd; readonly destination: LinkEnd} {
+  const {relatedEntities, params} = issue;
+  return {
+    source: {
+      port: relatedEntities.sourcePort,
+      module: relatedEntities.sourceModule,
+      instanceId: params.sourceInstanceId,
+      portId: params.sourcePortId,
+    },
+    destination: {
+      port: relatedEntities.destinationPort,
+      module: relatedEntities.destinationModule,
+      instanceId: params.destinationInstanceId,
+      portId: params.destinationPortId,
+    },
+  };
+}
+
+/** The text of one `DATA_LINK_ENDPOINT_PART` word; an unknown word is shown as it is. */
+function dataLinkMissingText(
+  word: string,
+  source: LinkEnd,
+  destination: LinkEnd,
+): string {
+  switch (word) {
+    case DATA_LINK_ENDPOINT_PART.SourceModule:
+      return missingPartText('MODULE', source);
+    case DATA_LINK_ENDPOINT_PART.SourcePort:
+      return missingPartText('PORT', source);
+    case DATA_LINK_ENDPOINT_PART.SourceSubgraph:
+      return missingPartText('SUBGRAPH', source);
+    case DATA_LINK_ENDPOINT_PART.DestinationModule:
+      return missingPartText('MODULE', destination);
+    case DATA_LINK_ENDPOINT_PART.DestinationPort:
+      return missingPartText('PORT', destination);
+    case DATA_LINK_ENDPOINT_PART.DestinationSubgraph:
+      return missingPartText('SUBGRAPH', destination);
+    default:
+      return word;
+  }
+}
+
+/** The two peers of an ARC-LINK-004 issue. */
+function controlLinkEnds(
+  issue: IssueDraft<typeof ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND>,
+): {readonly peer1: LinkEnd; readonly peer2: LinkEnd} {
+  const {relatedEntities, params} = issue;
+  return {
+    peer1: {
+      port: relatedEntities.peer1Port,
+      module: relatedEntities.peer1Module,
+      instanceId: params.peer1InstanceId,
+      portId: params.peer1PortId,
+    },
+    peer2: {
+      port: relatedEntities.peer2Port,
+      module: relatedEntities.peer2Module,
+      instanceId: params.peer2InstanceId,
+      portId: params.peer2PortId,
+    },
+  };
+}
+
+/** The text of one `CONTROL_LINK_ENDPOINT_PART` word; an unknown word is shown as it is. */
+function controlLinkMissingText(
+  word: string,
+  peer1: LinkEnd,
+  peer2: LinkEnd,
+): string {
+  switch (word) {
+    case CONTROL_LINK_ENDPOINT_PART.Peer1Module:
+      return missingPartText('MODULE', peer1);
+    case CONTROL_LINK_ENDPOINT_PART.Peer1Port:
+      return missingPartText('PORT', peer1);
+    case CONTROL_LINK_ENDPOINT_PART.Peer1Subgraph:
+      return missingPartText('SUBGRAPH', peer1);
+    case CONTROL_LINK_ENDPOINT_PART.Peer2Module:
+      return missingPartText('MODULE', peer2);
+    case CONTROL_LINK_ENDPOINT_PART.Peer2Port:
+      return missingPartText('PORT', peer2);
+    case CONTROL_LINK_ENDPOINT_PART.Peer2Subgraph:
+      return missingPartText('SUBGRAPH', peer2);
+    default:
+      return word;
+  }
 }
 
 /**
@@ -395,6 +566,33 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
     `The payload of ${name(issue.relatedEntities.property)} on ` +
     `${impacted(issue, 'a container')} does not parse.`,
 
+  [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]: issue =>
+    `Module instance ${hexId(issue.params.instanceId)} ` +
+    `(module ID ${hexId(issue.params.moduleId)}) was not loaded: its module ` +
+    `definition cannot be found for processor ${hexId(issue.params.processorId)}.`,
+
+  [ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND]: issue => {
+    const {source, destination} = dataLinkEnds(issue);
+    const missing = describeMissing(issue.params.missing, word =>
+      dataLinkMissingText(word, source, destination),
+    );
+    return (
+      `Data link from ${linkEndText(source)} to ${linkEndText(destination)} ` +
+      `was not loaded: ${missing} cannot be found.`
+    );
+  },
+
+  [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]: issue => {
+    const {peer1, peer2} = controlLinkEnds(issue);
+    const missing = describeMissing(issue.params.missing, word =>
+      controlLinkMissingText(word, peer1, peer2),
+    );
+    return (
+      `Control link between ${linkEndText(peer1)} and ${linkEndText(peer2)} ` +
+      `was not loaded: ${missing} cannot be found.`
+    );
+  },
+
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: insertFailureMessage('key'),
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: insertFailureMessage('tag'),
   [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]:
@@ -452,6 +650,18 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
   [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: {
     REMOVE_ZERO_CKV: ({relatedEntities: {module}}) =>
       `Remove the zero-key CKV entry from ${name(module)}.`,
+  },
+  [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]: {
+    RESOLVE: () =>
+      'Accept that this module is not loaded and remove the issue.',
+  },
+  [ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND]: {
+    RESOLVE: () =>
+      'Accept that this data link is not loaded and remove the issue.',
+  },
+  [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]: {
+    RESOLVE: () =>
+      'Accept that this control link is not loaded and remove the issue.',
   },
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: resolveInsertFailure('key'),
   [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: resolveInsertFailure('tag'),
