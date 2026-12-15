@@ -788,7 +788,7 @@ Every upload issue carries a key, `uploadIssueKey`. It is built from the code an
 
 **Where it is found.** In a builder, at the point where it cannot turn a record from the file into an entity, because something the record refers to cannot be found (for example a module definition, a module instance, a port, a subgraph). Today the builder drops such a record and only writes a log line, or adds a one-time general issue. Instead, it adds an issue fact to `uploadIssueFacts` and still skips the record.
 
-**How it names things.** The entity is never created, so it has no systemId and cannot be an entity reference: the fact has no `impactedEntity`. It names the record through `params`, using the file's own IDs (for example instance IDs, port IDs, a processor ID), and lists what is missing. A list is passed as a comma-separated list of fixed words that the template turns into text, because `params` values can only be strings or numbers (§5.8).
+**How it names things.** The entity is never created, so it has no systemId and cannot be an entity reference: the fact has no `impactedEntity`. Components that could not be found are named through `params` using the file's own IDs; components that were found are referenced in `relatedEntities` with `identity` set, per §5.8. What is missing is listed as a comma-separated list of fixed words that the template turns into text, because `params` values can only be strings or numbers (§5.8).
 
 **Key.** The code plus the record key of the record that could not be converted (§5.9.3).
 
@@ -868,10 +868,12 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
   | `NOT NULL constraint failed`, `CHECK constraint failed` | `INVALID_VALUE` |
   | anything else | `UNKNOWN` |
 
+  The driver puts its own code in front of the text, for example `SQLITE_CONSTRAINT: UNIQUE constraint failed: spf_modules.instance_id`. `classifyDbError` removes that prefix before it checks how the text starts.
+
 - Each insert step of an inserter knows which part it inserts. The step for the aggregate's own row reports no part. Each child step reports its `INSERT_FAILURE_PART` value. This replaces the free-text `entityLabel` of `RawFailure`.
 - `groupRawFailures` groups the failures by aggregate, as today, but keeps them as a list instead of joining them into text.
 
-The port types in `bulk-insert-result-types.ts` become:
+Persistence, core application code and domain code all use these types. Domain code may not import the application layer, so `INSERT_FAILURE_REASON` and `INSERT_FAILURE_PART` are defined in the domain file `domain/validation/insert-failures/insert-failure-reason.ts`, and the port file `bulk-insert-result-types.ts` re-exports them. `InsertRowFailure` and `BulkInsertError` are defined in the port file. The types become:
 
 ```typescript
 /** Why the DB refused a row. Set by the inserter with `classifyDbError()`. */
@@ -951,7 +953,7 @@ Examples:
 
 `0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
 
-**Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `insert_row_refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `insert_row_refused` line holds the detail.
+**Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `upload.insert_row.refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `upload.insert_row.refused` line holds the detail.
 
 **How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below and in the log, and is never shown in the message.
 
@@ -962,7 +964,7 @@ Examples:
 **Tests:**
 - Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text.
 - Persistence integration: a module with a duplicate CKV data row gives one `BulkInsertError` with `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}` and the DB text in `dbText`; a refused module node row gives a failure with no `part`.
-- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason`, `params.part` from the first failure, its key and `RESOLVE` fix, and no DB text in `params`. One `insert_row_refused` log line is written with the DB text of every failure.
+- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason`, `params.part` from the first failure, its key and `RESOLVE` fix, and no DB text in `params`. One `upload.insert_row.refused` log line is written with the DB text of every failure.
 - Core unit (templates): the message with a `part` and without one, and each reason phrase.
 
 #### 5.9.7 Fixing upload issues
@@ -1466,7 +1468,11 @@ export interface UploadDataLinkCandidate {
   link: DataLink;
   /** Every copy of this link in the file, in file order. Never empty. */
   copies: ReadonlyArray<LinkRecordCopy>;
-  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  /** The link's source port, with its identity (module and port). Names the link in issues. */
+  sourcePort: DataPortRef;
+  /** The link's destination port, with its identity (module and port). Names the link in issues. */
+  destinationPort: DataPortRef;
+  /** The file's own IDs for the link. Used in `uploadIssueKey`. */
   fileIds: {
     /** Source module instance ID from the file. */
     sourceInstanceId: number;
@@ -1485,7 +1491,11 @@ export interface UploadControlLinkCandidate {
   link: ControlLink;
   /** Every copy of this link in the file, in file order. Never empty. */
   copies: ReadonlyArray<LinkRecordCopy>;
-  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  /** Peer 1's control port, with its identity (module and port). Names the link in issues. */
+  peer1Port: ControlPortRef;
+  /** Peer 2's control port, with its identity (module and port). Names the link in issues. */
+  peer2Port: ControlPortRef;
+  /** The file's own IDs for the link. Used in `uploadIssueKey`. */
   fileIds: {
     /** Peer 1 module instance ID from the file. */
     peer1InstanceId: number;
@@ -1498,6 +1508,8 @@ export interface UploadControlLinkCandidate {
   };
 }
 ```
+
+A candidate is built only when both ends were found (§9.1, §9.3), so its two port references are always set. The builder takes them from the `ForeignKeyMapper` getters it already calls for the endpoint checks.
 
 **What a held-back link is kept out of:**
 - Held-back links are not passed to `completeSubsystems()`, not inserted, and not passed to `buildAndInsertUsecases()`. Use cases get their SG-pairs from the file's use-case data, not from the links; the links only feed `computeUsecaseType()`.
@@ -1519,10 +1531,12 @@ The create checks apply to a fix as to the same link added by hand. For example,
 
 E2E: fix an ARC-LINK-003 issue with `POST /upload-issues/fix` and the "keep as SG-pair link" option → the issue is gone from `POST /validate`, the link exists in `data_links` with `linkType NORMAL`, and no session is active.
 
-**Link upload issue facts.** Upload link issues (types 1 and 2) are rendered at upload without DB reads (§5.8), so they name a link by the file's own IDs, in `params`:
-- data link: `sourceInstanceId`, `sourcePortId`, `destinationInstanceId`, `destinationPortId`;
-- control link: `peer1InstanceId`, `peer1PortId`, `peer2InstanceId`, `peer2PortId`;
-- every type 1 and type 2 link code also has `uploadIssueKey` (§5.9.3), and codes that cover both kinds of link have `linkKind: 'DATA' | 'CONTROL'`.
+**Link upload issue facts.** Upload link issues (types 1 and 2) are rendered at upload without DB reads (§5.8). The link itself is never in the DB, so it has no reference; it is named by its ends:
+- type 1 (ARC-LINK-002, ARC-LINK-004): an end that was found is a reference in `relatedEntities`, and an end that was not found is named by the file's own IDs in `params`, as §9.1 and §9.3 describe;
+- type 2 (ARC-LINK-003, 006, 007, 013): both ends were found, so the link is named by its two port references in `relatedEntities` — `sourcePort` and `destinationPort` for a data link, `peer1Port` and `peer2Port` for a control link — taken from the candidate. Their `params` have no file IDs;
+- every type 1 and type 2 link code also has `uploadIssueKey` (§5.9.3), built from the file IDs, and codes that cover both kinds of link have `linkKind: 'DATA' | 'CONTROL'`.
+
+In type 2 messages the link is written as `from ${sourcePort.displayName} to ${destinationPort.displayName}` for a data link and `between ${peer1Port.displayName} and ${peer2Port.displayName}` for a control link.
 
 `params` values can only be strings or numbers, so a list of things is passed as a comma-separated list of fixed words (for example `missing: 'SOURCE_MODULE,DESTINATION_PORT'`), and the template turns each word into text. The producer still writes no text.
 
@@ -1573,20 +1587,34 @@ No issue reaches the user today. A rule would never see the link, because no ent
 ```
 missing = []   // fixed words naming what cannot be found; the template turns them into text
 
-// Step 1: modules
-if source module instance not found:      missing.push('SOURCE_MODULE')
-if destination module instance not found: missing.push('DESTINATION_MODULE')
+// Step 1: modules — use getSpfModuleRef to get a full EntityRef with identity
+sourceModuleRef = foreignKeyMapper.getSpfModuleRef(sourceInstanceNaturalId)   // undefined if not found
+destModuleRef   = foreignKeyMapper.getSpfModuleRef(destInstanceNaturalId)     // undefined if not found
 
-// Step 2: ports — only for a module that was found (a port is looked up on its module)
-if source module found and source port not found:           missing.push('SOURCE_PORT')
-if destination module found and destination port not found: missing.push('DESTINATION_PORT')
+if !sourceModuleRef: missing.push('SOURCE_MODULE')
+if !destModuleRef:   missing.push('DESTINATION_MODULE')
+
+// Step 2: ports — only for a module that was found; use getSourceDataPortRef / getDestinationDataPortRef
+sourcePortRef = undefined
+destPortRef   = undefined
+if sourceModuleRef:
+  sourcePortRef = foreignKeyMapper.getSourceDataPortRef(sourceInstanceNaturalId, sourcePortNaturalId)
+  if !sourcePortRef: missing.push('SOURCE_PORT')
+if destModuleRef:
+  destPortRef = foreignKeyMapper.getDestinationDataPortRef(destInstanceNaturalId, destPortNaturalId)
+  if !destPortRef: missing.push('DESTINATION_PORT')
 
 // Step 3: subgraphs — only for a module that was found
-if source module found and its subgraph not found:      missing.push('SOURCE_SUBGRAPH')
-if destination module found and its subgraph not found: missing.push('DESTINATION_SUBGRAPH')
+if sourceModuleRef and its subgraph not found: missing.push('SOURCE_SUBGRAPH')
+if destModuleRef   and its subgraph not found: missing.push('DESTINATION_SUBGRAPH')
+
+// Step 4: name an endpoint whose subgraph is missing by its module, so the text can say "subgraph of <module>"
+if 'SOURCE_SUBGRAPH' in missing:      sourcePortRef = undefined
+if 'DESTINATION_SUBGRAPH' in missing: destPortRef   = undefined
 
 if missing is not empty:
-  uploadIssueFacts.push(newDataLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  uploadIssueFacts.push(newDataLinkEndpointNotFoundIssue(
+    fileIds, missing.join(','), { sourceModuleRef, sourcePortRef, destModuleRef, destPortRef }))
   keep the existing logWarn for each case
   return null   // no candidate is built
 ```
@@ -1601,17 +1629,38 @@ if missing is not empty:
 ```typescript
 // ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND = 'ARC-LINK-002'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {sourceInstanceId: number; sourcePortId: number; destinationInstanceId: number;
-//      destinationPortId: number; missing: string; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort?: DataPortRef; sourceModule?: SpfModuleRef;
+//       destinationPort?: DataPortRef; destinationModule?: SpfModuleRef },
+//     { sourceInstanceId?: number; sourcePortId?: number;
+//       destinationInstanceId?: number; destinationPortId?: number;
+//       missing: string; uploadIssueKey: string },
 //     {RESOLVE: Context}>
+// Per endpoint, at most one ref is set and at most one file ID stays in params (§5.8):
+//   module, port and subgraph found → portRef in relatedEntities; no file IDs in params
+//   module found, port not          → moduleRef in relatedEntities; portId in params
+//   module found, subgraph missing  → moduleRef in relatedEntities; portId in params (even if the port was found)
+//   module not found                → no ref; instanceId in params
 // missing: comma-separated words from SOURCE_MODULE, DESTINATION_MODULE, SOURCE_PORT,
 //   DESTINATION_PORT, SOURCE_SUBGRAPH, DESTINATION_SUBGRAPH
 {
   code: ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND,
   severity: ERROR,
   category: BLOCKING,
-  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-002', dataLinkRecordKey(fileIds)) },
+  relatedEntities: {
+    ...(sourcePortRef ? { sourcePort: sourcePortRef }
+        : sourceModuleRef ? { sourceModule: sourceModuleRef } : {}),
+    ...(destPortRef   ? { destinationPort: destPortRef }
+        : destModuleRef   ? { destinationModule: destModuleRef } : {}),
+  },
+  params: {
+    ...(sourceModuleRef ? {} : { sourceInstanceId }),
+    ...(sourceModuleRef && !sourcePortRef ? { sourcePortId } : {}),
+    ...(destModuleRef   ? {} : { destinationInstanceId }),
+    ...(destModuleRef   && !destPortRef   ? { destinationPortId } : {}),
+    missing,
+    uploadIssueKey: buildUploadIssueKey('ARC-LINK-002', dataLinkRecordKey(fileIds)),
+  },
   fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
                  commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
   // no impactedEntity: the link is never created, so it has no systemId
@@ -1619,18 +1668,33 @@ if missing is not empty:
 ```
 
 **Templates:**
-- Message: `Data link from module instance ${hex(sourceInstanceId)} port ${hex(sourcePortId)} to module instance ${hex(destinationInstanceId)} port ${hex(destinationPortId)} was not loaded: ${describeMissing(missing)} cannot be found.` — `describeMissing` turns each word into text, for example `SOURCE_PORT` → "port 0x… on module instance 0x…".
+- Message: `Data link from [sourceEndpoint] to [destinationEndpoint] was not loaded: ${describeMissing(missing, refs)} cannot be found.`
+
+  `sourceEndpoint` resolves to the most specific name available:
+  - `sourcePort` set → `sourcePort.displayName` (port and module named together via `LinkEndpoint` identity)
+  - `sourceModule` set → `${sourceModule.displayName} port ${hex(sourcePortId)}`
+  - neither → `module instance ${hex(sourceInstanceId)}`
+
+  `destinationEndpoint` follows the same pattern with `destinationPort`, `destinationModule`, `destinationInstanceId`, `destinationPortId`.
+
+  `describeMissing` uses refs when the missing word implies the module was found (which is deterministic from the word itself):
+  - `SOURCE_MODULE` → `module instance ${hex(sourceInstanceId)}`
+  - `SOURCE_PORT` → `port ${hex(sourcePortId)} on ${sourceModule.displayName}`
+  - `SOURCE_SUBGRAPH` → `subgraph of ${sourceModule.displayName}`
+  - same pattern for `DESTINATION_*` words
+
 - `RESOLVE`: `Accept that this data link is not loaded and remove the issue.`
 
 **Unit tests** (`DataLinkBuilder`):
 - Modules, ports and subgraphs all found → candidate built, no issue
-- Source module missing → no candidate, one issue naming the source module instance
-- Destination module missing → no candidate, one issue naming the destination module instance
-- Both modules missing → one issue naming both module instances; no port or subgraph entries
-- Source port missing (module found) → no candidate, one issue naming the port and its module instance
-- Destination port missing (module found) → no candidate, one issue naming the port and its module instance
-- Source module's subgraph missing → no candidate, one issue naming the subgraph of the source module instance
-- Source module missing and destination port missing → one issue naming both
+- Source module missing → no candidate, one issue: `sourceInstanceId` in params, no source ref; the message names the source as `module instance 0x…` with no port
+- Destination module missing → no candidate, one issue: `destinationInstanceId` in params, no destination ref
+- Both modules missing → one issue: both instance IDs in params, no refs
+- Source port missing (module found) → no candidate, one issue: `sourceModule` in `relatedEntities`, `sourcePortId` in params
+- Destination port missing (module found) → no candidate, one issue: `destinationModule` in `relatedEntities`, `destinationPortId` in params
+- Source module + source port both found, destination module missing → one issue: `sourcePort` in `relatedEntities`, `destinationInstanceId` in params
+- Source module and port found, subgraph missing → no candidate, one issue: `sourceModule` in `relatedEntities`, no `sourcePort`, `sourcePortId` in params, `SOURCE_SUBGRAPH` in missing
+- Source module missing and destination port missing → one issue: `sourceInstanceId` in params, `destinationModule` in `relatedEntities`, `destinationPortId` in params
 - Same link record twice in the input, endpoint missing → one issue
 
 **Upload test:** an upload with a data link whose module instance is not in the file returns one ARC-LINK-002 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
@@ -1662,18 +1726,22 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
     → emit issue
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand` with its peers, ports and `heapId`):
+**Issue fact** (§5.8; data link shown — a control link uses `peer1Port` / `peer2Port` and `CreateControlLinkCommand` with its peers, ports and `heapId`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR = 'ARC-LINK-003'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {linkKind: string; <the link's file IDs>; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort?: DataPortRef; destinationPort?: DataPortRef;
+//       peer1Port?: ControlPortRef; peer2Port?: ControlPortRef },
+//     {linkKind: string; uploadIssueKey: string},
 //     {KEEP_AS_DANGLING: Context; KEEP_AS_SG_PAIR: Context}>
+// linkKind 'DATA' → sourcePort and destinationPort are set; 'CONTROL' → peer1Port and peer2Port are set.
 {
   code: ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
   severity: ERROR,
   category: BLOCKING,
-  params: { linkKind: 'DATA', ...fileIds, uploadIssueKey },
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort },
+  params: { linkKind: 'DATA', uploadIssueKey },
   fixOptions: [
     { id: 'keep-as-dangling-link', kind: 'KEEP_AS_DANGLING', commandType: 'CreateDataLinkCommand',
       commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
@@ -1688,7 +1756,7 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 ```
 
 **Templates:**
-- Message: `${Data|Control} link ${the link, named by its file IDs} was not loaded: the file stores it both as a dangling link and as an SG-pair link. Choose which one to keep.`
+- Message: `${Data|Control} link ${the link, named by its two ports} was not loaded: the file stores it both as a dangling link and as an SG-pair link. Choose which one to keep.` — the link text is the type 2 form in "Link upload issue facts" (§9 intro).
 - `KEEP_AS_DANGLING`: `Keep it as a dangling link (subgraph level).`
 - `KEEP_AS_SG_PAIR`: `Keep it as an SG-pair link (use-case level).`
 
@@ -1697,9 +1765,9 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 **Unit tests:**
 - Normal dangling link (one copy in each of its two subgraphs) → no issue
 - SG-pair link only → no issue
-- Dangling data link copies plus an SG-pair copy → one issue with both fix options, linkTypes `INTER_USECASE` and `NORMAL`
+- Dangling data link copies plus an SG-pair copy → one issue with both fix options, linkTypes `INTER_USECASE` and `NORMAL`; `sourcePort` and `destinationPort` in `relatedEntities`, no file IDs in params
 - Same, with an EC data link → the SG-pair fix uses `EC`
-- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `CreateControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`
+- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `CreateControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`; `peer1Port` and `peer2Port` in `relatedEntities`
 
 **Upload test:** an upload with a dangling data link that is also in the SG-pair data returns one ARC-LINK-003 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` and "keep as SG-pair link" removes the issue, and the link exists with `linkType NORMAL`; no session is left open.
 
@@ -1735,25 +1803,39 @@ No issue reaches the user today. A rule would never see the link, because no ent
 ```
 missing = []   // fixed words naming what cannot be found; the template turns them into text
 
-// Step 1: modules
-if peer1 module instance not found: missing.push('PEER1_MODULE')
-if peer2 module instance not found: missing.push('PEER2_MODULE')
+// Step 1: modules — use getSpfModuleRef to get a full EntityRef with identity
+peer1ModuleRef = foreignKeyMapper.getSpfModuleRef(peer1InstanceNaturalId)   // undefined if not found
+peer2ModuleRef = foreignKeyMapper.getSpfModuleRef(peer2InstanceNaturalId)   // undefined if not found
 
-// Step 2: control ports — only for a module that was found (a port is looked up on its module)
-if peer1 module found and peer1 control port not found: missing.push('PEER1_PORT')
-if peer2 module found and peer2 control port not found: missing.push('PEER2_PORT')
+if !peer1ModuleRef: missing.push('PEER1_MODULE')
+if !peer2ModuleRef: missing.push('PEER2_MODULE')
+
+// Step 2: control ports — only for a module that was found; use getControlPortRef
+peer1PortRef = undefined
+peer2PortRef = undefined
+if peer1ModuleRef:
+  peer1PortRef = foreignKeyMapper.getControlPortRef(peer1InstanceNaturalId, peer1PortNaturalId)
+  if !peer1PortRef: missing.push('PEER1_PORT')
+if peer2ModuleRef:
+  peer2PortRef = foreignKeyMapper.getControlPortRef(peer2InstanceNaturalId, peer2PortNaturalId)
+  if !peer2PortRef: missing.push('PEER2_PORT')
 
 // Step 3: subgraphs — only for a module that was found
-if peer1 module found and its subgraph not found: missing.push('PEER1_SUBGRAPH')
-if peer2 module found and its subgraph not found: missing.push('PEER2_SUBGRAPH')
+if peer1ModuleRef and its subgraph not found: missing.push('PEER1_SUBGRAPH')
+if peer2ModuleRef and its subgraph not found: missing.push('PEER2_SUBGRAPH')
+
+// Step 4: name an endpoint whose subgraph is missing by its module, so the text can say "subgraph of <module>"
+if 'PEER1_SUBGRAPH' in missing: peer1PortRef = undefined
+if 'PEER2_SUBGRAPH' in missing: peer2PortRef = undefined
 
 if missing is not empty:
-  uploadIssueFacts.push(newControlLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  uploadIssueFacts.push(newControlLinkEndpointNotFoundIssue(
+    fileIds, missing.join(','), { peer1ModuleRef, peer1PortRef, peer2ModuleRef, peer2PortRef }))
   logWarn control_link_endpoint_not_found
   return null   // no candidate is built
 ```
 
-- The module and port checks call `foreignKeyMapper.getSpfModuleSystemId()` and `foreignKeyMapper.getControlPortSystemId()` directly instead of the throwing helpers, so a missing endpoint is told apart from other errors. Other errors caught by the `catch` in `processControlLinkProperty()` stay log-only.
+- The module and port checks call `foreignKeyMapper.getSpfModuleRef()` and `foreignKeyMapper.getControlPortRef()` directly instead of the throwing helpers, so a missing endpoint is told apart from other errors. Other errors caught by the `catch` in `processControlLinkProperty()` stay log-only.
 - All checks run before returning, so one issue lists everything that is missing for that link.
 - The builder groups records with the same peers and ports into one candidate (see "Link candidates and the link rule step" in the §9 intro) before converting, so a link stored twice gives one issue.
 
@@ -1763,17 +1845,38 @@ if missing is not empty:
 ```typescript
 // ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND = 'ARC-LINK-004'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {peer1InstanceId: number; peer1PortId: number; peer2InstanceId: number;
-//      peer2PortId: number; missing: string; uploadIssueKey: string},
+//   CodeContext<
+//     { peer1Port?: ControlPortRef; peer1Module?: SpfModuleRef;
+//       peer2Port?: ControlPortRef; peer2Module?: SpfModuleRef },
+//     { peer1InstanceId?: number; peer1PortId?: number;
+//       peer2InstanceId?: number; peer2PortId?: number;
+//       missing: string; uploadIssueKey: string },
 //     {RESOLVE: Context}>
+// Per endpoint, at most one ref is set and at most one file ID stays in params (§5.8):
+//   module, port and subgraph found → portRef in relatedEntities; no file IDs in params
+//   module found, port not          → moduleRef in relatedEntities; portId in params
+//   module found, subgraph missing  → moduleRef in relatedEntities; portId in params (even if the port was found)
+//   module not found                → no ref; instanceId in params
 // missing: comma-separated words from PEER1_MODULE, PEER2_MODULE, PEER1_PORT,
 //   PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH
 {
   code: ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND,
   severity: ERROR,
   category: BLOCKING,
-  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-004', controlLinkRecordKey(fileIds)) },
+  relatedEntities: {
+    ...(peer1PortRef ? { peer1Port: peer1PortRef }
+        : peer1ModuleRef ? { peer1Module: peer1ModuleRef } : {}),
+    ...(peer2PortRef ? { peer2Port: peer2PortRef }
+        : peer2ModuleRef ? { peer2Module: peer2ModuleRef } : {}),
+  },
+  params: {
+    ...(peer1ModuleRef ? {} : { peer1InstanceId }),
+    ...(peer1ModuleRef && !peer1PortRef ? { peer1PortId } : {}),
+    ...(peer2ModuleRef ? {} : { peer2InstanceId }),
+    ...(peer2ModuleRef && !peer2PortRef ? { peer2PortId } : {}),
+    missing,
+    uploadIssueKey: buildUploadIssueKey('ARC-LINK-004', controlLinkRecordKey(fileIds)),
+  },
   fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
                  commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
   // no impactedEntity: the link is never created, so it has no systemId
@@ -1781,17 +1884,32 @@ if missing is not empty:
 ```
 
 **Templates:**
-- Message: `Control link between module instance ${hex(peer1InstanceId)} port ${hex(peer1PortId)} and module instance ${hex(peer2InstanceId)} port ${hex(peer2PortId)} was not loaded: ${describeMissing(missing)} cannot be found.`
+- Message: `Control link between [peer1Endpoint] and [peer2Endpoint] was not loaded: ${describeMissing(missing, refs)} cannot be found.`
+
+  `peer1Endpoint` resolves to the most specific name available:
+  - `peer1Port` set → `peer1Port.displayName` (port and module named together via `LinkEndpoint` identity)
+  - `peer1Module` set → `${peer1Module.displayName} port ${hex(peer1PortId)}`
+  - neither → `module instance ${hex(peer1InstanceId)}`
+
+  `peer2Endpoint` follows the same pattern with `peer2Port`, `peer2Module`, `peer2InstanceId`, `peer2PortId`.
+
+  `describeMissing` uses refs when the missing word implies the module was found:
+  - `PEER1_MODULE` → `module instance ${hex(peer1InstanceId)}`
+  - `PEER1_PORT` → `port ${hex(peer1PortId)} on ${peer1Module.displayName}`
+  - `PEER1_SUBGRAPH` → `subgraph of ${peer1Module.displayName}`
+  - same pattern for `PEER2_*` words
+
 - `RESOLVE`: `Accept that this control link is not loaded and remove the issue.`
 
 **Unit tests** (`ControlLinkBuilder`):
 - Modules, control ports and subgraphs all found → candidate built, no issue
-- Peer 1 module missing → no candidate, one issue naming peer 1's module instance
-- Peer 2 module missing → no candidate, one issue naming peer 2's module instance
-- Both modules missing → one issue naming both module instances; no port or subgraph entries
-- Peer 1 control port missing (module found) → no candidate, one issue naming the port and its module instance
-- Peer 2 module's subgraph missing → no candidate, one issue naming the subgraph of peer 2's module instance
-- Peer 1 module missing and peer 2 control port missing → one issue naming both
+- Peer 1 module missing → no candidate, one issue: `peer1InstanceId` in params, no peer 1 ref; the message names peer 1 as `module instance 0x…` with no port
+- Peer 2 module missing → no candidate, one issue: `peer2InstanceId` in params, no peer 2 ref
+- Both modules missing → one issue: both instance IDs in params, no refs
+- Peer 1 control port missing (module found) → no candidate, one issue: `peer1Module` in `relatedEntities`, `peer1PortId` in params
+- Peer 1 module + port both found, peer 2 module missing → one issue: `peer1Port` in `relatedEntities`, `peer2InstanceId` in params
+- Peer 2 module and port found, subgraph missing → no candidate, one issue: `peer2Module` in `relatedEntities`, no `peer2Port`, `peer2PortId` in params, `PEER2_SUBGRAPH` in missing
+- Peer 1 module missing and peer 2 control port missing → one issue: `peer1InstanceId` in params, `peer2Module` in `relatedEntities`, `peer2PortId` in params
 - Same link record twice in the input, endpoint missing → one issue
 
 **Upload test:** an upload with a control link whose peer module instance is not in the file returns one ARC-LINK-004 issue in the response and stores it in `files.upload_issues`. The status stays `READY`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
@@ -1877,8 +1995,10 @@ For each candidate in context.dataLinkCandidates:
 ```typescript
 // ISSUE_CODE.LINK_DATA_DUPLICATE = 'ARC-LINK-006'
 // IssueContextMap row:
-//   CodeContext<{placeSubgraphs: EntityRef<'Subgraph'>[]},
-//     {<the data link's file IDs>; copyCount: number; placeKind: string; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort: DataPortRef; destinationPort: DataPortRef;
+//       placeSubgraphs: EntityRef<'Subgraph'>[] },
+//     {copyCount: number; placeKind: string; uploadIssueKey: string},
 //     {INSERT_ONCE: Context}>
 // placeKind: 'SUBGRAPH' — placeSubgraphs is that one subgraph;
 //            'SUBGRAPH_PAIR' — placeSubgraphs is the pair's source and destination subgraphs.
@@ -1887,8 +2007,9 @@ For each candidate in context.dataLinkCandidates:
   code: ISSUE_CODE.LINK_DATA_DUPLICATE,
   severity: ERROR,
   category: BLOCKING,
-  relatedEntities: { placeSubgraphs },
-  params: { ...fileIds, copyCount, placeKind,
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     placeSubgraphs },
+  params: { copyCount, placeKind,
             uploadIssueKey: buildUploadIssueKey('ARC-LINK-006', dataLinkRecordKey(fileIds)) },
   fixOptions: [{ id: 'insert-link-once', kind: 'INSERT_ONCE', commandType: 'CreateDataLinkCommand',
                  commandPayload: { linkType: candidate.link.linkType, ...linkEndpoints },
@@ -1897,13 +2018,13 @@ For each candidate in context.dataLinkCandidates:
 ```
 
 **Templates:**
-- Message: `Data link from module instance … port … to module instance … port … was not loaded: it is stored ${copyCount} times in ${placeKind === 'SUBGRAPH' ? `the link list of ${placeSubgraphs[0].displayName}` : `the SG-pair from ${placeSubgraphs[0].displayName} to ${placeSubgraphs[1].displayName}`}.` — for example "…stored 2 times in the link list of subgraph 'Playback' (0x00010001)."
+- Message: `Data link from ${sourcePort.displayName} to ${destinationPort.displayName} was not loaded: it is stored ${copyCount} times in ${placeKind === 'SUBGRAPH' ? `the link list of ${placeSubgraphs[0].displayName}` : `the SG-pair from ${placeSubgraphs[0].displayName} to ${placeSubgraphs[1].displayName}`}.` — for example "…stored 2 times in the link list of subgraph 'Playback' (0x00010001)."
 - `INSERT_ONCE`: `Load this data link once.`
 
 **Unit tests:**
 - One copy → no issue
 - Normal dangling link (one copy in each of its two subgraphs) → no issue
-- Two copies in the same subgraph → one issue with the insert-once fix
+- Two copies in the same subgraph → one issue with the insert-once fix; `sourcePort`, `destinationPort` and `placeSubgraphs` in `relatedEntities`, no file IDs in params
 - Two copies in the same SG-pair → one issue
 - Two copies in the same subgraph plus an SG-pair copy → ARC-LINK-003 only, no ARC-LINK-006 (classifier order)
 
@@ -1936,10 +2057,10 @@ For each candidate in context.controlLinkCandidates:
 
 **Issue fact** (§5.8): as ARC-LINK-006, with
 - `code: ISSUE_CODE.LINK_CONTROL_DUPLICATE` (`'ARC-LINK-007'`);
-- the control link's file IDs in `params`, and `controlLinkRecordKey(fileIds)` in the `uploadIssueKey`;
+- `peer1Port` and `peer2Port` (from the candidate) in `relatedEntities` instead of `sourcePort` / `destinationPort`, no file IDs in `params`, and `controlLinkRecordKey(fileIds)` in the `uploadIssueKey`;
 - fix kind `INSERT_ONCE` with `CreateControlLinkCommand` and payload `{linkType: candidate.link.linkType, peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId, heapId}` (from `candidate.link`, IDs as strings).
 
-**Templates:** as ARC-LINK-006, with the control link message form of §9.3 and `INSERT_ONCE`: `Load this control link once.`
+**Templates:** as ARC-LINK-006, starting `Control link between ${peer1Port.displayName} and ${peer2Port.displayName} was not loaded: …`, and `INSERT_ONCE`: `Load this control link once.`
 
 **Unit tests:** as ARC-LINK-006, for control links; also two copies with the peers in the opposite order → one issue.
 
@@ -2033,23 +2154,31 @@ The link and the use cases are in the DB, so their names are read when the facts
 ```
 For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
   if classifyLinkCopies(candidate) === DANGLING_MISSING_COPY:
-    → emit issue naming the module instance whose subgraph has no copy
+    missingCopySubgraphs = the subgraphs among candidate.link.sourceSubgraphSystemId and
+      candidate.link.destSubgraphSystemId that hold no copy, in that order
+    → emit issue naming those subgraphs
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand`):
+**Issue fact** (§5.8; data link shown — a control link uses `peer1Port` / `peer2Port` and `CreateControlLinkCommand`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_MISSING_COPY = 'ARC-LINK-013'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {linkKind: string; <the link's file IDs>; missingCopies: string; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort?: DataPortRef; destinationPort?: DataPortRef;
+//       peer1Port?: ControlPortRef; peer2Port?: ControlPortRef;
+//       missingCopySubgraphs: EntityRef<'Subgraph'>[] },
+//     {linkKind: string; uploadIssueKey: string},
 //     {INSERT_LINK: Context; DONT_LOAD: Context}>
-// missingCopies: comma-separated words from SOURCE, DESTINATION (data) or PEER1, PEER2 (control):
-//   the side whose module's subgraph has no copy
+// linkKind 'DATA' → sourcePort and destinationPort are set; 'CONTROL' → peer1Port and peer2Port are set.
+// missingCopySubgraphs: the subgraphs with no copy (one or two). Each reference has its identity
+//   filled in from context.subgraphIdentities (§5.9.5).
 {
   code: ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
   severity: ERROR,
   category: BLOCKING,
-  params: { linkKind: 'DATA', ...fileIds, missingCopies, uploadIssueKey },
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     missingCopySubgraphs },
+  params: { linkKind: 'DATA', uploadIssueKey },
   fixOptions: [
     { id: 'insert-dangling-link', kind: 'INSERT_LINK', commandType: 'CreateDataLinkCommand',
       commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
@@ -2060,14 +2189,14 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 ```
 
 **Templates:**
-- Message: `Dangling ${data|control} link ${the link, named by its file IDs} was not loaded: its copy in the subgraph of module instance ${…} is missing.` — one phrase per word in `missingCopies`.
+- Message: `Dangling ${data|control} link ${the link, named by its two ports} was not loaded: its copy in ${missingCopySubgraphs[0].displayName} is missing.` When both subgraphs have no copy: `its copies in ${missingCopySubgraphs[0].displayName} and ${missingCopySubgraphs[1].displayName} are missing.` The link text is the type 2 form in "Link upload issue facts" (§9 intro).
 - `INSERT_LINK`: `Load the link.`
 - `DONT_LOAD`: `Don't load the link.`
 
 **Unit tests:**
 - Dangling link with a copy in each of its two subgraphs → no issue
-- Dangling data link with a copy only in the source subgraph → one issue naming the destination module instance as missing
-- Dangling control link with a copy only in peer 2's subgraph → one issue
+- Dangling data link with a copy only in the source subgraph → one issue: `sourcePort` and `destinationPort` in `relatedEntities`, `missingCopySubgraphs` is the destination subgraph, no file IDs in params
+- Dangling control link with a copy only in its destination subgraph → one issue: `peer1Port` and `peer2Port` in `relatedEntities`, `missingCopySubgraphs` is the source subgraph
 - Subgraph-internal link (one copy) → no issue
 - SG-pair link (one copy) → no issue
 
