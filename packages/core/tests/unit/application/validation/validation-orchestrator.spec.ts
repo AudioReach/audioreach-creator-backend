@@ -35,8 +35,8 @@ const FACT: IssueFact = {
 };
 
 const STORED_ISSUE = {
-  code: 'ARC-INSERT-MOD-001',
-  name: 'ARC-INSERT-MOD-001',
+  code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
+  name: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
   message: 'Module row was not inserted.',
   defaultSeverity: IssueSeverity.Warning,
   severity: IssueSeverity.Warning,

@@ -4,6 +4,7 @@
  */
 
 import {jest} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../../../src/shared/issues/operational-codes.js';
 import {DataLinkBuilder} from '../../../../../../../src/application/file-operations/upload-file/services/entity-builders/data-link-builder.js';
 import {DataLink} from '../../../../../../../src/domain/entities/usecase-data/links/data-link.js';
 import {DATA_LINK_TYPE} from '../../../../../../../src/domain/entities/usecase-data/links/data-link-type.js';
@@ -765,7 +766,7 @@ describe('DataLinkBuilder', () => {
       });
     });
 
-    describe('ARC-LINK-002: endpoint not found', () => {
+    describe(`${ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND}: endpoint not found`, () => {
       // 101 = 0x65, 102 = 0x66
       const LINK: DataLinkProperty = {
         sourceInstanceId: 101,
@@ -774,8 +775,7 @@ describe('DataLinkBuilder', () => {
         destinationPortId: 2,
         isInterGraph: false,
       };
-      const UPLOAD_ISSUE_KEY =
-        'ARC-LINK-002:0x00000065:0x00000001->0x00000066:0x00000002';
+      const UPLOAD_ISSUE_KEY = `${ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND}:0x00000065:0x00000001->0x00000066:0x00000002`;
       const SOURCE_PORT = portRef(101, 1, 200);
       const DESTINATION_PORT = portRef(102, 2, 300);
       const {
@@ -817,7 +817,7 @@ describe('DataLinkBuilder', () => {
 
         const fact = await buildOneIssue();
 
-        expect(fact.code).toBe('ARC-LINK-002');
+        expect(fact.code).toBe(ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND);
         expect(fact.impactedEntity).toBeUndefined();
         expect(fact.relatedEntities).toEqual({
           destinationPort: DESTINATION_PORT,

@@ -5,6 +5,7 @@
 
 import {
   FILE_OPEN_STATUS,
+  ISSUE_CODE,
   IssueCategory,
   IssueSeverity,
   RESULT_KIND,
@@ -45,16 +46,16 @@ function storedIssue(
 }
 
 const DATA_LOSS_ISSUE = storedIssue(
-  'ARC-INSERT-MOD-001',
+  ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
   IssueCategory.DataLoss,
   IssueSeverity.Fatal,
-  'ARC-INSERT-MOD-001:0x00004001',
+  `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
 );
 const ERROR_ISSUE = storedIssue(
-  'ARC-LINK-006',
+  ISSUE_CODE.LINK_DATA_DUPLICATE,
   IssueCategory.Blocking,
   IssueSeverity.Error,
-  'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+  `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`,
 );
 
 async function createFile(repo: TypeOrmProjectRepository): Promise<number> {
@@ -495,10 +496,10 @@ describe('TypeOrmProjectRepository', () => {
 
   describe('removeUploadIssue', () => {
     const SECOND_ERROR_ISSUE = storedIssue(
-      'ARC-LINK-006',
+      ISSUE_CODE.LINK_DATA_DUPLICATE,
       IssueCategory.Blocking,
       IssueSeverity.Error,
-      'ARC-LINK-006:0x1003:0x2->0x1004:0x1',
+      `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1003:0x2->0x1004:0x1`,
     );
 
     async function fileWith(issues: Issue[]): Promise<{
@@ -534,7 +535,7 @@ describe('TypeOrmProjectRepository', () => {
 
       await repo.removeUploadIssue(
         fileSystemId,
-        'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+        `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`,
       );
 
       expect(await storedOf(fileSystemId)).toEqual([SECOND_ERROR_ISSUE]);
@@ -545,7 +546,7 @@ describe('TypeOrmProjectRepository', () => {
 
       await repo.removeUploadIssue(
         fileSystemId,
-        'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+        `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`,
       );
 
       expect((await readFileRow(fileSystemId)).uploadIssues).toBeNull();
@@ -562,7 +563,7 @@ describe('TypeOrmProjectRepository', () => {
 
       await repo.removeUploadIssue(
         fileSystemId,
-        'ARC-INSERT-MOD-001:0x00004001',
+        `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
       );
 
       expect(await storedOf(fileSystemId)).toEqual([ERROR_ISSUE]);
@@ -573,10 +574,10 @@ describe('TypeOrmProjectRepository', () => {
 
     it('keeps PENDING_DATA_LOSS_ACK while another DATA_LOSS issue remains', async () => {
       const OTHER_DATA_LOSS = storedIssue(
-        'ARC-INSERT-MOD-001',
+        ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
         IssueCategory.DataLoss,
         IssueSeverity.Fatal,
-        'ARC-INSERT-MOD-001:0x00004002',
+        `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004002`,
       );
       const {repo, fileSystemId} = await fileWith([
         DATA_LOSS_ISSUE,
@@ -585,7 +586,7 @@ describe('TypeOrmProjectRepository', () => {
 
       await repo.removeUploadIssue(
         fileSystemId,
-        'ARC-INSERT-MOD-001:0x00004001',
+        `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
       );
 
       expect(await storedOf(fileSystemId)).toEqual([OTHER_DATA_LOSS]);
@@ -599,7 +600,7 @@ describe('TypeOrmProjectRepository', () => {
 
       await repo.removeUploadIssue(
         fileSystemId,
-        'ARC-LINK-006:0x9999:0x1->0x9998:0x1',
+        `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x9999:0x1->0x9998:0x1`,
       );
 
       expect(await storedOf(fileSystemId)).toEqual([DATA_LOSS_ISSUE]);

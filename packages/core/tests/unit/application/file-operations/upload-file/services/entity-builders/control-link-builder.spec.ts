@@ -996,7 +996,7 @@ describe('ControlLinkBuilder', () => {
       });
     });
 
-    describe('ARC-LINK-004: endpoint not found', () => {
+    describe(`${ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND}: endpoint not found`, () => {
       const LINK: ControlLinkProperty = {
         peer1InstanceId: 101,
         peer1PortId: 1,
@@ -1007,7 +1007,7 @@ describe('ControlLinkBuilder', () => {
         isInterGraph: false,
       };
       // controlLinkRecordKey of LINK (101 = 0x65, 102 = 0x66)
-      const KEY = 'ARC-LINK-004:0x00000065:0x00000001<->0x00000066:0x00000002';
+      const KEY = `${ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND}:0x00000065:0x00000001<->0x00000066:0x00000002`;
       const {Peer1Module, Peer2Module, Peer1Port, Peer2Port, Peer2Subgraph} =
         CONTROL_LINK_ENDPOINT_PART;
 

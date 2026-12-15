@@ -7,6 +7,7 @@ import request from 'supertest';
 import {join, dirname} from 'path';
 import {fileURLToPath} from 'url';
 import type {INestApplication} from '@nestjs/common';
+import {ISSUE_CODE} from '@arc/core';
 import {setupE2ETest, teardownE2ETest} from '../helpers/e2e-test-setup.js';
 import {DataSourceProvider} from '../../../src/infrastructure-wrapper/database/providers/data-source-provider.js';
 
@@ -79,7 +80,7 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-MOD-005 end to e
   const mixedCkvIssuesForTarget = (res: request.Response): any[] =>
     (res.body.issues ?? []).filter(
       (issue: any) =>
-        issue.code === 'ARC-MOD-005' &&
+        issue.code === ISSUE_CODE.MODULE_ZERO_CKV_MIX &&
         issue.impactedEntity?.systemId === String(targetModuleSystemId),
     );
 

@@ -4,6 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../../src/shared/issues/operational-codes.js';
 import {runUploadRuleStep} from '../../../../../../src/application/file-operations/upload-file/services/upload-rule-step.js';
 import {CONTROL_LINK_TYPE} from '../../../../../../src/domain/entities/usecase-data/links/control-link-type.js';
 import {DATA_LINK_TYPE} from '../../../../../../src/domain/entities/usecase-data/links/data-link-type.js';
@@ -81,7 +82,7 @@ describe('runUploadRuleStep', () => {
   it('gives the rules an upload context with no preferences and the built subgraphs', () => {
     const seen: UploadValidationContext[] = [];
     const recordingRule: ValidationRule<UploadValidationContext> = {
-      code: 'ARC-LINK-006',
+      code: ISSUE_CODE.LINK_DATA_DUPLICATE,
       defaultSeverity: IssueSeverity.Error,
       groups: [VALIDATION_RULE_GROUP.UploadFile],
       requiredEntityTypes: [],
@@ -134,8 +135,8 @@ describe('runUploadRuleStep', () => {
     expect(result.heldBackDataLinkCount).toBe(1);
     expect(result.heldBackControlLinkCount).toBe(1);
     expect(result.uploadIssueFacts.map(fact => fact.code)).toEqual([
-      'ARC-LINK-006',
-      'ARC-LINK-013',
+      ISSUE_CODE.LINK_DATA_DUPLICATE,
+      ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
     ]);
   });
 
@@ -178,7 +179,7 @@ describe('runUploadRuleStep', () => {
     expect(candidate.copies[0].subgraphSystemId).toBeUndefined();
     expect(result.dataLinks).toEqual([]);
     expect(result.uploadIssueFacts.map(fact => fact.code)).toEqual([
-      'ARC-LINK-013',
+      ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
     ]);
   });
 });

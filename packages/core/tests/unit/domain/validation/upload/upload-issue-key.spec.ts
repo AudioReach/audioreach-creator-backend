@@ -4,6 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {
   buildUploadIssueKey,
   controlLinkRecordKey,
@@ -15,32 +16,40 @@ import {
 
 describe('upload issue key', () => {
   it('joins the code and the record key with a colon', () => {
-    expect(buildUploadIssueKey('ARC-LINK-006', '0x1001:0x2->0x1002:0x1')).toBe(
-      'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
-    );
+    expect(
+      buildUploadIssueKey(
+        ISSUE_CODE.LINK_DATA_DUPLICATE,
+        '0x1001:0x2->0x1002:0x1',
+      ),
+    ).toBe(`${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`);
   });
 
   it('returns everything after the first colon as the record key', () => {
-    expect(recordKeyOf('ARC-LINK-006:0x1001:0x2->0x1002:0x1')).toBe(
-      '0x1001:0x2->0x1002:0x1',
-    );
+    expect(
+      recordKeyOf(`${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`),
+    ).toBe('0x1001:0x2->0x1002:0x1');
   });
 
   it('gives back the record key it was built from', () => {
     const recordKey = '0x00004001';
     expect(
-      recordKeyOf(buildUploadIssueKey('ARC-INSERT-MOD-001', recordKey)),
+      recordKeyOf(
+        buildUploadIssueKey(ISSUE_CODE.INSERT_FAILURE_SPF_MODULE, recordKey),
+      ),
     ).toBe(recordKey);
   });
 
   it('returns an empty record key when the key has no colon', () => {
-    expect(recordKeyOf('ARC-LINK-006')).toBe('');
+    expect(recordKeyOf(ISSUE_CODE.LINK_DATA_DUPLICATE)).toBe('');
   });
 
   it('keys a refused row by its systemId in hex', () => {
     expect(
-      buildUploadIssueKey('ARC-INSERT-MOD-001', insertFailureRecordKey(0x4001)),
-    ).toBe('ARC-INSERT-MOD-001:0x00004001');
+      buildUploadIssueKey(
+        ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
+        insertFailureRecordKey(0x4001),
+      ),
+    ).toBe(`${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`);
   });
 });
 
@@ -125,8 +134,10 @@ describe('controlLinkRecordKey', () => {
       peer2InstanceId: 0x405,
       peer2PortId: 0x5,
     });
-    expect(recordKeyOf(buildUploadIssueKey('ARC-LINK-007', recordKey))).toBe(
-      recordKey,
-    );
+    expect(
+      recordKeyOf(
+        buildUploadIssueKey(ISSUE_CODE.LINK_CONTROL_DUPLICATE, recordKey),
+      ),
+    ).toBe(recordKey);
   });
 });

@@ -29,7 +29,7 @@ import {
 
 describe('DuplicateDataLinkRule', () => {
   const rule = new DuplicateDataLinkRule();
-  const key = `ARC-LINK-006:${DATA_RECORD_KEY}`;
+  const key = `${ISSUE_CODE.LINK_DATA_DUPLICATE}:${DATA_RECORD_KEY}`;
 
   it('returns no fact for a link stored once', () => {
     const context = uploadContext({
@@ -118,7 +118,7 @@ describe('DuplicateDataLinkRule', () => {
     expect(fact.fixOptions?.[0].commandPayload.linkType).toBe('EC');
   });
 
-  it('returns no fact for two copies in the same subgraph plus an SG-pair copy (ARC-LINK-003 reports it)', () => {
+  it(`returns no fact for two copies in the same subgraph plus an SG-pair copy (${ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR} reports it)`, () => {
     const context = uploadContext({
       dataLinkCandidates: [
         dataCandidate([

@@ -4,6 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {insertFailureFact} from '../../../../../src/domain/validation/insert-failures/insert-failure-fact.js';
 import {
   INSERT_FAILURE_PART,
@@ -32,21 +33,23 @@ describe('insertFailureFact', () => {
     );
 
     expect(fact).toEqual({
-      code: 'ARC-INSERT-MOD-001',
+      code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
       severity: IssueSeverity.Fatal,
       category: IssueCategory.DataLoss,
       impactedEntity: module,
       impactedUsecases: [],
       params: {
         reason: INSERT_FAILURE_REASON.DUPLICATE,
-        uploadIssueKey: 'ARC-INSERT-MOD-001:0x00004001',
+        uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
       },
       fixOptions: [
         {
           id: 'resolve-upload-issue',
           kind: 'RESOLVE',
           commandType: 'ResolveUploadIssueCommand',
-          commandPayload: {uploadIssueKey: 'ARC-INSERT-MOD-001:0x00004001'},
+          commandPayload: {
+            uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
+          },
           requiredClientInputs: [],
         },
       ],
@@ -71,7 +74,7 @@ describe('insertFailureFact', () => {
     expect(fact.params).toMatchObject({
       reason: INSERT_FAILURE_REASON.DUPLICATE,
       part: INSERT_FAILURE_PART.CKV_DATA,
-      uploadIssueKey: 'ARC-INSERT-MOD-001:0x00004001',
+      uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
     });
   });
 
@@ -87,7 +90,7 @@ describe('insertFailureFact', () => {
     expect(fact).not.toHaveProperty('impactedEntity');
     expect(fact.params).toEqual({
       reason: INSERT_FAILURE_REASON.MISSING_REFERENCE,
-      uploadIssueKey: 'ARC-INSERT-PROCDEF-001:0x00000020',
+      uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION}:0x00000020`,
       name: 'ADSP',
       naturalId: 2,
     });
@@ -105,7 +108,7 @@ describe('insertFailureFact', () => {
     expect(fact).not.toHaveProperty('impactedEntity');
     expect(fact.params).toEqual({
       reason: INSERT_FAILURE_REASON.UNKNOWN,
-      uploadIssueKey: 'ARC-INSERT-DRVMOD-001:0x00000030',
+      uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE}:0x00000030`,
     });
   });
 });

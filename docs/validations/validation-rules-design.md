@@ -957,7 +957,7 @@ Examples:
 
 **How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below and in the log, and is never shown in the message.
 
-**Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
+**Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
 
 **Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. The row cannot be inserted.
 

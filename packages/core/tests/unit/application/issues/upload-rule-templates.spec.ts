@@ -87,7 +87,7 @@ const SPEAKER: EntityRef<'Subgraph'> = {
 };
 
 describe('upload rule templates', () => {
-  describe('ARC-LINK-003', () => {
+  describe(ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR, () => {
     function sgPairFact(
       linkKind: LinkKind,
       ports: typeof DATA_PORTS | typeof CONTROL_PORTS,
@@ -97,7 +97,10 @@ describe('upload rule templates', () => {
         severity: IssueSeverity.Error,
         category: IssueCategory.Blocking,
         relatedEntities: ports,
-        params: {linkKind, uploadIssueKey: 'ARC-LINK-003:key'},
+        params: {
+          linkKind,
+          uploadIssueKey: `${ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR}:key`,
+        },
         fixOptions: [
           {
             id: 'keep-as-dangling-link',
@@ -148,7 +151,7 @@ describe('upload rule templates', () => {
     });
   });
 
-  describe('ARC-LINK-006', () => {
+  describe(ISSUE_CODE.LINK_DATA_DUPLICATE, () => {
     function duplicateFact(
       placeKind: 'SUBGRAPH' | 'SUBGRAPH_PAIR',
       placeSubgraphs: EntityRef<'Subgraph'>[],
@@ -159,7 +162,11 @@ describe('upload rule templates', () => {
         severity: IssueSeverity.Error,
         category: IssueCategory.Blocking,
         relatedEntities: {...DATA_PORTS, placeSubgraphs},
-        params: {copyCount, placeKind, uploadIssueKey: 'ARC-LINK-006:key'},
+        params: {
+          copyCount,
+          placeKind,
+          uploadIssueKey: `${ISSUE_CODE.LINK_DATA_DUPLICATE}:key`,
+        },
         fixOptions: [
           {
             id: 'insert-link-once',
@@ -203,7 +210,7 @@ describe('upload rule templates', () => {
     });
   });
 
-  describe('ARC-LINK-007', () => {
+  describe(ISSUE_CODE.LINK_CONTROL_DUPLICATE, () => {
     function duplicateFact(
       placeKind: 'SUBGRAPH' | 'SUBGRAPH_PAIR',
       placeSubgraphs: EntityRef<'Subgraph'>[],
@@ -214,7 +221,11 @@ describe('upload rule templates', () => {
         severity: IssueSeverity.Error,
         category: IssueCategory.Blocking,
         relatedEntities: {...CONTROL_PORTS, placeSubgraphs},
-        params: {copyCount, placeKind, uploadIssueKey: 'ARC-LINK-007:key'},
+        params: {
+          copyCount,
+          placeKind,
+          uploadIssueKey: `${ISSUE_CODE.LINK_CONTROL_DUPLICATE}:key`,
+        },
         fixOptions: [
           {
             id: 'insert-link-once',
@@ -258,7 +269,7 @@ describe('upload rule templates', () => {
     });
   });
 
-  describe('ARC-LINK-013', () => {
+  describe(ISSUE_CODE.LINK_DANGLING_MISSING_COPY, () => {
     function missingCopyFact(
       linkKind: LinkKind,
       ports: typeof DATA_PORTS | typeof CONTROL_PORTS,
@@ -269,7 +280,10 @@ describe('upload rule templates', () => {
         severity: IssueSeverity.Error,
         category: IssueCategory.Blocking,
         relatedEntities: {...ports, missingCopySubgraphs},
-        params: {linkKind, uploadIssueKey: 'ARC-LINK-013:key'},
+        params: {
+          linkKind,
+          uploadIssueKey: `${ISSUE_CODE.LINK_DANGLING_MISSING_COPY}:key`,
+        },
         fixOptions: [
           {
             id: 'insert-dangling-link',

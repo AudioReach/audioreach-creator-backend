@@ -4,6 +4,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {FixUploadIssueCommand} from '../../../../../src/application/validation/upload-fix/fix-upload-issue.command.js';
 import {FixUploadIssueHandler} from '../../../../../src/application/validation/upload-fix/fix-upload-issue.handler.js';
 import {
@@ -29,7 +30,7 @@ import {createMockLogger} from '../../../../helpers/index.js';
 const PROJECT_ID = '42';
 const FILE_ID = 7;
 const SESSION_ID = 1;
-const KEY = 'ARC-LINK-006:0x000000C9:0x0000012D->0x000000CA:0x0000012E';
+const KEY = `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x000000C9:0x0000012D->0x000000CA:0x0000012E`;
 const FIX_OPTION_ID = 'insert-link-once';
 const RESOLVE_FIX_OPTION_ID = 'dont-load-dangling-link';
 
@@ -44,7 +45,7 @@ const DATA_LINK_PAYLOAD = {
 /** A stored issue whose insert fix uses CreateDataLinkCommand. */
 function insertDataLinkIssue() {
   return {
-    code: 'ARC-LINK-006',
+    code: ISSUE_CODE.LINK_DATA_DUPLICATE,
     params: {uploadIssueKey: KEY},
     fixOptions: [
       {
@@ -60,7 +61,7 @@ function insertDataLinkIssue() {
 /** A stored issue whose only fix uses ResolveUploadIssueCommand (DONT_LOAD). */
 function dontLoadIssue() {
   return {
-    code: 'ARC-LINK-013',
+    code: ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
     params: {uploadIssueKey: KEY},
     fixOptions: [
       {
@@ -346,7 +347,10 @@ describe('FixUploadIssueHandler', () => {
     it('throws ResourceNotFoundException when no stored issue has the key (404)', async () => {
       const {uow} = makeUow({
         storedIssues: [
-          {code: 'ARC-LINK-003', params: {uploadIssueKey: 'other:key'}},
+          {
+            code: ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
+            params: {uploadIssueKey: 'other:key'},
+          },
         ],
       });
 

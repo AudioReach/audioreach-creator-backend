@@ -41,7 +41,7 @@ describe('newModuleDefinitionNotFoundIssue', () => {
       instanceId: 0x1001,
       moduleId: 0x7001000,
       processorId: 0x1,
-      uploadIssueKey: 'ARC-MOD-001:0x00001001',
+      uploadIssueKey: `${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}:0x00001001`,
     });
   });
 
@@ -51,7 +51,9 @@ describe('newModuleDefinitionNotFoundIssue', () => {
         id: 'resolve-upload-issue',
         kind: 'RESOLVE',
         commandType: FIX_COMMAND_TYPE.ResolveUploadIssue,
-        commandPayload: {uploadIssueKey: 'ARC-MOD-001:0x00001001'},
+        commandPayload: {
+          uploadIssueKey: `${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}:0x00001001`,
+        },
         requiredClientInputs: [],
       },
     ]);
@@ -85,7 +87,7 @@ describe('newDataLinkEndpointNotFoundIssue', () => {
     systemId: 0x6002,
     identity: {node: destinationModule, port: {name: null, naturalId: 0x1}},
   };
-  const key = 'ARC-LINK-002:0x00001001:0x00000002->0x00001002:0x00000001';
+  const key = `${ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND}:0x00001001:0x00000002->0x00001002:0x00000001`;
   const words = (...parts: string[]): string => parts.join(',');
 
   it('is a blocking error with no impacted entity', () => {
@@ -217,7 +219,7 @@ describe('newControlLinkEndpointNotFoundIssue', () => {
     systemId: 0x8002,
     identity: {node: peer2Module, port: {name: null, naturalId: 0x4}},
   };
-  const key = 'ARC-LINK-004:0x00002001:0x00000003<->0x00002002:0x00000004';
+  const key = `${ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND}:0x00002001:0x00000003<->0x00002002:0x00000004`;
   const words = (...parts: string[]): string => parts.join(',');
 
   it('is a blocking error with no impacted entity', () => {

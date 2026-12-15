@@ -4,6 +4,7 @@
  */
 
 import {jest} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
 import {ValidateFileQueryHandler} from '../../../../src/application/validation/queries/validate-file.handler.js';
 import {
   ValidateFileQuery,
@@ -162,13 +163,15 @@ describe('ValidateFileQueryHandler', () => {
 
     const data = dataOf(result);
     expect(data.group).toBe(VALIDATION_RULE_GROUP.SaveFile);
-    expect(result.issues?.map(i => i.code)).toContain('ARC-MOD-005');
+    expect(result.issues?.map(i => i.code)).toContain(
+      ISSUE_CODE.MODULE_ZERO_CKV_MIX,
+    );
     expect(data.blockedSave).toBe(true);
     expect(data.summary.blocking).toBe(1);
     expect(Number.isNaN(Date.parse(data.runAt))).toBe(false);
   });
 
-  it('renders the ARC-MOD-005 message and fix option with the module name', async () => {
+  it(`renders the ${ISSUE_CODE.MODULE_ZERO_CKV_MIX} message and fix option with the module name`, async () => {
     const {services} = makeServices();
     const handler = new ValidateFileQueryHandler(services);
 
@@ -176,7 +179,9 @@ describe('ValidateFileQueryHandler', () => {
       new ValidateFileQuery('7', undefined, 'client-1'),
     );
 
-    const issue = result.issues?.find(i => i.code === 'ARC-MOD-005');
+    const issue = result.issues?.find(
+      i => i.code === ISSUE_CODE.MODULE_ZERO_CKV_MIX,
+    );
     expect(issue?.message).toBe(
       "Module 'mod-a' (0x00000001) has a zero-key CKV entry alongside 1 " +
         'non-zero CKV entries.',
@@ -219,8 +224,8 @@ describe('ValidateFileQueryHandler', () => {
 
   it('adds the stored data-loss issues after the rule issues', async () => {
     const stored = {
-      code: 'ARC-INSERT-MOD-001',
-      name: 'ARC-INSERT-MOD-001',
+      code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
+      name: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
       message: 'Module row was not inserted.',
       defaultSeverity: IssueSeverity.Warning,
       severity: IssueSeverity.Warning,
@@ -243,12 +248,14 @@ describe('ValidateFileQueryHandler', () => {
 
   it('UPLOAD_FILE reports only the stored upload issues (FR-REST-001)', async () => {
     const stored = {
-      code: 'ARC-LINK-006',
-      message: 'ARC-LINK-006 message',
+      code: ISSUE_CODE.LINK_DATA_DUPLICATE,
+      message: `${ISSUE_CODE.LINK_DATA_DUPLICATE} message`,
       severity: IssueSeverity.Error,
       category: IssueCategory.Blocking,
       relatedEntities: {},
-      params: {uploadIssueKey: 'ARC-LINK-006:0x1001:0x2->0x1002:0x1'},
+      params: {
+        uploadIssueKey: `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`,
+      },
       fixOptions: [],
     } as unknown as Issue;
     const {services} = makeServices({storedIssues: [stored]});
@@ -270,7 +277,7 @@ describe('ValidateFileQueryHandler', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('runs ARC-LINK-008 on the file links and use cases', async () => {
+  it(`runs ${ISSUE_CODE.LINK_DANGLING_SAME_USECASE} on the file links and use cases`, async () => {
     const danglingLink = new DataLink({
       systemId: 70,
       sourceNodeSystemId: 50,
@@ -301,7 +308,9 @@ describe('ValidateFileQueryHandler', () => {
       new ValidateFileQuery('7', undefined, 'client-1'),
     );
 
-    const issue = result.issues?.find(i => i.code === 'ARC-LINK-008');
+    const issue = result.issues?.find(
+      i => i.code === ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
+    );
     expect(issue).toBeDefined();
     expect(issue?.impactedEntity).toMatchObject({
       entityType: 'DataLink',

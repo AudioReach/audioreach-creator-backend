@@ -16,12 +16,13 @@ import {
   newModuleDefinitionNotFoundIssue,
 } from '../../../../src/domain/validation/upload/upload-build-issue.factory.js';
 
+import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
 // Template tests for the type 1 upload codes (design §5.9.4, §7.1, §9.1,
 // §9.3). The facts come from the real factories and are rendered without
 // reads, as the upload does.
 
 describe('upload build issue templates', () => {
-  describe('ARC-MOD-001', () => {
+  describe(ISSUE_CODE.MOD_DEFINITION_NOT_FOUND, () => {
     const [issue] = IssueRenderer.renderWithoutReads([
       newModuleDefinitionNotFoundIssue(
         {instanceId: 0x1001, moduleId: 0x7001000},
@@ -43,11 +44,13 @@ describe('upload build issue templates', () => {
     });
 
     it('keeps the upload issue key in params', () => {
-      expect(issue.params?.uploadIssueKey).toBe('ARC-MOD-001:0x00001001');
+      expect(issue.params?.uploadIssueKey).toBe(
+        `${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}:0x00001001`,
+      );
     });
   });
 
-  describe('ARC-LINK-002', () => {
+  describe(ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND, () => {
     const fileIds = {
       sourceInstanceId: 0x1001,
       sourcePortId: 0x2,
@@ -173,7 +176,7 @@ describe('upload build issue templates', () => {
     });
   });
 
-  describe('ARC-LINK-004', () => {
+  describe(ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND, () => {
     const fileIds = {
       peer1InstanceId: 0x2001,
       peer1PortId: 0x3,

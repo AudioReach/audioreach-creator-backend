@@ -4,6 +4,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {UploadFileHandler} from '../../../../../src/application/file-operations/upload-file/upload-file.handler.js';
 import type {UploadFileCommand} from '../../../../../src/application/file-operations/upload-file/upload-file.command.js';
 import {UploadFileOrchestrator} from '../../../../../src/application/file-operations/upload-file/services/upload-file-orchestrator.js';
@@ -41,18 +42,20 @@ function renderedIssue(
 }
 
 const ERROR_ISSUE = renderedIssue(
-  'ARC-LINK-006',
+  ISSUE_CODE.LINK_DATA_DUPLICATE,
   IssueCategory.Blocking,
   IssueSeverity.Error,
-  'ARC-LINK-006:0x1001:0x2->0x1002:0x1',
+  `${ISSUE_CODE.LINK_DATA_DUPLICATE}:0x1001:0x2->0x1002:0x1`,
 );
 const DATA_LOSS_ISSUE = renderedIssue(
-  'ARC-INSERT-MOD-001',
+  ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
   IssueCategory.DataLoss,
   IssueSeverity.Fatal,
-  'ARC-INSERT-MOD-001:0x00004001',
+  `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE}:0x00004001`,
 );
-const FACTS = [{code: 'ARC-LINK-006'}] as unknown as IssueFact[];
+const FACTS = [
+  {code: ISSUE_CODE.LINK_DATA_DUPLICATE},
+] as unknown as IssueFact[];
 
 describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
   let projectRepo: {
@@ -181,14 +184,14 @@ describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
     expect(status).toBe(FILE_OPEN_STATUS.PendingDataLossAck);
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({
-      code: 'ARC-INSERT-PROCDEF-001',
+      code: ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION,
       severity: IssueSeverity.Fatal,
       category: IssueCategory.DataLoss,
       message:
         "Processor 'ADSP' (0x00000002) was not loaded: it has a duplicate entry.",
       params: {
         reason: INSERT_FAILURE_REASON.DUPLICATE,
-        uploadIssueKey: 'ARC-INSERT-PROCDEF-001:0x00004001',
+        uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION}:0x00004001`,
       },
     });
     expect(result.issues).toEqual(stored);

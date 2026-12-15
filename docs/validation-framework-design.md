@@ -914,7 +914,7 @@ When a file is opened with DATA_LOSS issues, the project enters `PENDING_DATA_LO
 
 **Path 1 — Fix available** (issue has `fixOptions`):
 ```
-POST /apply-fix { commandType, commandPayload, dataLossIssueKey: "ARC-INSERT-MOD-001:SpfModule:8388610" }
+POST /apply-fix { commandType, commandPayload, dataLossIssueKey: "ARC-INSERT-MOD:SpfModule:8388610" }
   → Apply fix command (may insert the missing data into DB)
   → Remove that entry from files.data_loss_issues
   → If data_loss_issues is now empty:
@@ -1047,7 +1047,7 @@ Without `?enforceValidation=true`, commit proceeds without validation (existing 
         "impactedUsecases": [101, 102]
       },
       {
-        "code": "ARC-INSERT-MOD-001",
+        "code": "ARC-INSERT-MOD",
         "name": "Module Insert Failed — Duplicate Instance ID",
         "description": "Module 'EchoCancel' (0x800042) could not be inserted.",
         "severity": "WARNING",
@@ -1078,7 +1078,7 @@ POST /arc-api/v1/projects/:projectId/apply-fix
 {
   "commandType": "InsertMissingModuleCommand",
   "commandPayload": { ... },
-  "dataLossIssueKey": "ARC-INSERT-MOD-001:SpfModule:8388610"
+  "dataLossIssueKey": "ARC-INSERT-MOD:SpfModule:8388610"
 }
 ```
 

@@ -8,6 +8,7 @@ import {join, dirname} from 'path';
 import {fileURLToPath} from 'url';
 import type {INestApplication} from '@nestjs/common';
 import type {DataSource} from 'typeorm';
+import {ISSUE_CODE} from '@arc/core';
 import {setupE2ETest, teardownE2ETest} from '../helpers/e2e-test-setup.js';
 import {DataSourceProvider} from '../../../src/infrastructure-wrapper/database/providers/data-source-provider.js';
 
@@ -114,7 +115,7 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-LINK-008 end to 
   ): any[] =>
     (res.body.issues ?? []).filter(
       (issue: any) =>
-        issue.code === 'ARC-LINK-008' &&
+        issue.code === ISSUE_CODE.LINK_DANGLING_SAME_USECASE &&
         issue.impactedEntity?.entityType === entityType &&
         issue.impactedEntity?.systemId === String(systemId),
     );
@@ -194,7 +195,7 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-LINK-008 end to 
     expect(res.status).toBe(200);
     expect(
       (res.body.issues ?? []).filter(
-        (issue: any) => issue.code === 'ARC-LINK-008',
+        (issue: any) => issue.code === ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
       ),
     ).toHaveLength(0);
   });

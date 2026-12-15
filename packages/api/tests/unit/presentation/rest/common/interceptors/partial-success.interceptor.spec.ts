@@ -7,7 +7,7 @@ import {jest} from '@jest/globals';
 import {HttpStatus} from '@nestjs/common';
 import {of} from 'rxjs';
 import {lastValueFrom} from 'rxjs';
-import {IssueSeverity} from '@arc/core';
+import {ISSUE_CODE, IssueSeverity} from '@arc/core';
 import {PartialSuccessInterceptor} from '../../../../../../src/presentation/rest/common/interceptors/partial-success.interceptor.js';
 
 describe('PartialSuccessInterceptor', () => {
@@ -47,7 +47,7 @@ describe('PartialSuccessInterceptor', () => {
       data: [1, 2, 3],
       issues: [
         {
-          code: 'ARC-INSERT-MOD-002',
+          code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
           message: 'dropped',
           severity: IssueSeverity.Warning,
         },
@@ -89,7 +89,7 @@ describe('PartialSuccessInterceptor', () => {
       data: [1],
       issues: [
         {
-          code: 'ARC-INSERT-MOD-002',
+          code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
           message: 'dropped',
           severity: IssueSeverity.Warning,
         },

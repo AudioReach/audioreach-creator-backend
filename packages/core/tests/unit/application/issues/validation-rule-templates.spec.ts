@@ -80,7 +80,7 @@ const HEADSET_USECASE: EntityRef<'UseCase'> = {
 };
 
 describe('validation rule templates', () => {
-  describe('ARC-MOD-005', () => {
+  describe(ISSUE_CODE.MODULE_ZERO_CKV_MIX, () => {
     const fact: IssueFact = {
       code: ISSUE_CODE.MODULE_ZERO_CKV_MIX,
       severity: IssueSeverity.Error,
@@ -116,7 +116,7 @@ describe('validation rule templates', () => {
     });
   });
 
-  describe('ARC-CON-001', () => {
+  describe(ISSUE_CODE.CONTAINER_MISSING_PROPERTY, () => {
     it('names the container and the missing property', () => {
       const [issue] = IssueRenderer.renderWithoutReads([
         {
@@ -136,7 +136,7 @@ describe('validation rule templates', () => {
     });
   });
 
-  describe('ARC-CON-002', () => {
+  describe(ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE, () => {
     it('names the container and the property that fails to parse', () => {
       const [issue] = IssueRenderer.renderWithoutReads([
         {
@@ -156,7 +156,7 @@ describe('validation rule templates', () => {
     });
   });
 
-  describe('ARC-LINK-008', () => {
+  describe(ISSUE_CODE.LINK_DANGLING_SAME_USECASE, () => {
     const DATA_LINK_NAME =
       "DataLink Module 'src' (0x00004001) / port 'out' (1) → " +
       "Module 'dst' (0x00004002) / port 'in' (2)";

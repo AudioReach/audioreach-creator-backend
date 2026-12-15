@@ -37,8 +37,8 @@ const SG_OTHER = 30;
 
 describe('DanglingLinkMissingCopyRule', () => {
   const rule = new DanglingLinkMissingCopyRule();
-  const dataKey = `ARC-LINK-013:${DATA_RECORD_KEY}`;
-  const controlKey = `ARC-LINK-013:${CONTROL_RECORD_KEY}`;
+  const dataKey = `${ISSUE_CODE.LINK_DANGLING_MISSING_COPY}:${DATA_RECORD_KEY}`;
+  const controlKey = `${ISSUE_CODE.LINK_DANGLING_MISSING_COPY}:${CONTROL_RECORD_KEY}`;
 
   it('returns no fact for a dangling link with a copy in each of its two subgraphs', () => {
     const context = uploadContext({

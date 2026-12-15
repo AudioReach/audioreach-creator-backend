@@ -4,6 +4,7 @@
  */
 
 import type {INestApplication} from '@nestjs/common';
+import {ISSUE_CODE} from '@arc/core';
 import {setupE2ETest, teardownE2ETest} from '../../helpers/e2e-test-setup.js';
 import {
   UNKNOWN_DEFINITION_MODULE,
@@ -27,7 +28,7 @@ import {
 } from '../../helpers/upload-issues.helper.js';
 
 describeInProcess(
-  'ARC-MOD-001, ARC-LINK-002, ARC-LINK-004 upload issues end to end',
+  `${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}, ${ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND}, ${ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND} upload issues end to end`,
   () => {
     let app: INestApplication;
     let projectId: string;
@@ -53,12 +54,15 @@ describeInProcess(
       responseIssues = upload.body.issues ?? [];
       keys = {
         module: moduleIssueKey(
-          'ARC-MOD-001',
+          ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
           UNKNOWN_DEFINITION_MODULE.instanceId,
         ),
-        dataLink: dataLinkIssueKey('ARC-LINK-002', upload.patched.dataLink),
+        dataLink: dataLinkIssueKey(
+          ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND,
+          upload.patched.dataLink,
+        ),
         controlLink: controlLinkIssueKey(
-          'ARC-LINK-004',
+          ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND,
           upload.patched.controlLink,
         ),
       };
@@ -110,7 +114,7 @@ describeInProcess(
       }
     });
 
-    it('stores the ARC-MOD-001 issue with its rendered message (§5.8)', async () => {
+    it(`stores the ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue with its rendered message (§5.8)`, async () => {
       const row = await readFileRow(app, projectId);
       const stored = issueWithKey(row.uploadIssues, keys.module)!;
 
@@ -150,7 +154,7 @@ describeInProcess(
       );
 
       const res = await api.fix(
-        'ARC-MOD-001:0x7FFFFFFF',
+        `${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}:0x7FFFFFFF`,
         'resolve-upload-issue',
       );
 

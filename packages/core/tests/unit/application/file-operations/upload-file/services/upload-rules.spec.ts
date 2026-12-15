@@ -4,6 +4,7 @@
  */
 
 import {describe, expect, it} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../../src/shared/issues/operational-codes.js';
 import {UPLOAD_RULES} from '../../../../../../src/application/file-operations/upload-file/services/upload-rules.js';
 import {CONTROL_LINK_TYPE} from '../../../../../../src/domain/entities/usecase-data/links/control-link-type.js';
 import {DATA_LINK_TYPE} from '../../../../../../src/domain/entities/usecase-data/links/data-link-type.js';
@@ -56,10 +57,10 @@ describe('UPLOAD_RULES', () => {
     );
 
     expect(codes).toEqual([
-      'ARC-LINK-003',
-      'ARC-LINK-006',
-      'ARC-LINK-007',
-      'ARC-LINK-013',
+      ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
+      ISSUE_CODE.LINK_DATA_DUPLICATE,
+      ISSUE_CODE.LINK_CONTROL_DUPLICATE,
+      ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
     ]);
   });
 });

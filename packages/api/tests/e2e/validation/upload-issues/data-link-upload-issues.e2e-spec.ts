@@ -4,6 +4,7 @@
  */
 
 import type {INestApplication} from '@nestjs/common';
+import {ISSUE_CODE} from '@arc/core';
 import {setupE2ETest, teardownE2ETest} from '../../helpers/e2e-test-setup.js';
 import {
   addDanglingCopyOfSgPairLink,
@@ -41,7 +42,7 @@ interface FlaggedLink {
 }
 
 describeInProcess(
-  'ARC-LINK-003, ARC-LINK-006, ARC-LINK-013 upload issues end to end',
+  `${ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR}, ${ISSUE_CODE.LINK_DATA_DUPLICATE}, ${ISSUE_CODE.LINK_DANGLING_MISSING_COPY} upload issues end to end`,
   () => {
     let app: INestApplication;
     let projectId: string;
@@ -74,26 +75,32 @@ describeInProcess(
       const {sgPair, repeated, missingCopy} = upload.patched;
       flagged = {
         sgPair: {
-          key: dataLinkIssueKey('ARC-LINK-003', sgPair),
+          key: dataLinkIssueKey(ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR, sgPair),
           optionIds: ['keep-as-dangling-link', 'keep-as-sg-pair-link'],
           applyOptionId: 'keep-as-sg-pair-link',
           // NORMAL, or EC when the link is an EC link; the fixture's is EC.
           expectedLinkType: 'FROM_PAYLOAD',
         },
         repeated: {
-          key: dataLinkIssueKey('ARC-LINK-006', repeated),
+          key: dataLinkIssueKey(ISSUE_CODE.LINK_DATA_DUPLICATE, repeated),
           optionIds: ['insert-link-once'],
           applyOptionId: 'insert-link-once',
           expectedLinkType: 'FROM_PAYLOAD',
         },
         insertDangling: {
-          key: dataLinkIssueKey('ARC-LINK-013', missingCopy[0]),
+          key: dataLinkIssueKey(
+            ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
+            missingCopy[0],
+          ),
           optionIds: ['insert-dangling-link', 'dont-load-dangling-link'],
           applyOptionId: 'insert-dangling-link',
           expectedLinkType: 'INTER_USECASE',
         },
         dontLoad: {
-          key: dataLinkIssueKey('ARC-LINK-013', missingCopy[1]),
+          key: dataLinkIssueKey(
+            ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
+            missingCopy[1],
+          ),
           optionIds: ['insert-dangling-link', 'dont-load-dangling-link'],
           applyOptionId: 'dont-load-dangling-link',
           expectedLinkType: null,
@@ -128,13 +135,17 @@ describeInProcess(
         expect(issue.fixOptions!.map(o => o.id)).toEqual(link.optionIds);
       }
       expect(
-        responseIssues.filter(i => i.code === 'ARC-LINK-006'),
+        responseIssues.filter(i => i.code === ISSUE_CODE.LINK_DATA_DUPLICATE),
       ).toHaveLength(1);
       expect(
-        responseIssues.filter(i => i.code === 'ARC-LINK-003'),
+        responseIssues.filter(
+          i => i.code === ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
+        ),
       ).toHaveLength(1);
       expect(
-        responseIssues.filter(i => i.code === 'ARC-LINK-013'),
+        responseIssues.filter(
+          i => i.code === ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
+        ),
       ).toHaveLength(2);
     });
 

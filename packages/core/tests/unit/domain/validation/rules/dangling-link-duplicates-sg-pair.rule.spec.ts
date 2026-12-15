@@ -33,8 +33,8 @@ import {
 
 describe('DanglingLinkDuplicatesSgPairRule', () => {
   const rule = new DanglingLinkDuplicatesSgPairRule();
-  const dataKey = `ARC-LINK-003:${DATA_RECORD_KEY}`;
-  const controlKey = `ARC-LINK-003:${CONTROL_RECORD_KEY}`;
+  const dataKey = `${ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR}:${DATA_RECORD_KEY}`;
+  const controlKey = `${ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR}:${CONTROL_RECORD_KEY}`;
 
   it('returns no fact when there are no candidates', () => {
     expect(rule.validate(uploadContext())).toEqual([]);

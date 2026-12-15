@@ -4,6 +4,7 @@
  */
 
 import {jest} from '@jest/globals';
+import {ISSUE_CODE} from '../../../../../../src/shared/issues/operational-codes.js';
 import {UploadFileOrchestrator} from '../../../../../../src/application/file-operations/upload-file/services/upload-file-orchestrator.js';
 import {EntityBuilderService} from '../../../../../../src/application/file-operations/upload-file/services/entity-builder-service.js';
 import {KeyDefinition} from '../../../../../../src/domain/entities/definitions/key-value/key-definition.js';
@@ -548,7 +549,7 @@ describe('UploadFileOrchestrator', () => {
           .uploadIssueFacts as unknown[];
         expect(uploadIssueFacts).toHaveLength(1);
         expect(uploadIssueFacts[0]).toMatchObject({
-          code: 'ARC-INSERT-MODDEF-001',
+          code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION,
           category: 'DATA_LOSS',
           impactedEntity: {
             entityType: 'SpfModuleDefinition',
@@ -557,7 +558,7 @@ describe('UploadFileOrchestrator', () => {
           },
           params: {
             reason: 'DUPLICATE',
-            uploadIssueKey: 'ARC-INSERT-MODDEF-001:0x00000064',
+            uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION}:0x00000064`,
           },
         });
       });

@@ -1044,7 +1044,7 @@ describe('SpfModuleBuilder', () => {
       });
     });
 
-    describe('ARC-MOD-001: module definition not found', () => {
+    describe(`${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}: module definition not found`, () => {
       // Container 2 runs on processor 10 (defaultContainerProcessorMap).
       const moduleInfos = (moduleId: number): SpfModuleInfo[] => [
         {
@@ -1081,7 +1081,7 @@ describe('SpfModuleBuilder', () => {
         ).toHaveBeenCalledWith(10, 1001);
       });
 
-      it('skips the module and adds one ARC-MOD-001 issue with its key and the resolve fix when the AWSP definition is missing', async () => {
+      it(`skips the module and adds one ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue with its key and the resolve fix when the AWSP definition is missing`, async () => {
         const result = await build(9999);
 
         expect(result.entities).toEqual([]);
@@ -1115,7 +1115,7 @@ describe('SpfModuleBuilder', () => {
         expect(result.uploadIssueFacts[0].impactedEntity).toBeUndefined();
       });
 
-      it('skips the module and adds one ARC-MOD-001 issue when the AWSP definition exists but not for this processor', async () => {
+      it(`skips the module and adds one ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue when the AWSP definition exists but not for this processor`, async () => {
         mockForeignKeyMapper.getModuleDefinitionSystemId = jest
           .fn()
           .mockReturnValue(undefined) as any;

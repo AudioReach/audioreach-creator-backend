@@ -7,6 +7,7 @@ import request from 'supertest';
 import {join, dirname} from 'path';
 import {fileURLToPath} from 'url';
 import type {INestApplication} from '@nestjs/common';
+import {ISSUE_CODE} from '@arc/core';
 import {setupE2ETest, teardownE2ETest} from '../helpers/e2e-test-setup.js';
 import {DataSourceProvider} from '../../../src/infrastructure-wrapper/database/providers/data-source-provider.js';
 
@@ -78,7 +79,8 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-002 end to e
 
   const parseIssues = (res: request.Response): any[] =>
     (res.body.issues ?? []).filter(
-      (issue: any) => issue.code === 'ARC-CON-002',
+      (issue: any) =>
+        issue.code === ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE,
     );
 
   it('raises no ARC-CON-002 for the unmodified fixture', async () => {
@@ -201,7 +203,7 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-CON-001 end to e
 
   const missingPropertyIssues = (res: request.Response): any[] =>
     (res.body.issues ?? []).filter(
-      (issue: any) => issue.code === 'ARC-CON-001',
+      (issue: any) => issue.code === ISSUE_CODE.CONTAINER_MISSING_PROPERTY,
     );
 
   it('raises no ARC-CON-001 for the unmodified fixture', async () => {

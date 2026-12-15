@@ -57,7 +57,7 @@ describe('api-issue-item.mapper', () => {
 
     it('projects fixOptions with client-input specs', () => {
       const issue: LegacyIssue = {
-        code: 'ARC-INSERT-LINK-001',
+        code: ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
         message: 'Duplicate data link',
         severity: IssueSeverity.Warning,
         category: IssueCategory.DataLoss,
