@@ -1,9 +1,11 @@
 ---
 name: writing-plans
-description: "Legacy skill. Produces a detailed, task-by-task implementation plan document with complete code in every step. Use ONLY when the developer explicitly asks for writing-plans by name or explicitly asks for a full written implementation plan file. For normal multi-step work, use the deliver skill, which plans each slice just in time."
+description: "Legacy skill. Produces a detailed, task-by-task implementation plan document with complete code in every step. Use ONLY when the developer names writing-plans, asks for the old (legacy) workflow or a full written implementation plan file, or brainstorming hands off to it. For normal multi-step work, use the deliver skill, which plans each slice just in time."
 ---
 
 # Writing Plans
+
+> **Legacy.** This skill is kept as a fallback for developers who choose the old workflow (brainstorming → writing-plans → executing-plans). New multi-step work uses the `deliver` skill. A hand-off from `brainstorming` counts as the developer's explicit request, and so does the developer choosing an `executing-plans` option in the Execution Handoff below. See `docs/ai-support/skill-redesign/architecture.md`.
 
 ## Overview
 

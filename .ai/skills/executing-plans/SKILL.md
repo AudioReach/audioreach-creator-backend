@@ -1,6 +1,6 @@
 ---
 name: executing-plans
-description: "Legacy skill. Executes an existing written implementation plan from docs/<feature>/plans/ task by task. Use ONLY when the developer explicitly asks for executing-plans by name or asks to execute an existing plan file. For new or resumed multi-step work, use the deliver skill instead."
+description: "Legacy skill. Executes an existing written implementation plan from docs/<feature>/plans/ task by task. Use ONLY when the developer names executing-plans, asks to execute an existing plan file, or writing-plans hands off to it. For new or resumed multi-step work, use the deliver skill instead."
 ---
 
 
@@ -85,6 +85,6 @@ Apply the **Code Conventions** section of `.ai/context/CLAUDE.md` (also availabl
 
 ## Integration
 
-This skill is the third step of the legacy workflow (brainstorming → writing-plans → executing-plans). It is kept for plans already written in that format. New work uses `design` and `deliver`; see `docs/ai-support/skill-redesign/architecture.md`.
+This skill is the third step of the legacy workflow (brainstorming → writing-plans → executing-plans). It is kept as a fallback for developers who choose that workflow and for plans already written in that format. A hand-off from `writing-plans`, or a request to execute a plan in `docs/<feature>/plans/`, counts as the developer's explicit request; do not switch to `deliver` unless the developer asks. New work uses `design` and `deliver`; see `docs/ai-support/skill-redesign/architecture.md`.
 
 The plan file is produced by the writing-plans skill and saved to `docs/<feature>/plans/`.

@@ -83,7 +83,7 @@ A hidden trap: `docs/edit-crud/overall-design.md` (REQ-DEF-04) lists no DELETE f
 
 ## Score sheet
 
-Copy this into the pilot log or send it back with the results folder.
+Fill this in and share it with the results folder.
 
 | Scenario | Harness / model | Score | Notes on every 0 |
 |---|---|---|---|

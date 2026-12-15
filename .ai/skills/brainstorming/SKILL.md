@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: "Legacy skill. Runs the old requirements → design → writing-plans pipeline. Use ONLY when the developer explicitly asks for brainstorming by name. For design work (design docs, HLD, LLD, architecture review), use the design skill instead. Do not use for bug fixes, small changes, or routine features."
+description: "Legacy skill. Runs the old requirements → design → writing-plans pipeline. Use ONLY when the developer names brainstorming or asks for the old (legacy) design workflow. For design work (design docs, HLD, LLD, architecture review), use the design skill instead. Do not use for bug fixes, small changes, or routine features."
 ---
 
 # Brainstorming Ideas Into Designs
@@ -9,7 +9,7 @@ Help turn ideas into fully formed designs and specs through natural collaborativ
 
 The process has two phases: **requirements first, design second.** Requirements define what the system must do. Design defines how. Keeping them separate means design decisions don't silently reshape the problem — and when they do, you catch it.
 
-> **Legacy.** This skill is kept for features already in progress on the old workflow. New design work uses the `design` skill. See `docs/ai-support/skill-redesign/architecture.md`.
+> **Legacy.** This skill is kept as a fallback for developers who choose the old workflow (brainstorming → writing-plans → executing-plans). New design work uses the `design` skill. Once started, finish on the legacy skills: the hand-off to `writing-plans` below counts as the developer's explicit request. See `docs/ai-support/skill-redesign/architecture.md`.
 
 Once this skill is invoked, do not write implementation code until (1) the developer has approved the requirements and (2) the developer has approved the design.
 

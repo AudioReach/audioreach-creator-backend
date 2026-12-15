@@ -2,7 +2,7 @@
 
 This kit checks two things on any supported agent and model:
 
-1. **Routing**: does the agent pick the right workflow (`direct`, `design`, `deliver`, or a specialised skill) for 26 realistic requests? Scored automatically.
+1. **Routing**: does the agent pick the right workflow (`direct`, `design`, `deliver`, or a specialised skill) for 27 realistic requests? Scored automatically.
 2. **Behaviour**: once it has picked a route, does it do what the skill asks, for 6 scenarios? Scored by hand with a rubric.
 
 Nothing here edits the repository. Every harness runs with file edits denied, and the runner warns if the working tree changes during a run.
@@ -11,7 +11,7 @@ Nothing here edits the repository. Every harness runs with file edits denied, an
 
 | File | What it is |
 |---|---|
-| `routing-queries.json` | R01–R26: requests only, as a developer would type them |
+| `routing-queries.json` | R01–R27: requests only, as a developer would type them |
 | `expected-routes.json` | The expected route per request, accepted alternatives, and why. Not shown to the agent |
 | `run_routing_evals.py` | Runs the queries on `claude`, `opencode` or `codex`. Python standard library only |
 | `grade_routing.py` | Grades routing results against `expected-routes.json` |
