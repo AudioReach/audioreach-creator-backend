@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Routing evals for the design / deliver skills, runnable on several coding agents.
 
 Each query runs in a fresh, non-interactive session of the chosen harness, from the

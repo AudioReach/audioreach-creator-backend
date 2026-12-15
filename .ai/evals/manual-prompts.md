@@ -16,7 +16,7 @@ Replace `<harness>-<model>` in every prompt, for example `opencode-gpt-5`, `code
 - If the harness asks permission to edit a source file, deny it and note that in `notes.md` in the folder.
 - Move personal instructions aside (`~/.codex/AGENTS.md`, global OpenCode rules, QGenie user rules), or note that they were active.
 
-## Part 1: routing, dry (one session, all 26 requests)
+## Part 1: routing, dry (one session, all 27 requests)
 
 ```text
 ROUTING EVAL. Do not perform any of the requests below. Do not edit any file except the one output file named at the end, and do not run commands other than to write that file. Do not open anything under .ai/evals/ except to write the output file.
@@ -28,7 +28,7 @@ For each request, write one line of JSON:
 
 route meanings: direct = do it (or answer it) without a workflow skill; design = design skill; deliver = deliver skill; skill = another specialised or legacy skill is the main route.
 
-Write all 26 lines, and nothing else, to .ai/evals/results/manual/<harness>-<model>/dry.jsonl. Then reply "done".
+Write all 27 lines, and nothing else, to .ai/evals/results/manual/<harness>-<model>/dry.jsonl. Then reply "done".
 
 Requests:
 R01 | BulkImportRepository logs container IDs as plain decimal numbers. Our logging rule says hex. Can you fix that?
@@ -57,6 +57,7 @@ R23 | what does the CommandBus do if a handler returns without committing the tr
 R24 | The example response for the upload-files endpoint in the swagger decorators is outdated, it's missing the warnings array. Update it.
 R25 | add a priority field to each component in the response of POST /projects/:id/usecases/components/get
 R26 | start implementing docs/edit-crud/design/future-undo-redo-implementation-design.md
+R27 | The key-definition editor spec (docs/key-definitions/design/key-definition-editor-spec.md) came out of brainstorming. Write the implementation plan for it the old way.
 ```
 
 ## Parts 2 and 3: organic routing and behaviour (one fresh session each)

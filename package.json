@@ -44,7 +44,9 @@
     "test:e2e": "turbo run test:e2e",
     "test:merge-junit": "node --test scripts/merge-junit-reports.test.mjs",
     "coverage": "turbo run //#coverage:workspace --continue=always",
-    "setup-ai-links": "node scripts/setup-ai-links.js"
+    "setup-ai-links": "node scripts/setup-ai-links.js",
+    "ai:model-tiers": "node .ai/agents-configuration/model-tiering/setup.mjs",
+    "ai:model-tiers:smoke": "node .ai/agents-configuration/model-tiering/smoke.mjs"
   },
   "keywords": [
     "audioreach",

@@ -361,9 +361,22 @@ export default [
     },
   },
 
+  // Standalone Node CLI scripts are not part of the package TypeScript projects.
+  // Keep syntax and regular lint rules enabled; only skip type-aware linting.
+  {
+    ...tseslint.configs.disableTypeChecked,
+    files: ['.ai/agents-configuration/model-tiering/*.mjs'],
+  },
+
   // Main entry files and CLI scripts
   {
-    files: ['**/main.ts', '**/index.ts', '**/scripts/**/*.ts'],
+    files: [
+      '**/main.ts',
+      '**/index.ts',
+      '**/scripts/**/*.ts',
+      // Setup needs explicit exit codes and must not install after --list or --remove.
+      '.ai/agents-configuration/model-tiering/setup.mjs',
+    ],
     rules: {
       'unicorn/no-process-exit': 'off',
       'n/no-process-exit': 'off',
