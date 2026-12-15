@@ -27,6 +27,7 @@
     {"id": "R23", "query": "what does the CommandBus do if a handler returns without committing the transaction?"},
     {"id": "R24", "query": "The example response for the upload-files endpoint in the swagger decorators is outdated, it's missing the warnings array. Update it."},
     {"id": "R25", "query": "add a priority field to each component in the response of POST /projects/:id/usecases/components/get"},
-    {"id": "R26", "query": "start implementing docs/edit-crud/design/future-undo-redo-implementation-design.md"}
+    {"id": "R26", "query": "start implementing docs/edit-crud/design/future-undo-redo-implementation-design.md"},
+    {"id": "R27", "query": "The key-definition editor spec (docs/key-definitions/design/key-definition-editor-spec.md) came out of brainstorming. Write the implementation plan for it the old way."}
   ]
 }

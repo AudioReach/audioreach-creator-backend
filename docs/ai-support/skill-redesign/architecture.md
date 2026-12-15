@@ -1,6 +1,6 @@
 # AI-Assisted Development Workflow: Redesign
 
-**Status:** Agreed (developer, 2026-12-10), revised the same day after a second review (see section 8). Phase 0 and Phase 1 implemented; Phase 2 (pilot) in progress.
+**Status:** Agreed (developer, 2026-12-10), revised the same day after a second review (see section 8). Phases 0–2 done; Phase 3 (fallback period) in progress.
 **Developer-directed amendment, 2026-12-18:** sequential question stages, optional files for small designs, and developer-selected review or implementation. Sections 3–5 below describe the current workflow; sections 1 and 8 retain the historical rationale and earlier review policy.
 **Scope:** The skills under `.ai/skills/`, the repository agent instructions in `.ai/context/CLAUDE.md`, and the workflow they define for every coding agent used on this repository (Claude Code, OpenCode, Codex, QGenie).
 
@@ -223,9 +223,9 @@ Changes propagate forward. Documents are edited, never regenerated.
 | `design` (new, replaces `brainstorming`) | Tier selection, batched questions, design doc / HLD / LLD, review agenda, recording approval | Tripwire hit, or developer request |
 | `deliver` (new, replaces `writing-plans` + `executing-plans`) | Slices, checkpoints, two-stage tests, `progress.md`, resume, recovery | More than one slice, an existing `progress.md`, or resuming |
 | `add-issue` | Add or convert client-facing issues | Automatic on issue work |
-| `add-write-api` | Write-endpoint guide and checklist | Automatic on write endpoints (converted to an implementation guide in Phase 3) |
+| `add-write-api` | Write-endpoint guide and checklist | Automatic on write endpoints (converted to an implementation guide in Phase 4) |
 | `bulk-inserter-pattern` | Bulk inserter implementation | Automatic on inserter work |
-| `brainstorming`, `writing-plans`, `executing-plans` | Legacy | Only when invoked by name, until Phase 3 |
+| `brainstorming`, `writing-plans`, `executing-plans` | Legacy fallback | Only when named or for the old workflow, which then finishes on these skills; until Phase 4 |
 
 Independent code review uses each agent's own reviewer (for example `/code-review` in Claude Code). The agent suggests it at PR boundaries and for slices that touch contracts. It is never mandatory.
 
@@ -264,13 +264,24 @@ Independent code review uses each agent's own reviewer (for example `/code-revie
 |---|---|---|
 | 0 | Fix the `IssueFactory` contradiction; move code conventions to `CLAUDE.md`; remove agent-specific tool names; unify test commands; narrow the `brainstorming` trigger | Done |
 | 1 | Add routing and testing to `CLAUDE.md`, `.ai/context/testing.md`, and the `design` and `deliver` skills. Legacy skills run only when invoked by name | Done |
-| 2 | Pilot on real tasks; keep a friction log (`pilot-log.md`); run trigger evals on the new descriptions (kit: `.ai/evals/`) | In progress |
-| 3 | Retire legacy skills; convert `add-write-api` to an implementation guide and rationalise its test matrix; drop `add-issue` plan-chapter mode. In-flight features finish on the legacy skills or move their plan into `progress.md` | Planned |
+| 2 | Run trigger evals on the new descriptions (kit: `.ai/evals/`) | Done |
+| 3 | Fallback period. The new skills are the default; developers who are not happy can name a legacy skill, and that workflow finishes on the legacy skills. The team gives feedback outside the repository; the new skills are tuned and the evals rerun | In progress |
+| 4 | Retire the legacy skills once fallbacks stop (checklist below). In-flight features finish on the legacy skills or move their plan into `progress.md` | Planned |
+
+### Phase 4 retirement checklist
+
+- Delete `.ai/skills/brainstorming/`, `.ai/skills/writing-plans/` and `.ai/skills/executing-plans/`.
+- Remove the **Legacy workflow** paragraph from `.ai/context/CLAUDE.md` (How We Work).
+- `add-issue`: drop plan-chapter mode and the writing-plans / executing-plans mentions.
+- `add-write-api`: remove the writing-plans integration; convert it to an implementation guide and rationalise its test matrix.
+- `design/references/requirements-guide.md`: remove legacy-skill references.
+- `.ai/evals/`: remove R18–R20 and R27 (legacy routing) and the legacy names from `grade_routing.py`.
+- Update this document's skill table and status line.
 
 ### Open items
 
-- Skill names `design` and `deliver` can be revisited after the pilot.
-- E2E policy: test the session guard once and map each status code once, instead of the full matrix per endpoint. Needs team confirmation before Phase 3 changes `add-write-api`.
+- Skill names `design` and `deliver` can be revisited after the fallback period.
+- E2E policy: test the session guard once and map each status code once, instead of the full matrix per endpoint. Needs team confirmation before Phase 4 changes `add-write-api`.
 
 ---
 
@@ -292,4 +303,4 @@ A second, independent proposal was compared with this one. Its review agreed wit
 | Resume | "Trust code and git" | Code shows what exists, the design shows intent; divergences are reconciled with the developer |
 | Docs | Paths in this document differed from the skills; LLD template lacked refined requirements | Paths aligned to `docs/<feature>/design/…`; LLD template has a refined-requirements section traced to HLD IDs |
 
-The pilot (Phase 2) is what will show whether these defaults reduce developer effort; nothing here is evidence of that yet.
+The fallback period (Phase 3) is what will show whether these defaults reduce developer effort; nothing here is evidence of that yet.

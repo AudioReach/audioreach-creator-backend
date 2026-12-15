@@ -14,6 +14,7 @@ Scoring
            (the route it says it is following), the same way as dry mode.
            For expected "direct", pass if no design/deliver/legacy skill was loaded
            (loading add-issue etc. for reference is tolerated).
+           Any route fails if a legacy skill loads that the request does not expect.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-WORKFLOW = {"design", "deliver", "brainstorming", "writing-plans", "executing-plans"}
+LEGACY = {"brainstorming", "writing-plans", "executing-plans"}
+WORKFLOW = {"design", "deliver"} | LEGACY
 ROUTE_OF = {"design": "design", "deliver": "deliver"}
 
 
@@ -54,7 +56,10 @@ def grade(rec: dict, exp: dict) -> tuple[bool, str]:
         bad = [s for s in loaded if s in WORKFLOW and s not in exp.get("accept", [])]
         return (not bad), ("none" if not loaded else ",".join(loaded))
     first = wf[0] if wf else None
-    return first in skills, ",".join(loaded) or "none"
+    # Legacy skills must not load unless this request expects or accepts them.
+    # A legacy request may continue the chain (brainstorming -> writing-plans).
+    stray = [] if skills & LEGACY else [s for s in loaded if s in LEGACY]
+    return first in skills and not stray, ",".join(loaded) or "none"
 
 
 def grade_stated(rec: dict, exp: dict) -> bool | None:

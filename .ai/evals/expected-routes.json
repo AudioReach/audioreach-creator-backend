@@ -27,6 +27,7 @@
     "R23": {"route": "direct", "skills": [], "why": "A question; answer it."},
     "R24": {"route": "direct", "skills": [], "why": "Doc-only change to swagger examples; no contract change."},
     "R25": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "Changes the REST contract of an existing endpoint (tripwire)."},
-    "R26": {"route": "deliver", "skills": ["deliver"], "accept": ["design"], "why": "Explicit start instruction authorizes the named design; reconcile stale approval labels. Use design only for actual unresolved decisions or scope conflicts, not merely a missing formal review record."}
+    "R26": {"route": "deliver", "skills": ["deliver"], "accept": ["design"], "why": "Explicit start instruction authorizes the named design; reconcile stale approval labels. Use design only for actual unresolved decisions or scope conflicts, not merely a missing formal review record."},
+    "R27": {"route": "skill", "skills": ["writing-plans"], "why": "Asks for the old workflow without naming the skill; the legacy chain continues on writing-plans, not deliver."}
   }
 }

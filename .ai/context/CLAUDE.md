@@ -308,6 +308,8 @@ Apply these to all code you write or modify.
 
 **First, follow an explicit request, in both directions.** If the developer names a workflow ("design this", "write an HLD", "use deliver"), use it even when the task looks small. For a small design, ask whether they want a file or a short chat summary unless they already specified the format. "Just do it" skips the agent's design step; briefly identify any affected contract, then follow the request. The developer decides whether external review is needed. The agent may recommend review but does not impose an architect meeting, doc-first PR or reviewer-metadata gate.
 
+**Legacy workflow.** `brainstorming`, `writing-plans` and `executing-plans` run only when the developer names one, asks for the old workflow, or asks to execute an existing plan in `docs/<feature>/plans/`. Once started, finish on the legacy skills: each one's hand-off to the next counts as the developer's explicit request, so do not switch to `design` or `deliver` midway unless the developer asks.
+
 Otherwise, choose the lightest workflow that fits the task. Judge by architectural impact, not by size. Ask three questions in order:
 
 Investigate existing code and agreed contracts before adding ceremony. Questions
