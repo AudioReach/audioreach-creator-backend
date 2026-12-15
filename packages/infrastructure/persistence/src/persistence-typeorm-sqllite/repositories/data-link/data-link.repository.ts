@@ -17,7 +17,6 @@ import type {
   ENTITY_TYPE,
   ReadOptions,
   SessionChanged,
-  SubgraphPeerLinkFilter,
   SubsystemDataLink,
   SubsystemDataLinkReadModel,
   UnitOfWork,
@@ -73,11 +72,16 @@ export class TypeOrmDataLinkRepository implements DataLinkRepository {
     return this.queries.findBySubgraphIds(fileSystemId, subgraphSystemIds);
   }
 
-  findSubgraphPeerLinks(
+  findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<DataLinkWithUsecaseIdsReadModel[]> {
-    return this.queries.findSubgraphPeerLinks(fileSystemId, filter);
+    return this.queries.findModuleLinks(
+      fileSystemId,
+      moduleSystemId,
+      portSystemIds,
+    );
   }
 
   findSegmentsByUsecaseIds(

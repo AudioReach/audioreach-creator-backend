@@ -6,6 +6,7 @@
 import type {INestApplication} from '@nestjs/common';
 import request from 'supertest';
 import {setupE2ETest, teardownE2ETest} from '../helpers/e2e-test-setup.js';
+import {DataSourceProvider} from '../../../src/infrastructure-wrapper/database/providers/data-source-provider.js';
 
 describe('Link query validation E2E', () => {
   let app: INestApplication;
@@ -17,52 +18,86 @@ describe('Link query validation E2E', () => {
     app = testSetup.app;
     httpServer = testSetup.httpServer;
     authToken = testSetup.authToken;
+
+    // Valid requests use the real handlers against an empty project file.
+    const dataSource = await app.get(DataSourceProvider).getDataSource();
+    await dataSource.getRepository('Project').insert({
+      systemId: 1,
+      name: 'Link query validation',
+      description: '',
+      type: 'Offline',
+    });
+    await dataSource.getRepository('ArcDbFile').insert({
+      systemId: 55,
+      projectSystemId: 1,
+      fileName: 'link-query-validation.acdb',
+      description: '',
+      metadata: '{}',
+      isTarget: true,
+      lastReservedId: 0,
+    });
   });
 
   afterAll(async () => {
     await teardownE2ETest(app);
   });
 
-  it('rejects the legacy subgraph filter on data-links', async () => {
-    await request(httpServer)
-      .get('/arc-api/v1/projects/1/data-links')
-      .set('Authorization', `Bearer ${authToken}`)
-      .query({
-        subgraphSystemId: '501',
-        moduleSystemId: '101',
-        portSystemId: '1001',
-      })
-      .expect(400);
-  });
+  describe.each(['data-links', 'control-links'])('%s', linkType => {
+    const path = `/arc-api/v1/projects/1/spf-modules/101/${linkType}`;
 
-  it('requires both module and port IDs on data-links', async () => {
-    await request(httpServer)
-      .get('/arc-api/v1/projects/1/data-links')
-      .set('Authorization', `Bearer ${authToken}`)
-      .query({moduleSystemId: '101'})
-      .expect(400);
-  });
+    it('rejects a non-numeric project ID', async () => {
+      await request(httpServer)
+        .get(`/arc-api/v1/projects/invalid/spf-modules/101/${linkType}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(400);
+    });
 
-  it('requires both module and port IDs on control-links', async () => {
-    await request(httpServer)
-      .get('/arc-api/v1/projects/1/control-links')
-      .set('Authorization', `Bearer ${authToken}`)
-      .query({portSystemId: '1001'})
-      .expect(400);
-  });
+    it('rejects a non-numeric SPF module ID', async () => {
+      await request(httpServer)
+        .get(`/arc-api/v1/projects/1/spf-modules/invalid/${linkType}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(400);
+    });
 
-  it('requires subgraphSystemId on subgraph-links', async () => {
-    await request(httpServer)
-      .get('/arc-api/v1/projects/1/subgraph-links')
-      .set('Authorization', `Bearer ${authToken}`)
-      .expect(400);
-  });
+    it.each([
+      'invalid',
+      '201,invalid',
+      '201,',
+      '201,,202',
+      '',
+      '9007199254740992',
+    ])('rejects malformed portSystemIds "%s"', async portSystemIds => {
+      await request(httpServer)
+        .get(path)
+        .set('Authorization', `Bearer ${authToken}`)
+        .query({portSystemIds})
+        .expect(400);
+    });
 
-  it('rejects an invalid optional peer ID on subgraph-links', async () => {
-    await request(httpServer)
-      .get('/arc-api/v1/projects/1/subgraph-links')
-      .set('Authorization', `Bearer ${authToken}`)
-      .query({subgraphSystemId: '501', subgraphPeerSystemId: 'invalid'})
-      .expect(400);
+    it('accepts omitted portSystemIds', async () => {
+      const response = await request(httpServer)
+        .get(path)
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(200);
+      expect(response.body.data).toEqual([]);
+    });
+
+    it('accepts comma-separated portSystemIds', async () => {
+      const response = await request(httpServer)
+        .get(path)
+        .set('Authorization', `Bearer ${authToken}`)
+        .query({portSystemIds: '201,202'})
+        .expect(200);
+      expect(response.body.data).toEqual([]);
+    });
+
+    it('trims whitespace in comma-separated portSystemIds', async () => {
+      const response = await request(httpServer)
+        .get(path)
+        .set('Authorization', `Bearer ${authToken}`)
+        .query({portSystemIds: ' 201, 202 '})
+        .expect(200);
+      expect(response.body.data).toEqual([]);
+    });
   });
 });

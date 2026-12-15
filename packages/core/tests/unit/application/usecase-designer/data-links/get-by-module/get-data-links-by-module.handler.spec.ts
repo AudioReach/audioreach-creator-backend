@@ -9,22 +9,20 @@ import {
   Result,
   RESULT_KIND,
 } from '../../../../../../src/application/shared/result/result.js';
-import {GetDataLinksByModulePortHandler} from '../../../../../../src/application/usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.handler.js';
-import {GetDataLinksByModulePortQuery} from '../../../../../../src/application/usecase-designer/data-links/get-by-module-port/get-data-links-by-module-port.query.js';
+import {GetDataLinksByModuleHandler} from '../../../../../../src/application/usecase-designer/data-links/get-by-module/get-data-links-by-module.handler.js';
+import {GetDataLinksByModuleQuery} from '../../../../../../src/application/usecase-designer/data-links/get-by-module/get-data-links-by-module.query.js';
 import {ENTITY_TYPE} from '../../../../../../src/shared/entity-type.js';
 
-describe('GetDataLinksByModulePortHandler', () => {
-  it('maps module-port data links and hydrates their associated usecases', async () => {
-    const filter = {
-      moduleSystemId: 101,
-      portSystemId: 202,
-    };
+describe('GetDataLinksByModuleHandler', () => {
+  it('maps module data links and hydrates their associated usecases', async () => {
+    const moduleSystemId = 101;
+    const portSystemIds = [202];
     const services = {
       projectQueryService: {
         getFileIdByProjectId: jest.fn().mockResolvedValue(55),
       },
       dataLinkQueryService: {
-        findSubgraphPeerLinks: jest.fn().mockResolvedValue([
+        findModuleLinks: jest.fn().mockResolvedValue([
           {
             link: {
               systemId: 303,
@@ -56,15 +54,22 @@ describe('GetDataLinksByModulePortHandler', () => {
       },
     } as unknown as QueryServices;
 
-    const result = await new GetDataLinksByModulePortHandler(services).handle(
-      new GetDataLinksByModulePortQuery(7, 'client-1', filter),
+    const result = await new GetDataLinksByModuleHandler(services).handle(
+      new GetDataLinksByModuleQuery(
+        7,
+        'client-1',
+        moduleSystemId,
+        portSystemIds,
+      ),
     );
 
     expect(result.kind).toBe(RESULT_KIND.Ok);
     if (result.kind !== RESULT_KIND.Ok) return;
-    expect(
-      services.dataLinkQueryService.findSubgraphPeerLinks,
-    ).toHaveBeenCalledWith(55, filter);
+    expect(services.dataLinkQueryService.findModuleLinks).toHaveBeenCalledWith(
+      55,
+      moduleSystemId,
+      portSystemIds,
+    );
     expect(result.data).toEqual([
       {
         link: {
@@ -95,7 +100,7 @@ describe('GetDataLinksByModulePortHandler', () => {
         getFileIdByProjectId: jest.fn().mockResolvedValue(55),
       },
       dataLinkQueryService: {
-        findSubgraphPeerLinks: jest.fn().mockResolvedValue([
+        findModuleLinks: jest.fn().mockResolvedValue([
           {
             link: {
               systemId: 303,
@@ -129,11 +134,8 @@ describe('GetDataLinksByModulePortHandler', () => {
       },
     } as unknown as QueryServices;
 
-    const result = await new GetDataLinksByModulePortHandler(services).handle(
-      new GetDataLinksByModulePortQuery(7, 'client-1', {
-        moduleSystemId: 101,
-        portSystemId: 202,
-      }),
+    const result = await new GetDataLinksByModuleHandler(services).handle(
+      new GetDataLinksByModuleQuery(7, 'client-1', 101, [202]),
     );
 
     expect(result.kind).toBe(RESULT_KIND.Partial);
@@ -154,18 +156,15 @@ describe('GetDataLinksByModulePortHandler', () => {
         getFileIdByProjectId: jest.fn().mockResolvedValue(55),
       },
       dataLinkQueryService: {
-        findSubgraphPeerLinks: jest.fn().mockResolvedValue([]),
+        findModuleLinks: jest.fn().mockResolvedValue([]),
       },
       useCaseQueryService: {
         findUseCaseReadModels: jest.fn(),
       },
     } as unknown as QueryServices;
 
-    const result = await new GetDataLinksByModulePortHandler(services).handle(
-      new GetDataLinksByModulePortQuery(7, 'client-1', {
-        moduleSystemId: 101,
-        portSystemId: 202,
-      }),
+    const result = await new GetDataLinksByModuleHandler(services).handle(
+      new GetDataLinksByModuleQuery(7, 'client-1', 101, [202]),
     );
 
     expect(result).toEqual(Result.ok([]));

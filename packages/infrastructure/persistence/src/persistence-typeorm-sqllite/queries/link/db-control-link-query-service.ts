@@ -13,7 +13,6 @@ import type {
   ControlLinkReadModel,
   ControlLinkWithUsecaseIdsReadModel,
   SessionChanged,
-  SubgraphPeerLinkFilter,
   SubsystemControlLink,
 } from '@arc/core';
 import {
@@ -34,7 +33,6 @@ import type {
   OverlaidUseCase,
   UsecaseOverlayFetcher,
 } from '../../fetchers/usecase-overlay-fetcher.js';
-import type {SpfModuleOverlayFetcher} from '../../fetchers/spf-module-overlay-fetcher.js';
 import type {IntentFetcher} from '../../fetchers/intent-fetcher.js';
 import type {EditActionsQueryService} from '../edit-session/edit-actions-query-service.js';
 import {withNotFound} from '../../utils/with-not-found.js';
@@ -61,7 +59,6 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     private readonly editActions: EditActionsQueryService,
     private readonly usecaseFetcher: UsecaseOverlayFetcher,
     private readonly linkFetcher: LinkOverlayFetcher,
-    private readonly moduleFetcher: SpfModuleOverlayFetcher,
     private readonly intentFetcher: IntentFetcher,
   ) {
     this.nodeIdentities = new NodeIdentityReader(manager, editActions);
@@ -107,18 +104,22 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     );
   }
 
-  async findSubgraphPeerLinks(
+  async findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<ControlLinkWithUsecaseIdsReadModel[]> {
+    // Empty and omitted selections both include every port of the module.
+    const selectedPortSystemIds =
+      portSystemIds?.length === 0 ? undefined : portSystemIds;
     const sessionId = await this.sessionId(fileSystemId);
     const links = await this.linkFetcher.loadControlLinkRows(
       fileSystemId,
       sessionId,
-      this.buildCandidateFilters(filter),
+      this.buildCandidateFilters(moduleSystemId, selectedPortSystemIds),
     );
     const matchingLinks = links.filter(link =>
-      this.matchesSubgraphPeerFilter(link, filter),
+      this.matchesModuleFilter(link, moduleSystemId, selectedPortSystemIds),
     );
     if (matchingLinks.length === 0) return [];
 
@@ -126,25 +127,9 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
       fileSystemId,
       sessionId,
     );
-    const queriedSubgraphSystemId = matchingLinks.some(
-      link => link.linkType === CONTROL_LINK_TYPE.InterUsecase,
-    )
-      ? // Control-link peer A/B ordering does not identify the queried side.
-        // Resolve the queried module through the overlay to obtain its SG.
-        await this.resolveQueriedSubgraphSystemId(
-          fileSystemId,
-          sessionId,
-          filter,
-        )
-      : undefined;
-
     return matchingLinks.map(link => ({
       link: UseCaseQueryMappers.mapToComponentControlLinkReadModel(link),
-      usecaseSystemIds: this.resolveUsecaseSystemIds(
-        link,
-        queriedSubgraphSystemId,
-        usecases,
-      ),
+      usecaseSystemIds: this.resolveUsecaseSystemIds(link, usecases),
     }));
   }
 
@@ -512,62 +497,25 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     );
   }
 
-  private async resolveQueriedSubgraphSystemId(
-    fileSystemId: number,
-    sessionId: number | null,
-    filter: SubgraphPeerLinkFilter,
-  ): Promise<number | undefined> {
-    if (filter.subgraphSystemId !== undefined) {
-      return filter.subgraphSystemId;
-    }
-
-    if (filter.moduleSystemId === undefined) return undefined;
-
-    const modules = await this.moduleFetcher.fetchMany(
-      fileSystemId,
-      sessionId,
-      {
-        systemId: filter.moduleSystemId,
-      },
-    );
-    return modules[0]?.subgraphSystemId;
-  }
-
   private resolveUsecaseSystemIds(
     link: ControlLinkBase,
-    queriedSubgraphSystemId: number | undefined,
     usecases: readonly OverlaidUseCase[],
   ): number[] {
-    // Normal links belong to an imported usecase SG pair. A dangling
-    // inter-usecase link has no owning pair, so associate it with every
-    // usecase containing the endpoint from which the link was queried.
-    if (link.linkType !== CONTROL_LINK_TYPE.InterUsecase) {
-      // Control links are undirected: a usecase pair matches either way.
-      return usecases
-        .filter(usecase =>
-          usecase.subgraphPairs.some(
-            pair =>
-              (pair.sourceSubgraphSystemId === link.sourceSubgraphSystemId &&
-                pair.destSubgraphSystemId === link.destSubgraphSystemId) ||
-              (pair.sourceSubgraphSystemId === link.destSubgraphSystemId &&
-                pair.destSubgraphSystemId === link.sourceSubgraphSystemId),
-          ),
-        )
-        .map(usecase => usecase.systemId);
-    }
-
-    if (
-      queriedSubgraphSystemId === undefined ||
-      (link.sourceSubgraphSystemId !== queriedSubgraphSystemId &&
-        link.destSubgraphSystemId !== queriedSubgraphSystemId)
-    ) {
-      return [];
-    }
-
+    const isDangling = link.linkType === CONTROL_LINK_TYPE.InterUsecase;
     return usecases
-      .filter(usecase =>
-        usecase.subgraphSystemIds.includes(queriedSubgraphSystemId),
-      )
+      .filter(usecase => {
+        const containsSource = usecase.subgraphSystemIds.includes(
+          link.sourceSubgraphSystemId,
+        );
+        const containsDestination = usecase.subgraphSystemIds.includes(
+          link.destSubgraphSystemId,
+        );
+        // NORMAL links require both SGs. Dangling links carry the
+        // union of usecases from both endpoints, independent of the queried side.
+        return isDangling
+          ? containsSource || containsDestination
+          : containsSource && containsDestination;
+      })
       .map(usecase => usecase.systemId);
   }
 
@@ -600,77 +548,40 @@ export class DbControlLinkQueryService implements ControlLinkQueryService {
     );
   }
 
-  /**
-   * A broad OR prefilter for the database query; matchesSubgraphPeerFilter
-   * applies the exact subgraph and module-port match.
-   */
+  /** Match the module and selected ports together on either endpoint. */
   private buildCandidateFilters(
-    filter: SubgraphPeerLinkFilter,
-  ): ControlLinkFilters | undefined {
-    const {subgraphSystemId, moduleSystemId, portSystemId} = filter;
-    const candidateFilters: ControlLinkFilters[] = [];
-
-    if (subgraphSystemId !== undefined) {
-      candidateFilters.push(
-        {sourceSubgraphSystemId: subgraphSystemId},
-        {destSubgraphSystemId: subgraphSystemId},
-      );
-    }
-
-    if (moduleSystemId !== undefined && portSystemId !== undefined) {
-      candidateFilters.push(
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
+  ): ControlLinkFilters {
+    const ports = portSystemIds === undefined ? undefined : [...portSystemIds];
+    return {
+      $or: [
         {
           peerNodeASystemId: moduleSystemId,
-          nodeAPortSystemId: portSystemId,
+          ...(ports === undefined ? {} : {nodeAPortSystemId: ports}),
         },
         {
           peerNodeBSystemId: moduleSystemId,
-          nodeBPortSystemId: portSystemId,
+          ...(ports === undefined ? {} : {nodeBPortSystemId: ports}),
         },
-      );
-    }
-
-    return candidateFilters.length > 0 ? {$or: candidateFilters} : undefined;
+      ],
+    };
   }
 
-  private matchesSubgraphPeerFilter(
+  private matchesModuleFilter(
     link: ControlLinkBase,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): boolean {
-    const hasModulePortFilter =
-      filter.moduleSystemId !== undefined || filter.portSystemId !== undefined;
-    const matchesModulePort =
-      filter.moduleSystemId !== undefined && filter.portSystemId !== undefined
-        ? (link.peerNodeASystemId === filter.moduleSystemId &&
-            link.nodeAPortSystemId === filter.portSystemId) ||
-          (link.peerNodeBSystemId === filter.moduleSystemId &&
-            link.nodeBPortSystemId === filter.portSystemId)
-        : !hasModulePortFilter;
-
-    return this.matchesSubgraphFilter(link, filter) && matchesModulePort;
-  }
-
-  private matchesSubgraphFilter(
-    link: ControlLinkBase,
-    filter: SubgraphPeerLinkFilter,
-  ): boolean {
-    if (filter.subgraphSystemId === undefined) return true;
-    if (link.sourceSubgraphSystemId === link.destSubgraphSystemId) return false;
-
-    const selectedSubgraph = filter.subgraphSystemId;
-    const peerSubgraph = filter.subgraphPeerSystemId;
-    const matchesSelected =
-      link.sourceSubgraphSystemId === selectedSubgraph ||
-      link.destSubgraphSystemId === selectedSubgraph;
-    if (!matchesSelected) return false;
-
-    if (peerSubgraph === undefined) return true;
-
+    // The selected port must belong to the requested module's endpoint.
+    // Omitting ports includes every incoming and outgoing module link.
     return (
-      (link.sourceSubgraphSystemId === selectedSubgraph &&
-        link.destSubgraphSystemId === peerSubgraph) ||
-      (link.sourceSubgraphSystemId === peerSubgraph &&
-        link.destSubgraphSystemId === selectedSubgraph)
+      (link.peerNodeASystemId === moduleSystemId &&
+        (portSystemIds === undefined ||
+          portSystemIds.includes(link.nodeAPortSystemId))) ||
+      (link.peerNodeBSystemId === moduleSystemId &&
+        (portSystemIds === undefined ||
+          portSystemIds.includes(link.nodeBPortSystemId)))
     );
   }
 }

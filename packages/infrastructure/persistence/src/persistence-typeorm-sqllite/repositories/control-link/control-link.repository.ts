@@ -15,7 +15,6 @@ import type {
   IdentifiedEntityRef,
   ENTITY_TYPE,
   SessionChanged,
-  SubgraphPeerLinkFilter,
   SubsystemControlLink,
   UnitOfWork,
 } from '@arc/core';
@@ -64,11 +63,16 @@ export class TypeOrmControlLinkRepository implements ControlLinkRepository {
     return this.queries.findBySubgraphIds(fileSystemId, subgraphSystemIds);
   }
 
-  findSubgraphPeerLinks(
+  findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<ControlLinkWithUsecaseIdsReadModel[]> {
-    return this.queries.findSubgraphPeerLinks(fileSystemId, filter);
+    return this.queries.findModuleLinks(
+      fileSystemId,
+      moduleSystemId,
+      portSystemIds,
+    );
   }
 
   findControlLinks(

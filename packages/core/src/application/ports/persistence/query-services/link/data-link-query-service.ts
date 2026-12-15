@@ -10,7 +10,6 @@ import type {IdentifiedEntityRef} from '../../../../../domain/identity/entity-id
 import type {ReadOptions} from '../../repositories/shared/read-options.js';
 import type {SessionChanged} from '../../repositories/shared/session-changed.js';
 import type {DataLinkReadModel} from './data-link-read-model.js';
-import type {SubgraphPeerLinkFilter} from '../shared/subgraph-peer-link-filter.js';
 import type {DataLinkWithUsecaseIdsReadModel} from './data-link-with-usecase-ids-read-model.js';
 import type {SubsystemDataLinkReadModel} from '../usecase/query-models/subsystem-data-link-read-model.js';
 
@@ -39,15 +38,16 @@ export interface DataLinkQueryService {
   ): Promise<DataLinkReadModel[]>;
 
   /**
-   * Returns the links between subgraphs that match the filter, each with
-   * the usecases that contain its source/destination subgraph pair.
-   *
-   * TODO: split into `findByModulePort` and `findBySubgraph`; see
-   * `subgraph-peer-link-filter.ts` for why it is one method today.
+   * Returns incoming and outgoing links for a module, optionally limited to
+   * selected ports on that module.
+   * Omitted or empty port IDs select all module ports.
+   * NORMAL/EC links carry usecases containing both endpoint subgraphs;
+   * INTER_USECASE links carry usecases containing either endpoint subgraph.
    */
-  findSubgraphPeerLinks(
+  findModuleLinks(
     fileSystemId: number,
-    filter: SubgraphPeerLinkFilter,
+    moduleSystemId: number,
+    portSystemIds?: readonly number[],
   ): Promise<DataLinkWithUsecaseIdsReadModel[]>;
 
   /**

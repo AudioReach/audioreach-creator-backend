@@ -4,13 +4,13 @@
  */
 
 import {BaseQuery} from '../../../shared/base-query.js';
-import type {ModulePortLinkFilter} from '../../../ports/persistence/query-services/shared/subgraph-peer-link-filter.js';
 
-export class GetControlLinksByModulePortQuery extends BaseQuery {
+export class GetControlLinksByModuleQuery extends BaseQuery {
   constructor(
     public readonly projectId: number,
     clientId: string,
-    public readonly filter: ModulePortLinkFilter,
+    public readonly moduleSystemId: number,
+    public readonly portSystemIds?: readonly number[],
   ) {
     super(clientId);
   }

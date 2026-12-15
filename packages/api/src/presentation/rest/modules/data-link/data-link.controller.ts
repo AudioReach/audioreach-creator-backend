@@ -5,18 +5,15 @@
 
 import {
   Controller,
-  Get,
   Post,
   Delete,
-  BadRequestException,
   Body,
   Param,
-  Query,
   UseGuards,
   UseInterceptors,
   HttpStatus,
 } from '@nestjs/common';
-import {ApiTags, ApiParam, ApiQuery} from '@nestjs/swagger';
+import {ApiTags, ApiParam} from '@nestjs/swagger';
 import {BaseController} from '../base/base.controller.js';
 import {AuthGuard} from '@nestjs/passport';
 import {DeleteDataLinkResponseDto} from './dto/delete-data-link-response.dto.js';
@@ -24,25 +21,19 @@ import {ApiDocumentationWithExample} from '../../common/swagger-doc/swagger.deco
 import {ApiResult} from '../../common/dto/api-response/api-result.dto.js';
 import {PartialSuccessInterceptor} from '../../common/interceptors/partial-success.interceptor.js';
 import {toApiResult} from '../../common/result/to-api-result.js';
-import {ClientId} from '../../../../decorators/client-id.decorator.js';
 import {ArcSession} from '../../../../guards/arc-session.decorator.js';
 import {SessionGuard} from '../../../../guards/session-guard.js';
-import {parseModulePortLinkFilter} from '../../common/utils/subgraph-peer-link-filter.js';
 import {CreateDataLinkRequest} from './dto/request/create-data-link-request.dto.js';
-import {DataLinkWithUsecasesResponseDto} from '../usecase/dto/data-link-with-usecases.dto.js';
 import {CreateDataLinkWithSubsystemsRequest} from './dto/request/create-data-link-with-subsystems-request.dto.js';
 import {ComponentsResponseDto} from '../../common/dto/component-collection-response.dto.js';
 import {ComponentsWithSubsystemsResponseDto} from '../../common/dto/component-collection-with-subsystems.dto.js';
 import {
   CommandBus,
-  QueryBus,
   CreateDataLinkCommand,
   CreateDataLinkWithSubsystemsCommand,
   DeleteDataLinkCommand,
   Result,
   type ActiveSession,
-  GetDataLinksByModulePortQuery,
-  type DataLinkWithUsecasesDto,
   type ComponentCollectionWithSubsystemsDto as ComponentCollectionWithSubsystemsDtoType,
 } from '@arc/core';
 
@@ -61,73 +52,8 @@ import {
   example: '12345',
 })
 export class DataLinkController extends BaseController {
-  constructor(
-    private readonly queryBus: QueryBus,
-    private readonly commandBus: CommandBus,
-  ) {
+  constructor(private readonly commandBus: CommandBus) {
     super();
-  }
-
-  @Get()
-  @ApiQuery({
-    name: 'moduleSystemId',
-    required: true,
-    type: String,
-    description: 'Module system ID for the selected endpoint.',
-  })
-  @ApiQuery({
-    name: 'portSystemId',
-    required: true,
-    type: String,
-    description: 'Port system ID for the selected endpoint.',
-  })
-  @ApiDocumentationWithExample({
-    summary:
-      'GET /arc-api/v1/projects/{projectId}/data-links - Get data links by module and port',
-    description:
-      'Returns all data links connected to the requested module and port, including source-side and destination-side matches. Each link includes its associated usecases. subgraphSystemId is not supported on this endpoint; use /subgraph-links for subgraph lookup.',
-    responses: [
-      {
-        status: HttpStatus.OK,
-        description: 'Data links retrieved successfully',
-        dto: [DataLinkWithUsecasesResponseDto],
-      },
-      {
-        status: HttpStatus.BAD_REQUEST,
-        description: 'Invalid filter combination or identifier',
-      },
-      {status: HttpStatus.NOT_FOUND, description: 'Project not found'},
-      {
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to retrieve link(s)',
-      },
-    ],
-  })
-  async getDataLinks(
-    @Param('projectId') projectId: string,
-    @ClientId() clientId: string,
-    @Query()
-    query: {
-      subgraphSystemId?: string;
-      moduleSystemId?: string;
-      portSystemId?: string;
-    },
-  ): Promise<ApiResult<DataLinkWithUsecasesResponseDto[]>> {
-    const projectIdValue = projectId.trim();
-    const parsedProjectId = Number(projectIdValue);
-    if (
-      projectIdValue.length === 0 ||
-      !/^\d+$/.test(projectIdValue) ||
-      !Number.isSafeInteger(parsedProjectId)
-    ) {
-      throw new BadRequestException(`Invalid project ID: ${projectId}`);
-    }
-
-    const filter = parseModulePortLinkFilter(query);
-    const result = await this.queryBus.execute<
-      Result<DataLinkWithUsecasesDto[]>
-    >(new GetDataLinksByModulePortQuery(parsedProjectId, clientId, filter));
-    return toApiResult(result);
   }
 
   /**
