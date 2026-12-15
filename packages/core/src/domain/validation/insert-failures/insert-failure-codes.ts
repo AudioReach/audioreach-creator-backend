@@ -8,7 +8,7 @@ import {ISSUE_CODE} from '../../../shared/issues/operational-codes.js';
 import type {IssueFactCode} from '../../issues/issue-context-map.js';
 
 /**
- * The ARC-INSERT-* code of each entity type the upload inserts (§5.9.6).
+ * The ARC-INSERT-* code of each entity type the upload inserts.
  *
  * Each code is declared like every other issue code (`ISSUE_CODE`, its
  * `IssueContextMap` row, its templates); this catalog only says which code

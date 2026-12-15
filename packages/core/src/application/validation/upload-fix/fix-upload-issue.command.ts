@@ -6,7 +6,7 @@
 import {BaseCommand} from '../../shared/base-command.js';
 
 /**
- * Fixes one stored upload issue per call (FR-REST-006, §5.9.7).
+ * Fixes one stored upload issue per call.
  * The handler opens and closes any session it needs, so no active session
  * is required at dispatch time.
  */
@@ -20,7 +20,7 @@ export class FixUploadIssueCommand extends BaseCommand {
 
   /** Project ID from the URL param (string — not yet parsed to integer). */
   readonly projectId: string;
-  /** Key identifying the stored upload issue to fix (§5.9.3). */
+  /** Key identifying the stored upload issue to fix. */
   readonly uploadIssueKey: string;
   /** ID of the fix option to apply; matched against the stored issue. */
   readonly fixOptionId: string;

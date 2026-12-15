@@ -19,16 +19,15 @@ import {
 } from './upload-issue-key.js';
 
 /**
- * Issue facts for type 1 upload issues: a builder cannot turn a record from
- * the file into an entity because something it refers to cannot be found
- * (design §5.9.4). The entity is never created, so a fact has no
- * `impactedEntity`. What was not found is named by the file's own IDs in
- * `params`; what was found is a reference in `relatedEntities`, with its
- * identity (§5.8, "Naming entities during upload"). Every fact has one
- * `RESOLVE` fix: the user accepts that the entity is not loaded.
+ * Issue facts for entities the upload cannot create: a builder cannot turn a
+ * record from the file into an entity because something it refers to cannot
+ * be found. The entity is never created, so a fact has no `impactedEntity`.
+ * What was not found is named by the file's own IDs in `params`; what was
+ * found is a reference in `relatedEntities`, with its identity. Every fact
+ * has one `RESOLVE` fix: the user accepts that the entity is not loaded.
  */
 
-/** The one fix of a type 1 issue: resolve it without loading anything (§5.9.7). */
+/** The one fix of these issues: resolve it without loading anything. */
 function resolveFixOption(uploadIssueKey: string) {
   return {
     id: 'resolve-upload-issue',
@@ -40,7 +39,7 @@ function resolveFixOption(uploadIssueKey: string) {
 }
 
 /**
- * ARC-MOD-001 (§7.1): the module instance's module definition cannot be
+ * ARC-MOD-001: the module instance's module definition cannot be
  * found for the processor of its container, so the module is not loaded.
  */
 export function newModuleDefinitionNotFoundIssue(
@@ -71,7 +70,7 @@ export function newModuleDefinitionNotFoundIssue(
 }
 
 /**
- * The fixed words for what a data link's builder cannot find (§9.1). A
+ * The fixed words for what a data link's builder cannot find. A
  * builder joins them with commas into `params.missing`; the template turns
  * each word into text.
  */
@@ -92,7 +91,7 @@ export const DATA_LINK_ENDPOINT_PART = {
 
 /**
  * What the data link builder found for the two ends of one link, with
- * identities filled in from the in-memory entities (§5.8). A port is only
+ * identities filled in from the in-memory entities. A port is only
  * looked up when its module was found.
  */
 export interface DataLinkEndpointRefs {
@@ -111,13 +110,13 @@ type DataLinkEndpointRow =
   IssueContextMap[typeof ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND];
 
 /**
- * ARC-LINK-002 (§9.1): a data link's module instance, port or subgraph
+ * ARC-LINK-002: a data link's module instance, port or subgraph
  * cannot be found, so the link is not loaded. `missing` is a comma-separated
  * list of `DATA_LINK_ENDPOINT_PART` words.
  *
- * Each end is named one way only (§5.8): by its port reference; else by its
+ * Each end is named one way only: by its port reference; else by its
  * module reference and its port ID; else by its instance ID. An end whose
- * subgraph is missing is named by its module (§9.1, Step 4): the builder
+ * subgraph is missing is named by its module: the builder
  * clears that port reference, and this factory ignores it too.
  */
 export function newDataLinkEndpointNotFoundIssue(
@@ -177,7 +176,7 @@ export function newDataLinkEndpointNotFoundIssue(
 }
 
 /**
- * The fixed words for what a control link's builder cannot find (§9.3). A
+ * The fixed words for what a control link's builder cannot find. A
  * builder joins them with commas into `params.missing`; the template turns
  * each word into text.
  */
@@ -198,7 +197,7 @@ export const CONTROL_LINK_ENDPOINT_PART = {
 
 /**
  * What the control link builder found for the two peers of one link, with
- * identities filled in from the in-memory entities (§5.8). A control port is
+ * identities filled in from the in-memory entities. A control port is
  * only looked up when its module was found.
  */
 export interface ControlLinkEndpointRefs {
@@ -217,14 +216,14 @@ type ControlLinkEndpointRow =
   IssueContextMap[typeof ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND];
 
 /**
- * ARC-LINK-004 (§9.3): a control link's module instance, control port or
+ * ARC-LINK-004: a control link's module instance, control port or
  * subgraph cannot be found, so the link is not loaded. `missing` is a
  * comma-separated list of `CONTROL_LINK_ENDPOINT_PART` words. The peers stay
  * in `params` as the file gives them; only the key is order-independent.
  *
- * Each peer is named one way only (§5.8): by its port reference; else by
+ * Each peer is named one way only: by its port reference; else by
  * its module reference and its port ID; else by its instance ID. A peer
- * whose subgraph is missing is named by its module (§9.3, Step 4): the
+ * whose subgraph is missing is named by its module: the
  * builder clears that port reference, and this factory ignores it too.
  */
 export function newControlLinkEndpointNotFoundIssue(

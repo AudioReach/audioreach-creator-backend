@@ -17,9 +17,9 @@ import {
 } from '../../../../src/domain/validation/upload/upload-build-issue.factory.js';
 
 import {ISSUE_CODE} from '../../../../src/shared/issues/operational-codes.js';
-// Template tests for the type 1 upload codes (design §5.9.4, §7.1, §9.1,
-// §9.3). The facts come from the real factories and are rendered without
-// reads, as the upload does.
+// Template tests for the upload codes of entities that cannot be found.
+// The facts come from the real factories and are rendered without reads,
+// as the upload does.
 
 describe('upload build issue templates', () => {
   describe(ISSUE_CODE.MOD_DEFINITION_NOT_FOUND, () => {

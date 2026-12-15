@@ -4,9 +4,9 @@
  */
 
 /**
- * Fixed words in the `params` of upload link issues (design §9, "Link
- * upload issue facts"). `params` holds only strings and numbers, so a rule
- * writes these words and the template turns them into text.
+ * Fixed words in the `params` of upload link issues. `params` holds only
+ * strings and numbers, so a rule writes these words and the template turns
+ * them into text.
  */
 
 /**

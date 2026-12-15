@@ -21,7 +21,7 @@ export interface ValidationRun {
   readonly facts: IssueFact[];
   /**
    * The stored upload issues from `files.upload_issues`, already rendered at
-   * upload (§5.9.2). Added to the report unchanged (design §3.2 step 6).
+   * upload. Added to the report unchanged.
    */
   readonly storedIssues: Issue[];
 }
@@ -35,7 +35,7 @@ export interface ValidationRun {
  *   3–4. Run the engine: rule facts after preferences
  *   6. Load the stored upload issues from files.upload_issues
  *
- * For UPLOAD_FILE, steps 1–4 are skipped and only the stored upload issues are returned (FR-REST-001).
+ * For UPLOAD_FILE, steps 1–4 are skipped and only the stored upload issues are returned.
  *
  * Step 5, rendering, is done by the caller, which also builds the
  * ValidationReport.
@@ -50,11 +50,11 @@ export class ValidationOrchestrator {
     fileSystemId: number,
     group: ValidationRuleGroup,
   ): Promise<ValidationRun> {
-    // §5.9.2: every run returns the stored upload issues, already rendered at upload.
+    // Every run returns the stored upload issues, already rendered at upload.
     const storedIssues =
       await this.contextBuilder.queryRepo.findStoredUploadIssues(fileSystemId);
 
-    // FR-REST-001: UPLOAD_FILE runs no rules (§3.2 steps 1–5 are skipped).
+    // UPLOAD_FILE runs no rules.
     if (group === VALIDATION_RULE_GROUP.UploadFile) {
       return {facts: [], storedIssues};
     }

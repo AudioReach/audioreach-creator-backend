@@ -24,8 +24,7 @@ import {
   type UploadDataLinkCandidate,
 } from '../../../../../src/domain/validation/upload/upload-link-candidate.js';
 
-// Source module in SG_A, destination module in SG_B (design §9, "How the
-// type 2 rules share one decision").
+// Source module in SG_A, destination module in SG_B.
 const SG_A = 10;
 const SG_B = 20;
 

@@ -57,7 +57,7 @@ const FACTS = [
   {code: ISSUE_CODE.LINK_DATA_DUPLICATE},
 ] as unknown as IssueFact[];
 
-describe('UploadFileHandler — stored upload issues (§5.9.2)', () => {
+describe('UploadFileHandler — stored upload issues', () => {
   let projectRepo: {
     createOfflineProject: jest.Mock;
     updateFileStatus: jest.Mock;

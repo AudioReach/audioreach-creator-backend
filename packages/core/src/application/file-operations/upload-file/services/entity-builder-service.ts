@@ -595,7 +595,7 @@ export class EntityBuilderService {
   }
 
   /**
-   * Build data link candidates from ACDB data with system IDs assigned (design §9).
+   * Build data link candidates from ACDB data with system IDs assigned.
    * Each record keeps where it was stored: a subgraph's link property (origin
    * SUBGRAPH, with that subgraph's systemId) or the SG-pair data (origin
    * SUBGRAPH_PAIR, with the pair's source and destination subgraph systemIds).
@@ -681,9 +681,8 @@ export class EntityBuilderService {
 
   /**
    * Build control link candidates from ACDB data with system IDs assigned.
-   * Each record keeps where it was stored (design §9, "Link candidates and
-   * the link rule step"): a subgraph's link property (origin SUBGRAPH) or
-   * the SG-pair data (origin SUBGRAPH_PAIR).
+   * Each record keeps where it was stored: a subgraph's link property
+   * (origin SUBGRAPH) or the SG-pair data (origin SUBGRAPH_PAIR).
    */
   async buildControlLinks(
     parsedAcdb: ParsedAcdb,

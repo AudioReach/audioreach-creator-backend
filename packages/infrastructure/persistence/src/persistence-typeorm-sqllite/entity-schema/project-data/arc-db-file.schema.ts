@@ -25,7 +25,7 @@ export interface ArcDbFileRow extends EntityBaseRow {
    */
   lastReservedId: number;
   openStatus: FileOpenStatus;
-  /** Rendered upload issues of all three types as a JSON array of `Issue` (§5.9.2); null when there are none. */
+  /** Rendered upload issues of all three types as a JSON array of `Issue`; null when there are none. */
   uploadIssues: string | null;
 
   // ACDB Header Information (required - all ACDB files have headers)

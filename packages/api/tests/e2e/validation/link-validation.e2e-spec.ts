@@ -20,7 +20,7 @@ type LinkTable = 'data_links' | 'control_links';
 /**
  * A NORMAL cross-subgraph link of the project's file whose two subgraphs
  * are in the same use case. Setting it to INTER_USECASE makes it an
- * ARC-LINK-008 case (design §9.7).
+ * ARC-LINK-008 case.
  */
 async function findLinkInOneUsecase(
   dataSource: DataSource,
@@ -174,7 +174,7 @@ describe('POST /arc-api/v1/projects/:projectId/validate — ARC-LINK-008 end to 
         shared.map(uc => uc.systemId),
       );
 
-      // Rendered with the link's real name, not the systemId fallback (§5.8).
+      // Rendered with the link's real name, not the systemId fallback.
       const linkName = issue.impactedEntity.displayName as string;
       expect(linkName).toMatch(label);
       expect(linkName).not.toContain('with systemId');

@@ -26,7 +26,7 @@ import type {
 } from '../../../../../domain/validation/upload/upload-link-candidate.js';
 import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 
-/** One control link record from the file, with where it was stored (§9). */
+/** One control link record from the file, with where it was stored. */
 export interface ControlLinkRecord {
   /** The control link as parsed from the file. */
   property: ControlLinkProperty;
@@ -34,7 +34,7 @@ export interface ControlLinkRecord {
   copy: LinkRecordCopy;
 }
 
-/** What `ControlLinkBuilder.buildControlLinks()` returns (§9.3). */
+/** What `ControlLinkBuilder.buildControlLinks()` returns. */
 export interface ControlLinkBuildResult {
   /** One candidate per distinct link, systemId assigned, with every copy in file order and both port references. */
   candidates: UploadControlLinkCandidate[];
@@ -85,8 +85,7 @@ export class ControlLinkBuilder {
    * Build one ControlLink candidate per distinct link, with system IDs
    * assigned. Records with the same `controlLinkRecordKey` are copies of one
    * link: the link is built from the first copy, and every copy is kept on
-   * the candidate for the upload rules (design §9, "Link candidates and the
-   * link rule step").
+   * the candidate for the upload rules.
    *
    * @returns Candidates, intents for control ports, and upload issue facts
    */
@@ -200,7 +199,7 @@ export class ControlLinkBuilder {
   /**
    * Build one candidate per group from its first copy, and collect that
    * copy's intents for both control ports. The candidate keeps the two port
-   * references the endpoint checks found (§9, "New domain types").
+   * references the endpoint checks found.
    */
   private processGroups(
     groups: Map<string, ControlLinkRecordGroup>,
@@ -340,7 +339,7 @@ export class ControlLinkBuilder {
    * Convert single ControlLinkProperty to ControlLink entity.
    *
    * First finds both module instances, both control ports and both
-   * subgraphs (design §9.3, Steps 1–4). All checks run, so one fact
+   * subgraphs. All checks run, so one fact
    * lists everything that is missing; a port or subgraph is only looked
    * up for a module that was found. Returns null when anything is missing.
    */
@@ -386,7 +385,7 @@ export class ControlLinkBuilder {
       destSgId === undefined
     ) {
       uploadIssueFacts.push(
-        // The factory names a peer whose subgraph is missing by its module (§9.3 Step 4)
+        // The factory names a peer whose subgraph is missing by its module
         newControlLinkEndpointNotFoundIssue(fileIds, missing.join(','), {
           peer1ModuleRef,
           peer1PortRef,
@@ -413,7 +412,7 @@ export class ControlLinkBuilder {
     });
   }
 
-  /** §9.3 Step 1: the module instance of one peer, or undefined (word added to `missing`). */
+  /** The module instance of one peer, or undefined (word added to `missing`). */
   private findModule(
     {peer, instanceId}: ControlLinkPeerIds,
     missing: ControlLinkEndpointPart[],
@@ -425,7 +424,7 @@ export class ControlLinkBuilder {
     return moduleRef;
   }
 
-  /** §9.3 Step 2: the control port of one peer's found module, or undefined (word added to `missing`). */
+  /** The control port of one peer's found module, or undefined (word added to `missing`). */
   private findPort(
     {peer, instanceId, portId}: ControlLinkPeerIds,
     missing: ControlLinkEndpointPart[],
@@ -438,7 +437,7 @@ export class ControlLinkBuilder {
     return portRef;
   }
 
-  /** §9.3 Step 3: the subgraph systemId of one peer's found module, or undefined (logged, word added to `missing`). */
+  /** The subgraph systemId of one peer's found module, or undefined (logged, word added to `missing`). */
   private findSubgraph(
     {peer, instanceId}: ControlLinkPeerIds,
     missing: ControlLinkEndpointPart[],
@@ -464,7 +463,7 @@ export class ControlLinkBuilder {
 type ControlLinkEndpointPart =
   (typeof CONTROL_LINK_ENDPOINT_PART)[keyof typeof CONTROL_LINK_ENDPOINT_PART];
 
-/** What differs between peer 1 and peer 2 in the endpoint checks of §9.3. */
+/** What differs between peer 1 and peer 2 in the endpoint checks. */
 interface ControlLinkPeer {
   /** 'source' or 'dest', as written in the subgraph log line. */
   subgraphName: string;
@@ -504,7 +503,7 @@ const PEER2: ControlLinkPeer = {
   subgraphWord: CONTROL_LINK_ENDPOINT_PART.Peer2Subgraph,
 };
 
-/** The endpoints the checks of §9.3 found for a control link record. */
+/** The endpoints the endpoint checks found for a control link record. */
 interface FoundControlLinkEndpoints {
   /** Peer 1's module. */
   peer1ModuleRef: EntityRef<'SpfModule'>;

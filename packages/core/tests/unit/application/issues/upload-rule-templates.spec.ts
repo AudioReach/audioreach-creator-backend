@@ -19,9 +19,8 @@ import {
   IssueSeverity,
 } from '../../../../src/shared/issues/severity.js';
 
-// Template tests for the type 2 upload codes (design §5.9.5, §9.2, §9.5,
-// §9.6, §9.8). The facts are written by hand and rendered without reads,
-// as the upload does. The link is named by its two port references.
+// Template tests for the upload codes of held-back links. The facts are
+// written by hand and rendered without reads, as the upload does. The link is named by its two port references.
 
 const MIXER: EntityRef<'SpfModule'> = {
   entityType: 'SpfModule',

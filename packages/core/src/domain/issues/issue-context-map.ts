@@ -131,7 +131,7 @@ type ContainerPropertyIssue = CodeContext<{
 }>;
 
 /**
- * A row the DB refused during upload (§5.9.6). Category `DATA_LOSS`,
+ * A row the DB refused during upload. Category `DATA_LOSS`,
  * severity `FATAL`. `impactedEntity`: the refused row, with its identity,
  * when its entity type has an identity type; otherwise it is left out and
  * the row is named through `name` / `naturalId`.
@@ -143,7 +143,7 @@ type InsertFailureIssue = CodeContext<
     reason: InsertFailureReason;
     /** The child part refused, when a child row was refused rather than the aggregate's own row. */
     part?: InsertFailurePart;
-    /** Links the stored issue to its RESOLVE fix (§5.9.3). */
+    /** Links the stored issue to its RESOLVE fix. */
     uploadIssueKey: string;
     /** The row's name from the file; only for a type without an identity type. */
     name?: string;
@@ -154,8 +154,8 @@ type InsertFailureIssue = CodeContext<
 >;
 
 /**
- * The two port references that name a type 2 upload link, for a code that
- * covers data and control links (design §9, "Link upload issue facts").
+ * The two port references that name a held-back upload link, for a code that
+ * covers data and control links.
  * `params.linkKind` says which pair is set.
  */
 type LinkPortRefs = {
@@ -361,17 +361,16 @@ export interface IssueContextMap {
   /**
    * `impactedEntity`: the dangling (`INTER_USECASE`) data or control link.
    * `sharedUsecases`: the use cases that hold both of its subgraphs; the
-   * same list is the fact's `impactedUsecases`. No fix options yet
-   * (design §9.7).
+   * same list is the fact's `impactedUsecases`. No fix options yet.
    */
   [ISSUE_CODE.LINK_DANGLING_SAME_USECASE]: CodeContext<{
     sharedUsecases: readonly EntityRef<'UseCase'>[];
   }>;
 
-  // Type 1 upload issues (validation-rules-design §5.9.4). The entity is
+  // Upload issues for an entity that cannot be found. The entity is
   // never created, so there is no impactedEntity: what was not found is
   // named by the file's own IDs in params; what was found is a reference.
-  /** A module instance whose module definition cannot be found for its container's processor (§7.1). */
+  /** A module instance whose module definition cannot be found for its container's processor. */
   [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]: CodeContext<
     NoContext,
     {
@@ -381,14 +380,14 @@ export interface IssueContextMap {
       moduleId: number;
       /** Processor ID of the instance's container. */
       processorId: number;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {RESOLVE: Context}
   >;
   /**
-   * A data link whose module instance, port or subgraph cannot be found
-   * (§9.1). Each end is named one way only: by its port reference when the
+   * A data link whose module instance, port or subgraph cannot be found.
+   * Each end is named one way only: by its port reference when the
    * module and port were found (and its subgraph is not missing); else by
    * its module reference and its port ID; else by its instance ID.
    */
@@ -414,14 +413,14 @@ export interface IssueContextMap {
       destinationPortId?: number;
       /** Comma-separated `DATA_LINK_ENDPOINT_PART` words: what cannot be found. */
       missing: string;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {RESOLVE: Context}
   >;
   /**
    * A control link whose module instance, control port or subgraph cannot
-   * be found (§9.3). Each peer is named one way only: by its port reference
+   * be found. Each peer is named one way only: by its port reference
    * when the module and port were found (and its subgraph is not missing);
    * else by its module reference and its port ID; else by its instance ID.
    */
@@ -447,26 +446,26 @@ export interface IssueContextMap {
       peer2PortId?: number;
       /** Comma-separated `CONTROL_LINK_ENDPOINT_PART` words: what cannot be found. */
       missing: string;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {RESOLVE: Context}
   >;
 
-  // Type 2 upload issues (validation-rules-design §5.9.5). The link was
+  // Upload issues for a link that was held back. The link was
   // created in memory but held back, so it is not in the DB and there is no
   // impactedEntity. Both its ends are in the DB, so the link is named by its
   // two port references; params have no file IDs.
   /**
    * A data or control link stored both as a dangling link and as an
-   * SG-pair link (§9.2). The user picks which one to keep.
+   * SG-pair link. The user picks which one to keep.
    */
   [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]: CodeContext<
     LinkPortRefs,
     {
       /** `DATA` or `CONTROL`: which pair of port references is set. */
       linkKind: LinkKind;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {KEEP_AS_DANGLING: Context; KEEP_AS_SG_PAIR: Context}
@@ -474,7 +473,7 @@ export interface IssueContextMap {
 
   /**
    * The same data link stored more than once in one subgraph's link
-   * property or in one SG-pair (§9.5). The ports and subgraphs are in the
+   * property or in one SG-pair. The ports and subgraphs are in the
    * DB, so they are references; each has its identity from the upload, so
    * no DB read is needed.
    */
@@ -492,7 +491,7 @@ export interface IssueContextMap {
       copyCount: number;
       /** Where the copies are: `SUBGRAPH` or `SUBGRAPH_PAIR`. */
       placeKind: LinkRecordOrigin;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {INSERT_ONCE: Context}
@@ -500,8 +499,8 @@ export interface IssueContextMap {
 
   /**
    * The same control link (same peers and ports, in either order) stored
-   * more than once in one subgraph's link property or in one SG-pair
-   * (§9.6). The ports and subgraphs are references, each with its identity
+   * more than once in one subgraph's link property or in one SG-pair.
+   * The ports and subgraphs are references, each with its identity
    * from the upload.
    */
   [ISSUE_CODE.LINK_CONTROL_DUPLICATE]: CodeContext<
@@ -518,7 +517,7 @@ export interface IssueContextMap {
       copyCount: number;
       /** Where the copies are: `SUBGRAPH` or `SUBGRAPH_PAIR`. */
       placeKind: LinkRecordOrigin;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {INSERT_ONCE: Context}
@@ -526,7 +525,7 @@ export interface IssueContextMap {
 
   /**
    * A dangling data or control link stored in only one of its two
-   * subgraphs (§9.8). The link is named by its port pair; the subgraphs
+   * subgraphs. The link is named by its port pair; the subgraphs
    * that hold no copy are references, each with its identity from the
    * upload.
    */
@@ -538,13 +537,13 @@ export interface IssueContextMap {
     {
       /** `DATA` or `CONTROL`: which pair of port references is set. */
       linkKind: LinkKind;
-      /** Links the stored issue to its fix (§5.9.3). */
+      /** Links the stored issue to its fix. */
       uploadIssueKey: string;
     },
     {INSERT_LINK: Context; DONT_LOAD: Context}
   >;
 
-  // Upload: the DB refused a row (validation-rules-design §5.9.6).
+  // Upload: the DB refused a row.
   /** The DB refused a key definition. */
   [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: InsertFailureIssue;
   /** The DB refused a tag definition. */

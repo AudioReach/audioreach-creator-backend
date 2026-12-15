@@ -30,12 +30,12 @@ export type UploadFileResult = {
   projectId: string;
   projectName: string;
   projectDescription: string;
-  /** General build issues followed by the rendered upload issues (§5.9.2). */
+  /** General build issues followed by the rendered upload issues. */
   issues?: readonly (LegacyIssue | Issue)[];
   openStatus: FileOpenStatus;
   /**
    * Null for now. The upload issues are stored in `files.upload_issues` and
-   * added to every POST /validate report (§5.9.2).
+   * added to every POST /validate report.
    */
   validationReport: ValidationReport | null;
 };
@@ -140,7 +140,7 @@ export class UploadFileHandler implements CommandHandler<
     }
 
     // ========== PHASE 3: Store the upload issues and persist file metadata ==========
-    // §5.9.2: render every upload issue fact once, with no DB reads.
+    // Render every upload issue fact once, with no DB reads.
     const storedUploadIssues: Issue[] = IssueRenderer.renderWithoutReads(
       uploadResult.uploadIssueFacts,
     );

@@ -55,15 +55,14 @@ interface SgPairFactParts {
  * ARC-LINK-003 — Link Stored as Both a Dangling Link and an SG-Pair Link
  *
  * The file stores the same data or control link both as a dangling link in
- * a subgraph and as an SG-pair link (design §9.2). Neither copy is
+ * a subgraph and as an SG-pair link. Neither copy is
  * inserted; the user picks which one to keep, and the fix creates the link
  * through `POST /upload-issues/fix`.
  *
- * An upload rule (§5.9.5): it runs during upload on the link candidates and
+ * An upload rule: it runs during upload on the link candidates and
  * is not run by `POST /validate`. It decides with `classifyLinkCopies()`, so
  * a candidate gets at most one upload link issue. The link was never
- * inserted, so it is named by its two port references from the candidate
- * (§9, "Link upload issue facts").
+ * inserted, so it is named by its two port references from the candidate.
  *
  * Groups: UPLOAD_FILE
  */

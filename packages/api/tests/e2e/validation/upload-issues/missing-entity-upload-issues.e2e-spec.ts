@@ -114,7 +114,7 @@ describeInProcess(
       }
     });
 
-    it(`stores the ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue with its rendered message (§5.8)`, async () => {
+    it(`stores the ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue with its rendered message`, async () => {
       const row = await readFileRow(app, projectId);
       const stored = issueWithKey(row.uploadIssues, keys.module)!;
 

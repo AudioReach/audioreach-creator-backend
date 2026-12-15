@@ -159,7 +159,7 @@ describe('runUploadRuleStep', () => {
   });
 
   it('passes a copy with no subgraph systemId unchanged, and it covers no side', () => {
-    // A dangling copy whose subgraph was not found by the builder (Spec gap 2),
+    // A dangling copy whose subgraph was not found by the builder,
     // plus a copy in SG_B — the link is flagged as ARC-LINK-013 and held back.
     const candidate = dataCandidate(
       [

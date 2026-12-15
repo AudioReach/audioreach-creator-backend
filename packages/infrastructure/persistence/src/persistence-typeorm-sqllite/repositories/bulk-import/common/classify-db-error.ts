@@ -9,8 +9,8 @@ import {INSERT_FAILURE_REASON, type InsertFailureReason} from '@arc/core';
 const SQLITE_RESULT_CODE_PREFIX = /^SQLITE_[A-Z_]+: /;
 
 /**
- * Classifies a SQLite constraint error text into an `InsertFailureReason`
- * (§5.9.6). The DB driver gives `SQLITE_CONSTRAINT` for every constraint
+ * Classifies a SQLite constraint error text into an `InsertFailureReason`.
+ * The DB driver gives `SQLITE_CONSTRAINT` for every constraint
  * violation; the kind is only in the error text.
  *
  * | DB error text starts with | Reason |

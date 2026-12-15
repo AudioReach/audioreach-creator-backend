@@ -19,7 +19,7 @@ import {
   IssueSeverity,
 } from '../../../../../src/shared/issues/severity.js';
 
-// Type 1 upload issue facts (design §5.9.4): no impactedEntity, what was not
+// Upload issue facts for entities that cannot be found: no impactedEntity, what was not
 // found is named by the file's IDs in params, what was found is a reference
 // in relatedEntities, and one RESOLVE fix carries the key.
 

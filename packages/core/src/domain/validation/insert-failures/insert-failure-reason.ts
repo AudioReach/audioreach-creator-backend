@@ -4,12 +4,12 @@
  */
 
 /**
- * Why the DB refused a row, and which child part of the aggregate it was
- * (§5.9.6). Kept in the domain because the ARC-INSERT-* issue context reads
+ * Why the DB refused a row, and which child part of the aggregate it was.
+ * Kept in the domain because the ARC-INSERT-* issue context reads
  * them; the bulk-import port re-exports them for the inserters.
  */
 
-/** Why the DB refused a row. Set by the inserter with `classifyDbError()` (§5.9.6). */
+/** Why the DB refused a row. Set by the inserter with `classifyDbError()`. */
 export const INSERT_FAILURE_REASON = {
   /** The row has the same unique value as a row already inserted. */
   DUPLICATE: 'DUPLICATE',
@@ -25,7 +25,7 @@ export type InsertFailureReason =
 
 /**
  * The child part of an aggregate whose row was refused. One value per child
- * insert step of the inserters (§5.9.6).
+ * insert step of the inserters.
  */
 export const INSERT_FAILURE_PART = {
   // SPF modules and subsystems

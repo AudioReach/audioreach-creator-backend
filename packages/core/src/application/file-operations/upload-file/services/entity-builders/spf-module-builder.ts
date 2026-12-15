@@ -52,7 +52,7 @@ export interface ActiveControlPortInfo {
   activePortIdsPerModule: Map<number, Set<number>>;
 }
 
-/** What `SpfModuleBuilder.buildSpfModules()` returns (§7.1). */
+/** What `SpfModuleBuilder.buildSpfModules()` returns. */
 export interface SpfModuleBuildResult extends BuildResult<SpfModule> {
   /** ARC-MOD-001 facts for module instances whose module definition cannot be found for their processor. */
   uploadIssueFacts: IssueFact[];
@@ -518,8 +518,8 @@ export class SpfModuleBuilder {
   /**
    * Process all module instances within a module info. A module instance
    * whose module definition cannot be found in the AWSP, or not for the
-   * processor of its container, adds one ARC-MOD-001 fact and is skipped
-   * (§7.1). Other conversion errors add an ERR_2004 general issue.
+   * processor of its container, adds one ARC-MOD-001 fact and is skipped.
+   * Other conversion errors add an ERR_2004 general issue.
    */
   private processModuleInfo(
     moduleInfo: SpfModuleInfo,

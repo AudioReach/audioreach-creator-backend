@@ -54,7 +54,7 @@ export class ForeignKeyMapper {
   private propertyDefinitionMap = new Map<NaturalId, SystemId>();
   private containerTypeMappings = new Map<NaturalId, SystemId>();
   private spfModuleMappings = new Map<NaturalId, SystemId>();
-  /** Identity (alias, definition name, instance ID) of each mapped module instance, for issue refs (design §5.8). */
+  /** Identity (alias, definition name, instance ID) of each mapped module instance, for issue refs. */
   private spfModuleIdentities = new Map<
     NaturalId,
     EntityIdentityMap['SpfModule']
@@ -74,7 +74,7 @@ export class ForeignKeyMapper {
     SystemId,
     Map<NaturalId, SystemId>
   >();
-  /** Name of each mapped data or control port, by port systemId, for issue refs (design §5.8). */
+  /** Name of each mapped data or control port, by port systemId, for issue refs. */
   private portNames = new Map<SystemId, string | null>();
   private dataLinkMappings = new Map<string, SystemId>();
   private controlLinkMappings = new Map<string, SystemId>();
@@ -626,7 +626,7 @@ export class ForeignKeyMapper {
 
   /**
    * Add a single SPF module mapping, with the module's identity. The identity
-   * lets upload issues name the module without reading the DB (design §5.8).
+   * lets upload issues name the module without reading the DB.
    */
   addSpfModuleMapping(
     instanceNaturalId: NaturalId,
@@ -652,7 +652,7 @@ export class ForeignKeyMapper {
   /**
    * Get the ref of a module instance, with its identity set, or undefined if
    * the instance is not mapped. Used by the link builders to name a module in
-   * an upload issue (design §9.1 Step 1, §9.3).
+   * an upload issue.
    */
   getSpfModuleRef(
     instanceNaturalId: NaturalId,
@@ -727,7 +727,7 @@ export class ForeignKeyMapper {
 
   /**
    * Add a data port mapping for a module, with the port's name. The name lets
-   * upload issues name the port without reading the DB (design §5.8).
+   * upload issues name the port without reading the DB.
    */
   addDataPortMapping(
     moduleSystemId: SystemId,
@@ -764,7 +764,7 @@ export class ForeignKeyMapper {
 
   /**
    * Add a control port mapping for a module, with the port's name. The name
-   * lets upload issues name the port without reading the DB (design §5.8).
+   * lets upload issues name the port without reading the DB.
    */
   addControlPortMapping(
     moduleSystemId: SystemId,
@@ -850,7 +850,7 @@ export class ForeignKeyMapper {
 
   /**
    * Get the ref of a module instance's output port, the source end of a data
-   * link (design §9.1 Step 2). Its identity names the port with its module.
+   * link. Its identity names the port with its module.
    * Undefined if the module instance or the port is not mapped.
    */
   getSourceDataPortRef(
@@ -873,7 +873,7 @@ export class ForeignKeyMapper {
 
   /**
    * Get the ref of a module instance's input port, the destination end of a
-   * data link (design §9.1 Step 2). Its identity names the port with its
+   * data link. Its identity names the port with its
    * module. Undefined if the module instance or the port is not mapped.
    */
   getDestinationDataPortRef(
@@ -896,7 +896,7 @@ export class ForeignKeyMapper {
 
   /**
    * Get the ref of a module instance's control port, one end of a control
-   * link (design §9.3). Its identity names the port with its module.
+   * link. Its identity names the port with its module.
    * Undefined if the module instance or the port is not mapped.
    */
   getControlPortRef(

@@ -6,13 +6,13 @@
 import {BinaryUtils} from '../../../shared/utilities/binary-utils.js';
 
 /**
- * Keys that link a stored upload issue to its fix (§5.9.3).
+ * Keys that link a stored upload issue to its fix.
  *
  * An upload issue key is `${code}:${recordKey}`. The record key is built from
  * the file's own IDs for the record, so it is the same in the stored issue's
- * `params.uploadIssueKey` and in its fix option's payload. Record key
- * functions are added here by the sections that use them (type 3: §5.9.6;
- * modules: §7.1; data and control links: §9).
+ * `params.uploadIssueKey` and in its fix option's payload. This file holds
+ * the record key functions for DB insert failures, module instances, data
+ * links and control links.
  */
 
 /** Builds the upload issue key for one record: the code, a colon, the record key. */
@@ -27,7 +27,7 @@ export function recordKeyOf(uploadIssueKey: string): string {
 }
 
 /**
- * Record key of a row the DB refused during upload (§5.9.6): the systemId the
+ * Record key of a row the DB refused during upload: the systemId the
  * builder gave the row, in hex. The systemId is unique in the file, and no DB
  * row has it, because the row was never inserted.
  */
@@ -35,7 +35,7 @@ export function insertFailureRecordKey(systemId: number): string {
   return BinaryUtils.toHexString(systemId);
 }
 
-/** The file's own IDs for a data link (design §9, "Link upload issue facts"). */
+/** The file's own IDs for a data link. */
 export type DataLinkFileIds = {
   /** Source module instance ID from the file. */
   sourceInstanceId: number;
@@ -47,7 +47,7 @@ export type DataLinkFileIds = {
   destinationPortId: number;
 };
 
-/** The file's own IDs for a control link (design §9, "Link upload issue facts"). */
+/** The file's own IDs for a control link. */
 export type ControlLinkFileIds = {
   /** Peer 1 module instance ID from the file. */
   peer1InstanceId: number;
@@ -64,12 +64,12 @@ function hex(value: number): string {
   return BinaryUtils.toHexString(value);
 }
 
-/** Record key of a module instance: its instance ID in hex (§7.1). */
+/** Record key of a module instance: its instance ID in hex. */
 export function moduleRecordKey(instanceId: number): string {
   return BinaryUtils.toHexString(instanceId);
 }
 
-/** Record key of a data link: source instance:port -> destination instance:port, in hex (§9). */
+/** Record key of a data link: source instance:port -> destination instance:port, in hex. */
 export function dataLinkRecordKey(fileIds: DataLinkFileIds): string {
   return (
     `${hex(fileIds.sourceInstanceId)}:${hex(fileIds.sourcePortId)}->` +
@@ -78,7 +78,7 @@ export function dataLinkRecordKey(fileIds: DataLinkFileIds): string {
 }
 
 /**
- * Record key of a control link, in hex (§9). A control link has no direction,
+ * Record key of a control link, in hex. A control link has no direction,
  * so the key does not depend on which peer is peer 1: the smaller peer
  * instance comes first, and for the same instance the smaller port comes
  * first. This is the ordering `ControlLinkBuilder` uses to find duplicates.

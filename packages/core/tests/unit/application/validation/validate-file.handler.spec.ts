@@ -246,7 +246,7 @@ describe('ValidateFileQueryHandler', () => {
     expect(dataOf(result).blockedSave).toBe(false);
   });
 
-  it('UPLOAD_FILE reports only the stored upload issues (FR-REST-001)', async () => {
+  it('UPLOAD_FILE reports only the stored upload issues', async () => {
     const stored = {
       code: ISSUE_CODE.LINK_DATA_DUPLICATE,
       message: `${ISSUE_CODE.LINK_DATA_DUPLICATE} message`,

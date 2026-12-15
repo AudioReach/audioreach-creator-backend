@@ -101,7 +101,7 @@ function describeList(
   return refs.length === 1 ? name(refs[0]) : `${refs.length} ${plural}`;
 }
 
-/** What an ARC-INSERT-* message reads from its issue (§5.9.6). */
+/** What an ARC-INSERT-* message reads from its issue. */
 interface InsertFailureDraft {
   /** The refused row, when its entity type has an identity type. */
   readonly impactedEntity?: RenderedEntityRef;
@@ -135,7 +135,7 @@ function refusedRowSubject(
     : `${label} '${name}' (${BinaryUtils.toHexString(naturalId)})`;
 }
 
-/** The sentence subject for each refused child part, e.g. "its CKV data" (§5.9.6). */
+/** The sentence subject for each refused child part, e.g. "its CKV data". */
 const PART_SUBJECTS: Readonly<Record<InsertFailurePart, string>> = {
   [INSERT_FAILURE_PART.DATA_PORT]: 'its data port',
   [INSERT_FAILURE_PART.CONTROL_PORT]: 'its control port',
@@ -170,7 +170,7 @@ const PART_SUBJECTS: Readonly<Record<InsertFailurePart, string>> = {
   [INSERT_FAILURE_PART.CATEGORY]: 'its category',
 };
 
-/** The reason phrase for each `InsertFailureReason` (§5.9.6). */
+/** The reason phrase for each `InsertFailureReason`. */
 function insertReasonPhrase(reason: InsertFailureReason): string {
   switch (reason) {
     case INSERT_FAILURE_REASON.DUPLICATE:
@@ -204,7 +204,7 @@ function insertFailureMessage(
   };
 }
 
-/** The RESOLVE fix-option template of an ARC-INSERT-* code (§5.9.7). */
+/** The RESOLVE fix-option template of an ARC-INSERT-* code. */
 function resolveInsertFailure(noun: string): {readonly RESOLVE: () => string} {
   return {
     RESOLVE: () =>
@@ -226,7 +226,7 @@ function fileId(value: number | undefined): string {
   return value === undefined ? 'unknown' : hexId(value);
 }
 
-/** What an upload link issue knows about one end of the link (§9.1, §9.3). */
+/** What an upload link issue knows about one end of the link. */
 interface LinkEnd {
   /** The end's port, named with its module; set when the module and port were found. */
   readonly port: RenderedEntityRef | undefined;
@@ -380,7 +380,7 @@ function controlLinkMissingText(
 }
 
 /**
- * A port of a type 2 upload link: its display name (port and module).
+ * A port of a held-back upload link: its display name (port and module).
  * `unknown port` is shown only for a fact that was not built by its rule.
  */
 function portText(port: RenderedEntityRef | undefined): string {
@@ -403,7 +403,7 @@ function controlLinkByPorts(
   return `between ${portText(peer1Port)} and ${portText(peer2Port)}`;
 }
 
-/** The rendered port references of a type 2 link code that covers both kinds. */
+/** The rendered port references of a held-back link code that covers both kinds. */
 interface RenderedLinkPorts {
   /** Data link: the source port. */
   readonly sourcePort?: RenderedEntityRef;

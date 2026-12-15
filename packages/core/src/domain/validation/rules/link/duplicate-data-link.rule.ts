@@ -34,10 +34,10 @@ type DuplicateFact = IssueFact<typeof ISSUE_CODE.LINK_DATA_DUPLICATE>;
  * ARC-LINK-006 — Data Link Stored More Than Once in the Same Place
  *
  * The file stores the same data link more than once in the same subgraph or
- * the same SG-pair (design §9.5). The fix inserts it once through
+ * the same SG-pair. The fix inserts it once through
  * `POST /upload-issues/fix`.
  *
- * An upload rule (§5.9.5): it runs during upload on the link candidates and
+ * An upload rule: it runs during upload on the link candidates and
  * is not run by `POST /validate`. It decides with `classifyLinkCopies()`, so
  * a candidate gets at most one upload link issue.
  *

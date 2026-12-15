@@ -185,7 +185,7 @@ describeInProcess(
       },
     );
 
-    it('POST /upload-issues/fix with an open edit session and an insert option returns 409 and changes nothing (§5.9.7)', async () => {
+    it('POST /upload-issues/fix with an open edit session and an insert option returns 409 and changes nothing', async () => {
       const link = flagged.sgPair; // insert fix
       const before = uploadIssueKeys(
         (await readFileRow(app, projectId)).uploadIssues,

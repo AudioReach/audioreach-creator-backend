@@ -10,7 +10,7 @@ import type {BulkInsertResult, InsertRowFailure} from '@arc/core';
 
 /**
  * Groups the raw failures of every insert step by aggregate, keeping each
- * refused row as an `InsertRowFailure` in insert order (§5.9.6).
+ * refused row as an `InsertRowFailure` in insert order.
  */
 export function groupRawFailures(rawFailures: RawFailure[]): BulkInsertResult {
   if (rawFailures.length === 0) return okBulkInsert();

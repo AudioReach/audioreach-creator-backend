@@ -83,13 +83,13 @@ export interface AcdbHeaderData {
 
 /**
  * Result returned by UploadFileOrchestrator.orchestrate(): the general build
- * issues, the upload issue facts of all three types (§5.9.1), and the file
+ * issues, the upload issue facts of all three types, and the file
  * metadata to store on the file record.
  */
 export interface UploadOrchestratorResult {
   success: boolean;
   issues: readonly LegacyIssue[];
-  /** Upload issue facts of all three types (§5.9.1), rendered and stored by the upload handler (§5.9.2). */
+  /** Upload issue facts of all three types, rendered and stored by the upload handler. */
   uploadIssueFacts: IssueFact[];
   /**
    * ACDB header metadata extracted from the parsed file.
@@ -124,9 +124,9 @@ export class UploadFileOrchestrator {
   private preparedSubsystems: Subsystem[] = [];
   private builtUsecases: UseCase[] = [];
 
-  /** Issue facts found during this upload, of all three types (§5.9.1); builders, upload rules and the insert step add to it. */
+  /** Issue facts found during this upload, of all three types; builders, upload rules and the insert step add to it. */
   private readonly uploadIssueFacts: IssueFact[] = [];
-  /** Names the rows the DB refuses, from the rows built so far (§5.9.6). */
+  /** Names the rows the DB refuses, from the rows built so far. */
   private readonly insertFailureNamer = new InsertFailureNamer();
 
   /* -------------------------------------*/
@@ -574,7 +574,7 @@ export class UploadFileOrchestrator {
 
   /**
    * Adds one ARC-INSERT-* fact to `uploadIssueFacts` for each row the DB
-   * refused (§5.9.6). The refused row is found by its systemId in `batch`,
+   * refused. The refused row is found by its systemId in `batch`,
    * the rows just inserted, and named by `nameOf`. Upload does not stop; the
    * rest of the file is inserted. One `upload.insert_row.refused` log line is
    * written per refused aggregate. It holds the issue's message (which names
@@ -601,7 +601,7 @@ export class UploadFileOrchestrator {
         row ? nameOf(row) : {},
       );
       this.uploadIssueFacts.push(fact);
-      // §5.9.6 "Log": the issue's own message names the row, so a developer
+      // The issue's own message names the row, so a developer
       // who has the issue can find this line by the same name.
       const [{message}] = IssueRenderer.renderWithoutReads([fact]);
       this.logger?.logError({
@@ -1310,7 +1310,7 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
-    // ARC-MOD-001 facts (§7.1)
+    // ARC-MOD-001 facts
     this.uploadIssueFacts.push(...result.uploadIssueFacts);
 
     // Store built entities for reviewed-at collection
@@ -1511,7 +1511,7 @@ export class UploadFileOrchestrator {
         this.currentFileSystemId,
         this.parsedAwsp!,
       );
-    // ARC-LINK-002 facts from the builder (§9.1); stored with the other upload issues (§5.9.2)
+    // ARC-LINK-002 facts from the builder; stored with the other upload issues
     this.uploadIssueFacts.push(...uploadIssueFacts);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.DATA_LINK_BUILDING),
@@ -1532,7 +1532,7 @@ export class UploadFileOrchestrator {
       this.parsedAcdb!,
       this.currentFileSystemId,
     );
-    // ARC-LINK-004 facts (§9.3); stored with the other upload issues (§5.9.2)
+    // ARC-LINK-004 facts; stored with the other upload issues
     this.uploadIssueFacts.push(...result.uploadIssueFacts);
     this.logEntityBuildMetrics(
       this.profiler?.end(PROFILER_OPERATIONS.CONTROL_LINK_BUILDING),

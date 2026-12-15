@@ -22,7 +22,7 @@ export interface BuildResult<T> {
  * Callers construct concrete Issues via:
  *   - direct object literals for general build issues
  *
- * Upload issues (types 1–3, §5.9.1) are not collected here: they are issue
+ * Upload issues are not collected here: they are issue
  * facts in `UploadFileOrchestrator.uploadIssueFacts`.
  *
  * `formatForApi()` from the pre-refactor collector is removed — the collector

@@ -63,11 +63,11 @@ interface MissingCopyFactParts {
  * ARC-LINK-013 — Dangling Link Missing a Copy
  *
  * A dangling data or control link must be stored in both its source and its
- * destination subgraph; this one is stored in only one (design §9.8). The
+ * destination subgraph; this one is stored in only one. The
  * link is held back until the user creates it or leaves it out, through
  * `POST /upload-issues/fix`.
  *
- * An upload rule (§5.9.5), decided with `classifyLinkCopies()`. The link is
+ * An upload rule, decided with `classifyLinkCopies()`. The link is
  * named by its two port references from the candidate; `missingCopySubgraphs`
  * lists the link's source and/or destination subgraph that holds no copy,
  * source first, named from `context.subgraphIdentities`.
@@ -182,7 +182,7 @@ export class DanglingLinkMissingCopyRule implements ValidationRule<UploadValidat
 /**
  * The subgraphs among `link.sourceSubgraphSystemId` and
  * `link.destSubgraphSystemId` that hold no copy, in that order and each
- * once, as references named from the upload (§9.8).
+ * once, as references named from the upload.
  */
 function missingCopySubgraphs(
   candidate: UploadDataLinkCandidate | UploadControlLinkCandidate,

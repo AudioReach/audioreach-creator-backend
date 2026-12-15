@@ -38,6 +38,6 @@ export interface ValidationQueryRepository {
   ): Promise<PropertyDefinition[]>;
   /** Returns stored preferences for the file, or EMPTY_PREFERENCES if none exist. */
   getPreferences(fileSystemId: number): Promise<ValidationPreferences>;
-  /** The file's stored upload issues, already rendered at upload (§5.9.2); empty when there are none. */
+  /** The file's stored upload issues, already rendered at upload; empty when there are none. */
   findStoredUploadIssues(fileSystemId: number): Promise<Issue[]>;
 }

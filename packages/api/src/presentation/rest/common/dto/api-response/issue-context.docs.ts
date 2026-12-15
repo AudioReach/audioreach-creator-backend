@@ -5,7 +5,7 @@
 
 import {ISSUE_CODE, type IssueFactCode} from '@arc/core';
 
-/** The context of every ARC-INSERT-* code; they share one row type (§5.9.6). */
+/** The context of every ARC-INSERT-* code; they share one row type. */
 const INSERT_FAILURE_DOCS =
   'impactedEntity?: the refused row; params: reason (InsertFailureReason), ' +
   'part? (InsertFailurePart), uploadIssueKey (string), name? (string), ' +

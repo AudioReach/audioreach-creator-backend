@@ -99,7 +99,7 @@ describe('ValidationOrchestrator', () => {
     expect(run.storedIssues).toEqual([]);
   });
 
-  it('UPLOAD_FILE runs no rules and returns only the stored upload issues (FR-REST-001)', async () => {
+  it('UPLOAD_FILE runs no rules and returns only the stored upload issues', async () => {
     const validate = jest.fn(() => [FACT]);
     const uploadRule: ValidationRule<FileValidationContext> = {
       code: ISSUE_CODE.CONTAINER_MISSING_PROPERTY,

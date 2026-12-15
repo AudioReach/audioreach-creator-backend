@@ -124,7 +124,7 @@ export interface UploadIssueApi {
   /**
    * `POST /upload-issues/fix` with the given key and fix option ID.
    * The runner resolves the command from the stored fix option; no session
-   * management is needed from the caller (§5.9.7, MN-1).
+   * management is needed from the caller.
    */
   fix(uploadIssueKey: string, fixOptionId: string): Promise<request.Response>;
   /**

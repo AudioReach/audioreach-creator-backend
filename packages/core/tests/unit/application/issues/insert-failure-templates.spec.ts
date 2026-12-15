@@ -21,7 +21,7 @@ import {
   type InsertFailureReason,
 } from '../../../../src/application/ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
 
-// Template tests for the ARC-INSERT-* codes (design §5.8, §5.9.6): one case
+// Template tests for the ARC-INSERT-* codes: one case
 // per code, plus reason-phrase and part-subject variations. Rows of a type
 // with an identity type are named by a reference with its identity; the others
 // through the `name` / `naturalId` params.
@@ -77,7 +77,7 @@ function refusedRow(
 }
 
 // One case per code. All use reason=DUPLICATE and no part; the subject is
-// "it" and the reason phrase is "has a duplicate entry." (§5.9.6).
+// "it" and the reason phrase is "has a duplicate entry.".
 const CASES: ReadonlyArray<[IssueFactCode, Naming, string, string]> = [
   [
     ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION,

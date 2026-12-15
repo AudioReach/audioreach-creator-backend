@@ -44,7 +44,7 @@ export interface ProjectRepository {
 
   /**
    * Sets the file's open status and replaces its stored upload issues
-   * (`files.upload_issues`, §5.9.2); an empty list stores null.
+   * (`files.upload_issues`); an empty list stores null.
    */
   updateFileStatus(
     fileSystemId: number,
@@ -54,7 +54,7 @@ export interface ProjectRepository {
 
   /**
    * Removes the one stored upload issue whose `params.uploadIssueKey` matches
-   * (§5.9.3), writes the rest back (null when empty), and sets the file to
+   * the given key, writes the rest back (null when empty), and sets the file to
    * READY when no DATA_LOSS issue is left. Changes nothing for an unknown key.
    */
   removeUploadIssue(

@@ -12,10 +12,9 @@ import type {
 import type {ControlLinkFileIds, DataLinkFileIds} from './upload-issue-key.js';
 
 /**
- * Link candidates: what the link builders hand to the upload link rules
- * (design §9, "Link candidates and the link rule step"). The builders keep
- * every copy of a link record and where in the file it came from, because
- * the rules need facts that exist only in the file.
+ * Link candidates: what the link builders hand to the upload link rules.
+ * The builders keep every copy of a link record and where in the file it
+ * came from, because the rules need facts that exist only in the file.
  */
 
 /** Where in the file a copy of a link record was stored. */

@@ -90,16 +90,16 @@ export const ISSUE_CODE = {
   CONTAINER_MISSING_PROPERTY: 'ARC-CON-001',
   CONTAINER_PROPERTY_PARSE_FAILURE: 'ARC-CON-002',
   LINK_DANGLING_SAME_USECASE: 'ARC-LINK-008',
-  // Type 1 upload issues (validation-rules-design §5.9.4)
+  // Upload issues for an entity that cannot be found
   MOD_DEFINITION_NOT_FOUND: 'ARC-MOD-001',
   LINK_DATA_ENDPOINT_NOT_FOUND: 'ARC-LINK-002',
   LINK_CONTROL_ENDPOINT_NOT_FOUND: 'ARC-LINK-004',
-  // Type 2 upload issues (validation-rules-design §5.9.5)
+  // Upload issues for a link that was held back
   LINK_DANGLING_AND_SG_PAIR: 'ARC-LINK-003',
   LINK_DATA_DUPLICATE: 'ARC-LINK-006',
   LINK_CONTROL_DUPLICATE: 'ARC-LINK-007',
   LINK_DANGLING_MISSING_COPY: 'ARC-LINK-013',
-  // Upload: the DB refused a row (validation-rules-design §5.9.6)
+  // Upload: the DB refused a row
   INSERT_FAILURE_KEY_DEFINITION: 'ARC-INSERT-KEYDEF',
   INSERT_FAILURE_TAG_DEFINITION: 'ARC-INSERT-TAGDEF',
   INSERT_FAILURE_PROCESSOR_DEFINITION: 'ARC-INSERT-PROCDEF',

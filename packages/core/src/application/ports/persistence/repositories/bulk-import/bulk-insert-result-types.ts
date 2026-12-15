@@ -9,7 +9,7 @@ import type {
 } from '../../../../../domain/validation/insert-failures/insert-failure-reason.js';
 
 // Declared in the domain (the ARC-INSERT-* issue context reads them);
-// re-exported here for the inserters (§5.9.6).
+// re-exported here for the inserters.
 export {
   INSERT_FAILURE_PART,
   INSERT_FAILURE_REASON,

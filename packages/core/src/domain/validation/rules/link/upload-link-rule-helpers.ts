@@ -20,15 +20,15 @@ import {
 } from '../../upload/upload-link-candidate.js';
 
 /**
- * Code shared by the upload link rules (design §9.2, §9.5, §9.6, §9.8):
+ * Code shared by the upload link rules:
  * the payloads of the create fixes, the place where a link is repeated, and
  * subgraph references named from the upload.
  */
 
 /**
- * Payload of a `CreateDataLinkCommand` fix (§9, "Link fix commands"). Every
+ * Payload of a `CreateDataLinkCommand` fix. Every
  * value is a string. It has no `uploadIssueKey`: `POST /upload-issues/fix`
- * gets the key in its request and removes the issue itself (§5.9.3).
+ * gets the key in its request and removes the issue itself.
  * A `type`, not an `interface`, so it fits `commandPayload`'s
  * `Readonly<Record<string, unknown>>`.
  */
@@ -46,7 +46,7 @@ export type CreateDataLinkFixPayload = {
 };
 
 /**
- * Payload of a `CreateControlLinkCommand` fix (§9, "Link fix commands").
+ * Payload of a `CreateControlLinkCommand` fix.
  * Every value is a string, `heapId` too. It has no `uploadIssueKey`, for the
  * same reason as `CreateDataLinkFixPayload`.
  */
@@ -94,7 +94,7 @@ export function createControlLinkFixPayload(
   };
 }
 
-/** A place in the file that holds more than one copy of a link (§9.5). */
+/** A place in the file that holds more than one copy of a link. */
 export interface RepeatedPlace {
   /** `SUBGRAPH` for a subgraph's link property, `SUBGRAPH_PAIR` for one SG-pair. */
   readonly placeKind: LinkRecordOrigin;
@@ -134,7 +134,7 @@ export function findRepeatedPlace(
   return undefined;
 }
 
-/** A reference to a subgraph, with its identity from the upload when there is one (§5.8). */
+/** A reference to a subgraph, with its identity from the upload when there is one. */
 export function subgraphRef(
   systemId: number,
   identities: ReadonlyMap<number, IdentityFor<'Subgraph'>>,

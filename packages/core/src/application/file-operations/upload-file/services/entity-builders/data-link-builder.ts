@@ -30,7 +30,7 @@ import {
 import type {DataLinkEndpointRefs} from '../../../../../domain/validation/upload/upload-build-issue.factory.js';
 import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 
-/** One data link record from the file, with where in the file it was stored (design §9). */
+/** One data link record from the file, with where in the file it was stored. */
 export interface DataLinkRecord {
   /** The record as parsed from the file. */
   property: DataLinkProperty;
@@ -38,7 +38,7 @@ export interface DataLinkRecord {
   copy: LinkRecordCopy;
 }
 
-/** What `DataLinkBuilder.buildDataLinks()` returns (design §9.1, "Returning the issues"). */
+/** What `DataLinkBuilder.buildDataLinks()` returns. */
 export interface DataLinkBuildResult {
   /** One candidate per link, in the file order of each link's first copy. System IDs are assigned. */
   candidates: UploadDataLinkCandidate[];
@@ -68,7 +68,7 @@ export class DataLinkBuilder {
   ) {}
 
   /**
-   * Build one data link candidate per link from the file's records (design §9).
+   * Build one data link candidate per link from the file's records.
    * Records with the same record key are copies of one link: they give one
    * `DataLink` (built from the first copy, system ID assigned) and the
    * candidate keeps every copy in file order.
@@ -139,7 +139,7 @@ export class DataLinkBuilder {
         candidates.push({
           link: built.link,
           copies: group.map(record => record.copy),
-          // The same refs the endpoint checks found; no second lookup (§9 intro)
+          // The same refs the endpoint checks found; no second lookup
           sourcePort: built.sourcePort,
           destinationPort: built.destinationPort,
           fileIds: toDataLinkFileIds(first.property),
@@ -197,7 +197,7 @@ export class DataLinkBuilder {
 
   /**
    * Convert one DataLinkProperty to a DataLink entity, with the port refs its
-   * endpoint checks found (design §9.1). Returns null if the link cannot be
+   * endpoint checks found. Returns null if the link cannot be
    * built. When a module instance, port or subgraph cannot be found, every
    * missing part is checked first and one ARC-LINK-002 fact listing all of
    * them is added to `uploadIssueFacts`. An unexpected error is only logged.
@@ -275,7 +275,7 @@ export class DataLinkBuilder {
       });
       return {link, sourcePort: sourcePortRef, destinationPort: destPortRef};
     } catch (error) {
-      // Not an endpoint that cannot be found: log only, no issue (§9.1)
+      // Not an endpoint that cannot be found: log only, no issue
       this.logger?.logWarn({
         eventName: 'data_link_conversion_error',
         description: `Unexpected error converting data link (${hex(property.sourceInstanceId)}:${hex(property.sourcePortId)}->${hex(property.destinationInstanceId)}:${hex(property.destinationPortId)}): ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -286,7 +286,7 @@ export class DataLinkBuilder {
     }
   }
 
-  /** §9.1 Step 1: the module instance of one end, or undefined (logged, word added to `missing`). */
+  /** The module instance of one end, or undefined (logged, word added to `missing`). */
   private findModule(
     {end, instanceId}: DataLinkEndIds,
     missing: DataLinkEndpointPart[],
@@ -306,7 +306,7 @@ export class DataLinkBuilder {
     return moduleRef;
   }
 
-  /** §9.1 Step 2: the port of one end, on its found module, or undefined (logged, word added to `missing`). */
+  /** The port of one end, on its found module, or undefined (logged, word added to `missing`). */
   private findPort(
     {end, instanceId, portId}: DataLinkEndIds,
     moduleRef: EntityRef<'SpfModule'>,
@@ -329,7 +329,7 @@ export class DataLinkBuilder {
     return portRef;
   }
 
-  /** §9.1 Step 3: the subgraph systemId of one end's found module, or undefined (logged, word added to `missing`). */
+  /** The subgraph systemId of one end's found module, or undefined (logged, word added to `missing`). */
   private findSubgraph(
     {end, instanceId}: DataLinkEndIds,
     missing: DataLinkEndpointPart[],
@@ -355,7 +355,7 @@ export class DataLinkBuilder {
 type DataLinkEndpointPart =
   (typeof DATA_LINK_ENDPOINT_PART)[keyof typeof DATA_LINK_ENDPOINT_PART];
 
-/** What differs between the source and the destination end in the endpoint checks of §9.1. */
+/** What differs between the source and the destination end in the endpoint checks. */
 interface DataLinkEnd {
   /** 'source' or 'destination', as written in the module and port log lines. */
   name: string;
@@ -418,7 +418,7 @@ const DESTINATION_END: DataLinkEnd = {
 };
 
 /**
- * §9.1 Step 4: an end whose subgraph is missing is named by its module, so
+ * An end whose subgraph is missing is named by its module, so
  * the text can say "subgraph of <module>"; its port ref is cleared.
  */
 function endpointRefs(

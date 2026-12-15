@@ -26,7 +26,7 @@ export interface ArcDbFileInit {
   isTarget: boolean;
   /** Where the file is in its open lifecycle (loading, ready, waiting for data-loss acknowledgment). */
   openStatus: FileOpenStatus;
-  /** Upload issues stored for this file (§5.9.2), as the domain sees them (severity, category); empty when the upload found none. */
+  /** Upload issues stored for this file, as the domain sees them (severity, category); empty when the upload found none. */
   uploadIssues?: ReportableIssue[];
 }
 
@@ -43,7 +43,7 @@ export class ArcDbFile {
   readonly isTarget: boolean;
   /** Where the file is in its open lifecycle (loading, ready, waiting for data-loss acknowledgment). */
   readonly openStatus: FileOpenStatus;
-  /** Upload issues stored for this file (§5.9.2), as the domain sees them (severity, category); empty when the upload found none. */
+  /** Upload issues stored for this file, as the domain sees them (severity, category); empty when the upload found none. */
   readonly uploadIssues: ReadonlyArray<ReportableIssue>;
 
   constructor(initParams: ArcDbFileInit) {

@@ -34,7 +34,7 @@ import type {FixUploadIssueCommand} from './fix-upload-issue.command.js';
 interface StoredFixOption {
   /** Matches the `fixOptionId` sent by the client. */
   readonly id: string;
-  /** The command to dispatch (§5.9.7, §12). */
+  /** The command to dispatch. */
   readonly commandType: string;
   /** Fields passed to the command constructor; IDs are strings. */
   readonly commandPayload: Readonly<Record<string, unknown>>;
@@ -43,7 +43,7 @@ interface StoredFixOption {
 }
 
 /**
- * Runs one stored upload issue fix per call (FR-REST-006, §5.9.7).
+ * Runs one stored upload issue fix per call.
  *
  * Accept fix (commandType ResolveUploadIssue):
  *   Removes the stored issue in a direct transaction with no session.
@@ -51,13 +51,13 @@ interface StoredFixOption {
  *
  * Insert fix (commandType CreateDataLink or CreateControlLink):
  *   1. 409 if an edit session is already open for the project.
- *   2. Start a DESIGNER session (§5.9.7 step 3a) and stamp it on the UoW.
- *   3. Run the create handler (§5.9.7 step 3b) — 422 on any check failure.
- *   4. Apply changes (§5.9.7 step 3c) — runs the commit checks and writes
+ *   2. Start a DESIGNER session and stamp it on the UoW.
+ *   3. Run the create handler — 422 on any check failure.
+ *   4. Apply changes — runs the commit checks and writes
  *      the link to the DB.
- *   5. End the session (§5.9.7 step 3d); retry once if it fails (spec gap 6).
+ *   5. End the session; retry once if it fails.
  *   6. Remove the stored issue in a plain transaction after the session ends.
- *      Atomicity note: steps 4 and 6 are separate transactions (spec gap 5).
+ *      Atomicity note: steps 4 and 6 are separate transactions.
  *
  * Any other commandType stored in a fix option gives 400.
  */
@@ -78,7 +78,7 @@ export class FixUploadIssueHandler implements CommandHandler<
     // 1. Look up fileSystemId from projectId using the session repository.
     const fileSystemId = await this.resolveFileSystemId(command.projectId);
 
-    // 2. Load stored upload issues for the file (§5.9.3).
+    // 2. Load stored upload issues for the file.
     const stored = await this.uow
       .getValidationQueryService()
       .findStoredUploadIssues(fileSystemId);
@@ -133,7 +133,7 @@ export class FixUploadIssueHandler implements CommandHandler<
 
   /**
    * Accept fix: remove the stored issue in a plain transaction; no session needed.
-   * Works while an edit session is open (§5.9.7 step 2).
+   * Works while an edit session is open.
    */
   private async runAcceptFix(
     fileSystemId: number,
@@ -154,7 +154,7 @@ export class FixUploadIssueHandler implements CommandHandler<
 
   /**
    * Insert fix: start a session, run the create command, apply changes, end the
-   * session, then remove the stored issue in a follow-on transaction (§5.9.7 step 3).
+   * session, then remove the stored issue in a follow-on transaction.
    */
   private async runInsertFix(
     projectId: string,
@@ -163,7 +163,7 @@ export class FixUploadIssueHandler implements CommandHandler<
     commandType: string,
     mergedPayload: Record<string, unknown>,
   ): Promise<Result<Record<string, never>>> {
-    // StartSessionHandler reports an open session as 400; §5.9.7 requires 409.
+    // StartSessionHandler reports an open session as 400; this endpoint returns 409.
     const open = await this.uow
       .getSessionRepository()
       .findActiveSessionByFileSystemId(fileSystemId);
@@ -215,7 +215,7 @@ export class FixUploadIssueHandler implements CommandHandler<
 
       committed = true;
 
-      // Step 3d: end the session; retry once if it fails (spec gap 6).
+      // Step 3d: end the session; retry once if it fails.
       await this.endSessionWithRetry(projectId);
     } catch (error) {
       if (!committed) {
@@ -229,7 +229,7 @@ export class FixUploadIssueHandler implements CommandHandler<
     return this.runAcceptFix(fileSystemId, uploadIssueKey);
   }
 
-  /** End the session, retrying once on failure (§5.9.7, spec gap 6). */
+  /** End the session, retrying once on failure. */
   private async endSessionWithRetry(projectId: string): Promise<void> {
     try {
       await this.endSession(projectId);

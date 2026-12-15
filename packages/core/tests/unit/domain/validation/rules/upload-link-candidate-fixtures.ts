@@ -30,7 +30,7 @@ import {
 import type {UploadValidationContext} from '../../../../../src/domain/validation/validation-context.js';
 import {EMPTY_PREFERENCES} from '../../../../../src/domain/validation/validation-preferences.js';
 
-// Shared fixtures for the upload link rule specs (design §9). The link's
+// Shared fixtures for the upload link rule specs. The link's
 // source (data) or peer 1 (control) module is in SG_A, the other one in SG_B.
 
 /** Subgraph of the source module (data) or peer 1's module (control). */

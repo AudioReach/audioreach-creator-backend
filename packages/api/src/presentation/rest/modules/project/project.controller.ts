@@ -818,7 +818,7 @@ export class ProjectController {
   }
 
   /**
-   * FR-REST-006: Fix one stored upload issue per call.
+   * Fix one stored upload issue per call.
    *
    * The fix runner (FixUploadIssueHandler) manages sessions internally:
    * insert fixes open and close a temporary session; accept fixes need none.

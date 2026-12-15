@@ -109,8 +109,8 @@ export function containerRow(row: {
 }
 
 /**
- * Names refused rows whose identity needs other rows of the same upload
- * (Spec gaps 2): a module needs its definition, a link needs the ports at
+ * Names refused rows whose identity needs other rows of the same upload:
+ * a module needs its definition, a link needs the ports at
  * both ends, a use case needs its GKV keys and values.
  *
  * The orchestrator adds each kind of row as it builds it, before the rows

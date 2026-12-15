@@ -10,8 +10,7 @@ import {ArcDbFileSchema} from '../../../../src/persistence-typeorm-sqllite/entit
 
 /**
  * Raw-SQL seeds shared by the find-data-links-by-file,
- * find-control-links-by-file and find-usecases-by-file specs
- * (validation-rules-design §5.10).
+ * find-control-links-by-file and find-usecases-by-file specs.
  */
 
 /** The file under test. */

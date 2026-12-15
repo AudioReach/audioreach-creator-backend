@@ -48,7 +48,7 @@ export interface UploadRuleStepResult {
 }
 
 /**
- * Runs the upload link rules (§5.9.5) on the given candidates and splits them
+ * Runs the upload link rules on the given candidates and splits them
  * into kept and held-back sets. A candidate is held back when
  * `classifyLinkCopies` returns a non-OK classification, which is exactly what
  * the upload link rules flag.

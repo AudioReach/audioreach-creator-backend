@@ -612,7 +612,7 @@ describe('UploadFileOrchestrator', () => {
           .filter(data => data.eventName === 'upload.insert_row.refused');
         expect(refusedLines).toHaveLength(1);
         const {description} = refusedLines[0];
-        // The readable name, as in the issue's message (§5.9.6 "Log").
+        // The readable name, as in the issue's message.
         expect(description).toContain("'Test Module'");
         expect(description).toContain('was not loaded');
         // The builder's systemId in hex and the DB text, for developers.

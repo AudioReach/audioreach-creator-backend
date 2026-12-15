@@ -30,7 +30,7 @@ export interface BaseValidationContext {
 }
 
 /**
- * Context for the upload rules (design §5.9.5). It exists only during
+ * Context for the upload rules. It exists only during
  * upload and is not part of `FileValidationContext`. It is one context for
  * every upload rule: a later upload rule for another entity type adds a
  * field here only when it needs data that is not here yet.
@@ -46,7 +46,7 @@ export interface UploadValidationContext extends BaseValidationContext {
   /**
    * Lookup: subgraph systemId → its identity (ID from the file + name), taken from the
    * subgraphs built earlier in the upload. Lets a rule name a subgraph in an issue
-   * without a DB read (§5.8, "Naming entities during upload").
+   * without a DB read.
    */
   subgraphIdentities: ReadonlyMap<number, IdentityFor<'Subgraph'>>;
 }

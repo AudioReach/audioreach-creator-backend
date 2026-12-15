@@ -11,7 +11,7 @@ import type {UploadValidationContext} from '../../../../domain/validation/valida
 import type {ValidationRule} from '../../../../domain/validation/validation-rule.js';
 
 /**
- * The upload rules (design §5.9.5). The upload orchestrator builds an
+ * The upload rules. The upload orchestrator builds an
  * `UploadValidationContext` and calls each rule directly. They are not run
  * through `ValidationEngine`, which is typed to `FileValidationContext`, and
  * they are not registered in `ValidateFileQueryHandler`.

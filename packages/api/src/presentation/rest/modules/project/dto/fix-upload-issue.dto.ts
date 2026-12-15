@@ -6,12 +6,12 @@
 import {ApiProperty, ApiPropertyOptional} from '@nestjs/swagger';
 import {IsObject, IsOptional, IsString} from 'class-validator';
 
-/** Empty response body for `POST /:projectId/upload-issues/fix` (FR-REST-006). */
+/** Empty response body for `POST /:projectId/upload-issues/fix`. */
 export class FixUploadIssueResponseDto {}
 
-/** Request body for `POST /:projectId/upload-issues/fix` (FR-REST-006). */
+/** Request body for `POST /:projectId/upload-issues/fix`. */
 export class FixUploadIssueRequestDto {
-  /** Key of the stored upload issue to fix (§5.9.3). */
+  /** Key of the stored upload issue to fix. */
   @ApiProperty({description: 'Key of the stored upload issue to fix'})
   @IsString()
   uploadIssueKey!: string;

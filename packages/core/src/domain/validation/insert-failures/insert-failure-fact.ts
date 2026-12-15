@@ -22,7 +22,7 @@ import {
 } from './insert-failure-codes.js';
 
 /**
- * How a refused row is named (§5.8 "Naming entities during upload"). The
+ * How a refused row is named. The
  * upload holds the row in memory, so every name comes from the file; nothing
  * is read from the DB. Every field is empty when the row was not found.
  */
@@ -36,11 +36,11 @@ export interface InsertFailureNaming {
 }
 
 /**
- * The issue fact for one row the DB refused during upload (§5.9.6).
+ * The issue fact for one row the DB refused during upload.
  *
  * The code comes from the entity type. The key is the code plus the row's
  * systemId in hex, and the single RESOLVE fix carries the same key, so
- * applying it removes this one stored issue (§5.9.3, §5.9.7).
+ * applying it removes this one stored issue.
  *
  * @param entityType  The refused row's entity type.
  * @param systemId    The systemId the builder gave the refused row.

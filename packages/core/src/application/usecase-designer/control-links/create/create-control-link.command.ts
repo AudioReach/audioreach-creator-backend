@@ -18,7 +18,7 @@ export class CreateControlLinkFlatCommand extends BaseCommand {
     super();
   }
 
-  /** Constructs from a stored fix option commandPayload merged with clientInputs (§5.9.7, §12). */
+  /** Constructs from a stored fix option commandPayload merged with clientInputs. */
   static fromPayload(
     payload: Readonly<Record<string, unknown>>,
   ): CreateControlLinkFlatCommand {

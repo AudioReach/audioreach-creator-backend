@@ -11,9 +11,8 @@ import {
 } from './upload-link-candidate.js';
 
 /**
- * What is wrong with the copies of one link candidate, if anything (design
- * §9, "How the type 2 rules share one decision"). The values are listed in
- * the order `classifyLinkCopies` checks them.
+ * What is wrong with the copies of one link candidate, if anything. The
+ * values are listed in the order `classifyLinkCopies` checks them.
  */
 export const LINK_COPY_CLASSIFICATION = {
   /** At least one dangling copy and at least one SG-pair copy (ARC-LINK-003). */
