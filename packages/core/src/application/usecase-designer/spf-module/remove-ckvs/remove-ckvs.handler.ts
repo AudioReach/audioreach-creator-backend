@@ -11,7 +11,10 @@ import {IssueFactory} from '../../../../shared/issues/factories.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {RemoveCkvsCommand} from './remove-ckvs.command.js';
-import {createZeroCkv} from '../shared/kv-seed-helpers.js';
+import {
+  createZeroCkv,
+  getCkvPolicyParamDefinitions,
+} from '../shared/kv-seed-helpers.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 
 export interface RemoveCkvsResult {
@@ -70,12 +73,19 @@ export class RemoveCkvsHandler implements CommandHandler<
       );
       let addedZeroCkvSystemId: number | undefined;
       if (toRemove.length > 0 && remaining.length === 0 && !zeroCkvRemains) {
-        addedZeroCkvSystemId = await createZeroCkv(
+        // CKV policy survives CKV removal; restore zero CKV from it
+        // (REQ-POL-CKV-03).
+        const policyDefs = await getCkvPolicyParamDefinitions(
+          command.spfModuleSystemId,
           spfModule.definitionSystemId,
+          moduleRepo,
+          defRepo,
+        );
+        addedZeroCkvSystemId = await createZeroCkv(
+          policyDefs,
           fileSystemId,
           command.spfModuleSystemId,
           moduleRepo,
-          defRepo,
           this.idGeneration,
           this.logger,
         );

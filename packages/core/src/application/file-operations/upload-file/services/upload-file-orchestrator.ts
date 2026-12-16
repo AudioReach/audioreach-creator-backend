@@ -31,7 +31,6 @@ import {
   type MemorySnapshot,
 } from '../../../../shared/profiling/profiler-types.js';
 import {IssueCollector} from '../types/issue-collection.js';
-import {type LegacyIssue} from '../../../../shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {ValidationIssue} from '../../../../domain/validation/issue.js';
 import {newInsertFailureIssue} from '../../../../domain/validation/insert-failures/insert-failure.factory.js';
@@ -46,6 +45,10 @@ import type {ControlLink} from '../../../../domain/entities/usecase-data/links/c
 import type {Subsystem} from '../../../../domain/entities/usecase-data/subsystem/subsystem.js';
 import type {UiSubsystem} from '../../shared/awsp-serializers/v1/ui-metadata/index.js';
 import {UiSwitchesResolver} from './ui-switches-resolver.js';
+import {type LegacyIssue} from '../../../../shared/issues/index.js';
+import type {KeyDefinition} from '../../../../domain/entities/definitions/key-value/key-definition.js';
+import type {SpfModuleDefinition} from '../../../../domain/entities/definitions/spf-module/spf-module-definition.js';
+import {buildCkvPolicyUploadIssues} from './ckv-policy-upload-issues.js';
 
 /**
  * Large block size for ID reservation to cover all entities in a file upload.
@@ -116,6 +119,9 @@ export class UploadFileOrchestrator {
   // Entity arrays accumulated during build phases, used for reviewed-at collection
   private builtSubgraphs: Subgraph[] = [];
   private builtSpfModules: SpfModule[] = [];
+  /** Kept to name entities in ARC-MOD-006 upload warnings. */
+  private builtKeyDefinitions: KeyDefinition[] = [];
+  private builtSpfModuleDefinitions: SpfModuleDefinition[] = [];
   private preparedSubsystems: Subsystem[] = [];
   private builtUsecases: UseCase[] = [];
 
@@ -566,6 +572,7 @@ export class UploadFileOrchestrator {
       this.parsedAwsp!,
       this.currentFileSystemId,
     );
+    this.builtKeyDefinitions = result.entities;
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
@@ -887,6 +894,7 @@ export class UploadFileOrchestrator {
       this.parsedAcdb!,
       this.currentFileSystemId,
     );
+    this.builtSpfModuleDefinitions = result.entities;
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
@@ -1355,6 +1363,14 @@ export class UploadFileOrchestrator {
 
     // Collect build issues
     this.issueCollector.addIssues(result.issues);
+    // CKVs missing parameters of their module's CKV policy (ARC-MOD-006)
+    this.issueCollector.addIssues(
+      buildCkvPolicyUploadIssues(
+        result.entities,
+        this.builtSpfModuleDefinitions,
+        this.builtKeyDefinitions,
+      ),
+    );
 
     // Store built entities for reviewed-at collection
     this.builtSpfModules = result.entities;

@@ -59,6 +59,9 @@ function makeModuleRepo(
     addParameterToTkv: jest.fn(),
     deleteParameterFromTkv: jest.fn(),
     getCkvPayloadEntries: jest.fn().mockResolvedValue([]),
+    getCkvPolicy: jest.fn().mockResolvedValue([200]),
+    addCkvPolicyParams: jest.fn(),
+    removeCkvPolicyParams: jest.fn(),
     ...overrides,
   } as unknown as jest.Mocked<ModuleRepository>;
 }
@@ -138,6 +141,38 @@ describe('RemoveCkvsHandler', () => {
       .calls[0][0];
     expect(kvDataArg.valueDefinitionSystemIds).toHaveLength(0);
     expect(result.data?.addedZeroCkvSystemId).toBeDefined();
+  });
+
+  it('seeds the restored zero CKV from the CKV policy and keeps the policy (REQ-POL-CKV-03)', async () => {
+    const moduleRepo = makeModuleRepo();
+    const defRepo = makeDefRepo();
+    const uow = makeUow(moduleRepo, defRepo);
+    await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+    );
+    expect(defRepo.getParameterDefinitions).toHaveBeenCalledWith(DEF_ID, [200]);
+    const kvDataArg = (moduleRepo.createCkv as jest.MockedFunction<any>).mock
+      .calls[0][0];
+    expect(
+      kvDataArg.parameterPayloads.map(
+        (p: {paramDefintionSystemId: number}) => p.paramDefintionSystemId,
+      ),
+    ).toEqual([200]);
+    expect(moduleRepo.addCkvPolicyParams).not.toHaveBeenCalled();
+    expect(moduleRepo.removeCkvPolicyParams).not.toHaveBeenCalled();
+  });
+
+  it('restores an empty zero CKV when the policy is empty', async () => {
+    const moduleRepo = makeModuleRepo({
+      getCkvPolicy: jest.fn().mockResolvedValue([]),
+    });
+    const uow = makeUow(moduleRepo, makeDefRepo());
+    await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+    );
+    const kvDataArg = (moduleRepo.createCkv as jest.MockedFunction<any>).mock
+      .calls[0][0];
+    expect(kvDataArg.parameterPayloads).toHaveLength(0);
   });
 
   it('does not create zero CKV when other non-zero CKVs remain', async () => {

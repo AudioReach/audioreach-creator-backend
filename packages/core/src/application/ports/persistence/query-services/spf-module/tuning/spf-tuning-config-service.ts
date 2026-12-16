@@ -7,6 +7,7 @@ import type {
   CkvReadModel,
   TagReadModel,
   CkvParamReadModel,
+  ParamInfoReadModel,
 } from './tuning-config-read-model.js';
 import type {ConfigurationIncludes} from '../../configuration-includes.js';
 import type {Result} from '../../../../../shared/result/result.js';
@@ -34,6 +35,15 @@ export interface SpfTuningConfigService {
     fileSystemId: number,
     includes: ConfigurationIncludes,
   ): Promise<Result<CkvParamReadModel[]>>;
+
+  /**
+   * Overlaid CKV policy of the module (REQ-POL-GET-03), ordered by naturalId.
+   * ENTITY_NOT_FOUND when the module does not exist.
+   */
+  getModuleCkvPolicy(
+    spfModuleSystemId: number,
+    fileSystemId: number,
+  ): Promise<Result<ParamInfoReadModel[]>>;
 
   getModuleTags(
     spfModuleSystemId: number,

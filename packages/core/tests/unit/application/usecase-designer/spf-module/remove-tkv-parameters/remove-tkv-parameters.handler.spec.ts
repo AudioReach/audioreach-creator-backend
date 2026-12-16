@@ -31,6 +31,7 @@ function makeModuleRepo(
     }),
     getTkvPayloadEntries: jest.fn().mockResolvedValue([PARAM_ID]),
     deleteParameterFromTkv: jest.fn().mockResolvedValue(undefined),
+    deleteTkv: jest.fn().mockResolvedValue(undefined),
     findModuleForPatch: jest.fn(),
     renameModule: jest.fn(),
     changeContainer: jest.fn(),
@@ -103,5 +104,56 @@ describe('RemoveTkvParametersHandler', () => {
     );
     expect(moduleRepo.deleteParameterFromTkv).not.toHaveBeenCalled();
     expect(result.issues).toHaveLength(1);
+  });
+
+  const update = (ids: number[]) =>
+    new RemoveTkvParametersCommand(String(MODULE_ID), [
+      {tkvSystemId: String(TKV_ID), parameterSystemIds: ids.map(String)},
+    ]);
+
+  it('deletes a TKV left with no parameters and reports it (REQ-POL-TKV-03/04)', async () => {
+    const moduleRepo = makeModuleRepo({
+      getTkvPayloadEntries: jest
+        .fn()
+        .mockResolvedValueOnce([PARAM_ID])
+        .mockResolvedValueOnce([]),
+    });
+    const result = await new RemoveTkvParametersHandler(
+      makeUow(moduleRepo),
+    ).handle(update([PARAM_ID]));
+
+    expect(moduleRepo.deleteTkv).toHaveBeenCalledWith(TKV_ID, 50);
+    expect(result.data.removedTkvSystemIds).toEqual([TKV_ID]);
+    expect(result.data.updates).toEqual([
+      {tkvSystemId: TKV_ID, removedParameterSystemIds: [PARAM_ID]},
+    ]);
+  });
+
+  it('keeps a TKV that still has parameters', async () => {
+    const moduleRepo = makeModuleRepo({
+      getTkvPayloadEntries: jest
+        .fn()
+        .mockResolvedValueOnce([PARAM_ID, 201])
+        .mockResolvedValueOnce([201]),
+    });
+    const result = await new RemoveTkvParametersHandler(
+      makeUow(moduleRepo),
+    ).handle(update([PARAM_ID]));
+
+    expect(moduleRepo.deleteTkv).not.toHaveBeenCalled();
+    expect(result.data.removedTkvSystemIds).toEqual([]);
+  });
+
+  it('does not delete a TKV when no requested parameter was on it', async () => {
+    const moduleRepo = makeModuleRepo({
+      getTkvPayloadEntries: jest.fn().mockResolvedValue([]),
+    });
+    const result = await new RemoveTkvParametersHandler(
+      makeUow(moduleRepo),
+    ).handle(update([PARAM_ID]));
+
+    expect(moduleRepo.deleteParameterFromTkv).not.toHaveBeenCalled();
+    expect(moduleRepo.deleteTkv).not.toHaveBeenCalled();
+    expect(result.data.removedTkvSystemIds).toEqual([]);
   });
 });

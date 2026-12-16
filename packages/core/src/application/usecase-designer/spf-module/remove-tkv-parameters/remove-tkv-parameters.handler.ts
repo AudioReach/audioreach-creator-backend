@@ -14,6 +14,8 @@ import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 export interface RemoveTkvParametersResult {
   groupId: string;
   updates: Array<{tkvSystemId: number; removedParameterSystemIds: number[]}>;
+  /** TKVs deleted because no parameter payload was left (REQ-POL-TKV-03). */
+  removedTkvSystemIds: number[];
 }
 
 export class RemoveTkvParametersHandler implements CommandHandler<
@@ -32,6 +34,7 @@ export class RemoveTkvParametersHandler implements CommandHandler<
 
     const issues: LegacyIssue[] = [];
     const updates: RemoveTkvParametersResult['updates'] = [];
+    const removedTkvSystemIds: number[] = [];
 
     return transact(async () => {
       for (const {tkvSystemId, parameterSystemIds} of command.updates) {
@@ -62,9 +65,26 @@ export class RemoveTkvParametersHandler implements CommandHandler<
           removedParameterSystemIds.push(parameterSystemId);
         }
         updates.push({tkvSystemId, removedParameterSystemIds});
+
+        // REQ-POL-TKV-03: a TKV left without parameters is deleted; its tag
+        // stays as a bare tag.
+        if (removedParameterSystemIds.length > 0) {
+          const remaining = await moduleRepo.getTkvPayloadEntries(
+            tkv.moduleTagIdMapSystemId,
+            tkvSystemId,
+          );
+          if (remaining.length === 0) {
+            await moduleRepo.deleteTkv(tkvSystemId, tkv.moduleTagIdMapSystemId);
+            removedTkvSystemIds.push(tkvSystemId);
+          }
+        }
       }
 
-      const data: RemoveTkvParametersResult = {groupId, updates};
+      const data: RemoveTkvParametersResult = {
+        groupId,
+        updates,
+        removedTkvSystemIds,
+      };
       return issues.length > 0 ? Result.partial(data, issues) : Result.ok(data);
     });
   }

@@ -118,6 +118,12 @@ export class TkvParameterRemovalResponseDto {
     type: [TkvParameterRemovalItem],
   })
   updates!: TkvParameterRemovalItem[];
+
+  @ApiProperty({
+    description: 'TKV system IDs deleted because no parameter was left on them',
+    type: [String],
+  })
+  removedTkvSystemIds!: string[];
 }
 
 /**

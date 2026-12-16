@@ -20,6 +20,7 @@ import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import {serializeDefaultParameterData} from '../../shared/serialize-elements.js';
 import type {AddCkvParametersCommand} from './add-ckv-parameters.command.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
+import {isCalibratable} from '../shared/kv-seed-helpers.js';
 
 export interface AddCkvParametersResult {
   groupId: string;
@@ -46,9 +47,6 @@ export class AddCkvParametersHandler implements CommandHandler<
       command.spfModuleSystemId,
       fileSystemId,
     );
-    const nonZeroCkvs = allCkvs.filter(
-      c => c.valueDefinitionSystemIds.length > 0,
-    );
     const existingPayloads = await moduleRepo.getCkvPayloadsForParameters(
       command.spfModuleSystemId,
       command.parameterSystemIds,
@@ -63,16 +61,10 @@ export class AddCkvParametersHandler implements CommandHandler<
     const parameterSystemIds = [...new Set(command.parameterSystemIds)];
 
     return transact(async () => {
-      const targetCkvs = await this.ensureTargetCkvs(
-        nonZeroCkvs.length > 0 ? nonZeroCkvs : allCkvs,
-        allDefs.length > 0,
-        command.spfModuleSystemId,
-        fileSystemId,
-        moduleRepo,
-      );
-
+      const acceptedParameterSystemIds: number[] = [];
       for (const parameterSystemId of parameterSystemIds) {
-        if (!defMap.has(parameterSystemId)) {
+        const def = defMap.get(parameterSystemId);
+        if (!def) {
           issues.push(
             IssueFactory.notFound(
               ENTITY_TYPE.SpfModuleParameterDefinition,
@@ -81,6 +73,37 @@ export class AddCkvParametersHandler implements CommandHandler<
           );
           continue;
         }
+        // Only calibratable parameters may join the CKV policy (REQ-POL-CKV-04).
+        if (!isCalibratable(def)) {
+          issues.push(
+            IssueFactory.paramNotCalibratable(
+              parameterSystemId,
+              def.name,
+              def.naturalId,
+            ),
+          );
+          continue;
+        }
+        acceptedParameterSystemIds.push(parameterSystemId);
+      }
+
+      // Every CKV of the module (keyed and zero) carries the policy
+      // (REQ-POL-CKV-05).
+      const targetCkvs = await this.ensureTargetCkvs(
+        allCkvs,
+        acceptedParameterSystemIds.length > 0,
+        command.spfModuleSystemId,
+        fileSystemId,
+        moduleRepo,
+      );
+
+      if (acceptedParameterSystemIds.length > 0) {
+        await moduleRepo.addCkvPolicyParams(
+          command.spfModuleSystemId,
+          acceptedParameterSystemIds,
+        );
+      }
+      for (const parameterSystemId of acceptedParameterSystemIds) {
         await this.addParameterToCkvs(
           parameterSystemId,
           defMap,
@@ -93,7 +116,10 @@ export class AddCkvParametersHandler implements CommandHandler<
 
       const data = {
         groupId,
-        affectedCkvSystemIds: targetCkvs.map(c => c.systemId),
+        affectedCkvSystemIds:
+          acceptedParameterSystemIds.length > 0
+            ? targetCkvs.map(c => c.systemId)
+            : [],
       };
       return issues.length > 0 ? Result.partial(data, issues) : Result.ok(data);
     });
@@ -109,11 +135,7 @@ export class AddCkvParametersHandler implements CommandHandler<
     if (existingTargets.length > 0) {
       return existingTargets;
     }
-    if (!hasValidDefinitions) {
-      throw new Error(
-        `No valid parameter definitions found for module ${spfModuleSystemId}`,
-      );
-    }
+    if (!hasValidDefinitions) return [];
     const zeroCkvSystemId = await this.idGeneration.getNextId(fileSystemId);
     await moduleRepo.createCkv(
       new KvData({

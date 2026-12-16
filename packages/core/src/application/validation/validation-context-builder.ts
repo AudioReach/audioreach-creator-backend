@@ -30,6 +30,11 @@ export interface FileEntities {
   dataLinks: DataLink[];
   controlLinks: ControlLink[];
   definitions: SpfModuleDefinition[];
+  /**
+   * Optional: CKV systemId → parameter systemIds with a payload. When absent,
+   * buildContext() derives it from each CKV's `parameterPayloads`.
+   */
+  ckvParameterSystemIds?: ReadonlyMap<number, readonly number[]>;
   /** Optional: not populated on the upload path (OQ-002). Defaults to [] in buildContext(). */
   containers?: Container[];
   /** Optional: not populated on the upload path (OQ-002). Defaults to [] in buildContext(). */
@@ -86,8 +91,10 @@ export class ValidationContextBuilder {
     fileSystemId: number,
     requiredEntityTypes: ReadonlySet<EntityType>,
   ): Promise<FileValidationContext> {
+    const loadModules = requiredEntityTypes.has(ENTITY_TYPE.SpfModule);
     const [
       modules,
+      ckvParameterSystemIds,
       usecases,
       subgraphs,
       dataLinks,
@@ -97,9 +104,12 @@ export class ValidationContextBuilder {
       containerPropertyDefinitions,
       preferences,
     ] = await Promise.all([
-      requiredEntityTypes.has(ENTITY_TYPE.SpfModule)
+      loadModules
         ? this.queryRepo.findModulesByFile(fileSystemId)
         : Promise.resolve([] as SpfModule[]),
+      loadModules
+        ? this.queryRepo.findCkvParameterSystemIdsByFile(fileSystemId)
+        : Promise.resolve(new Map<number, number[]>()),
       requiredEntityTypes.has(ENTITY_TYPE.UseCase)
         ? this.queryRepo.findUsecasesByFile(fileSystemId)
         : Promise.resolve([] as UseCase[]),
@@ -130,6 +140,7 @@ export class ValidationContextBuilder {
       {
         fileSystemId,
         modules,
+        ckvParameterSystemIds,
         usecases,
         subgraphs,
         dataLinks,
@@ -184,6 +195,9 @@ function buildContext(
     }
   }
 
+  const ckvParameterSystemIds =
+    entities.ckvParameterSystemIds ?? deriveCkvParameterSystemIds(modules);
+
   const containers = entities.containers ?? [];
   const containersBySystemId = new Map(containers.map(c => [c.systemId, c]));
   const propDefBySystemId = new Map(
@@ -196,6 +210,7 @@ function buildContext(
     dataLinks,
     controlLinks,
     modulesBySystemId,
+    ckvParameterSystemIds,
     usecasesByModuleSystemId,
     modules,
     definitions: definitionsMap,
@@ -207,4 +222,20 @@ function buildContext(
     containersBySystemId,
     propDefBySystemId,
   };
+}
+
+/** CKV systemId → parameter systemIds, from the in-memory CKV payloads. */
+function deriveCkvParameterSystemIds(
+  modules: readonly SpfModule[],
+): Map<number, number[]> {
+  const result = new Map<number, number[]>();
+  for (const module of modules) {
+    for (const ckv of module.ckvs) {
+      result.set(
+        ckv.systemId,
+        ckv.parameterPayloads.map(p => p.paramDefintionSystemId),
+      );
+    }
+  }
+  return result;
 }

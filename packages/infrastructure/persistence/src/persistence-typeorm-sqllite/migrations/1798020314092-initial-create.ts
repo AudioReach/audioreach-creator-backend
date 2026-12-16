@@ -5,8 +5,8 @@
 
 import type {MigrationInterface, QueryRunner} from 'typeorm';
 
-export class InitialCreate1796739729041 implements MigrationInterface {
-  name = 'InitialCreate1796739729041';
+export class InitialCreate1798020314092 implements MigrationInterface {
+  name = 'InitialCreate1798020314092';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
@@ -272,6 +272,15 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uq_ckv_values_ckv_value_definition" ON "ckv_values" ("ckv_system_id", "value_def_system_id") `,
+    );
+    await queryRunner.query(
+      `CREATE TABLE "ckv_supported_parameter" ("system_id" integer PRIMARY KEY NOT NULL, "spf_module_system_id" integer NOT NULL, "parameter_system_id" integer NOT NULL)`,
+    );
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX "uq_ckv_supported_parameter_module_parameter" ON "ckv_supported_parameter" ("spf_module_system_id", "parameter_system_id") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_ckv_supported_parameter_module_system_id" ON "ckv_supported_parameter" ("spf_module_system_id") `,
     );
     await queryRunner.query(
       `CREATE TABLE "spf_module_properties_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_system_id" integer NOT NULL, "property_system_id" integer NOT NULL, "payload" blob NOT NULL)`,
@@ -1105,6 +1114,28 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uq_ckv_values_ckv_value_definition" ON "ckv_values" ("ckv_system_id", "value_def_system_id") `,
+    );
+    await queryRunner.query(
+      `DROP INDEX "uq_ckv_supported_parameter_module_parameter"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX "idx_ckv_supported_parameter_module_system_id"`,
+    );
+    await queryRunner.query(
+      `CREATE TABLE "temporary_ckv_supported_parameter" ("system_id" integer PRIMARY KEY NOT NULL, "spf_module_system_id" integer NOT NULL, "parameter_system_id" integer NOT NULL, CONSTRAINT "FK_ec9d2f2599fece7362fcddb2282" FOREIGN KEY ("spf_module_system_id") REFERENCES "spf_modules" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_faf105a3579589d7255b97eb5f1" FOREIGN KEY ("parameter_system_id") REFERENCES "spf_module_parameter_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+    );
+    await queryRunner.query(
+      `INSERT INTO "temporary_ckv_supported_parameter"("system_id", "spf_module_system_id", "parameter_system_id") SELECT "system_id", "spf_module_system_id", "parameter_system_id" FROM "ckv_supported_parameter"`,
+    );
+    await queryRunner.query(`DROP TABLE "ckv_supported_parameter"`);
+    await queryRunner.query(
+      `ALTER TABLE "temporary_ckv_supported_parameter" RENAME TO "ckv_supported_parameter"`,
+    );
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX "uq_ckv_supported_parameter_module_parameter" ON "ckv_supported_parameter" ("spf_module_system_id", "parameter_system_id") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_ckv_supported_parameter_module_system_id" ON "ckv_supported_parameter" ("spf_module_system_id") `,
     );
     await queryRunner.query(`DROP INDEX "uk_spf_module_properties_data"`);
     await queryRunner.query(
@@ -2131,6 +2162,28 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uk_spf_module_properties_data" ON "spf_module_properties_data" ("module_system_id", "property_system_id") `,
     );
+    await queryRunner.query(
+      `DROP INDEX "idx_ckv_supported_parameter_module_system_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX "uq_ckv_supported_parameter_module_parameter"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "ckv_supported_parameter" RENAME TO "temporary_ckv_supported_parameter"`,
+    );
+    await queryRunner.query(
+      `CREATE TABLE "ckv_supported_parameter" ("system_id" integer PRIMARY KEY NOT NULL, "spf_module_system_id" integer NOT NULL, "parameter_system_id" integer NOT NULL)`,
+    );
+    await queryRunner.query(
+      `INSERT INTO "ckv_supported_parameter"("system_id", "spf_module_system_id", "parameter_system_id") SELECT "system_id", "spf_module_system_id", "parameter_system_id" FROM "temporary_ckv_supported_parameter"`,
+    );
+    await queryRunner.query(`DROP TABLE "temporary_ckv_supported_parameter"`);
+    await queryRunner.query(
+      `CREATE INDEX "idx_ckv_supported_parameter_module_system_id" ON "ckv_supported_parameter" ("spf_module_system_id") `,
+    );
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX "uq_ckv_supported_parameter_module_parameter" ON "ckv_supported_parameter" ("spf_module_system_id", "parameter_system_id") `,
+    );
     await queryRunner.query(`DROP INDEX "uq_ckv_values_ckv_value_definition"`);
     await queryRunner.query(
       `ALTER TABLE "ckv_values" RENAME TO "temporary_ckv_values"`,
@@ -2864,6 +2917,13 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     await queryRunner.query(`DROP TABLE "module_tag_id_map"`);
     await queryRunner.query(`DROP INDEX "uk_spf_module_properties_data"`);
     await queryRunner.query(`DROP TABLE "spf_module_properties_data"`);
+    await queryRunner.query(
+      `DROP INDEX "idx_ckv_supported_parameter_module_system_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX "uq_ckv_supported_parameter_module_parameter"`,
+    );
+    await queryRunner.query(`DROP TABLE "ckv_supported_parameter"`);
     await queryRunner.query(`DROP INDEX "uq_ckv_values_ckv_value_definition"`);
     await queryRunner.query(`DROP TABLE "ckv_values"`);
     await queryRunner.query(

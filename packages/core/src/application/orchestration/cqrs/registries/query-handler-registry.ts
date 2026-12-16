@@ -54,6 +54,10 @@ import {GetTagDefinitionQuery} from '../../../definition/tag-definition/get-tag/
 import {GetTagDefinitionHandler} from '../../../definition/tag-definition/get-tag/get-tag-definition.handler.js';
 import {GetCkvCalibrationDataQuery} from '../../../usecase-designer/spf-module/get-cal-data/get-ckv-cal-data.query.js';
 import {GetCkvCalibrationDataHandler} from '../../../usecase-designer/spf-module/get-cal-data/get-ckv-cal-data.handler.js';
+import {GetCkvParametersQuery} from '../../../usecase-designer/spf-module/get-ckv-parameters/get-ckv-parameters.query.js';
+import {GetCkvParametersHandler} from '../../../usecase-designer/spf-module/get-ckv-parameters/get-ckv-parameters.handler.js';
+import {GetTkvParametersQuery} from '../../../usecase-designer/spf-module/get-tkv-parameters/get-tkv-parameters.query.js';
+import {GetTkvParametersHandler} from '../../../usecase-designer/spf-module/get-tkv-parameters/get-tkv-parameters.handler.js';
 import {GetTkvCalibrationDataQuery} from '../../../usecase-designer/spf-module/get-tag-data/get-tkv-cal-data.query.js';
 import {GetTkvCalibrationDataHandler} from '../../../usecase-designer/spf-module/get-tag-data/get-tkv-cal-data.handler.js';
 import {GetAllContainerPropertyDefinitionsQuery} from '../../../definition/container-property-definition/get-all/get-all-container-property-definitions.query.js';
@@ -257,6 +261,16 @@ export class QueryHandlerRegistry {
     this.queryHandlerFactories.set(GetCkvCalibrationDataQuery, {
       create: (deps: QueryHandlerDependencies) =>
         new GetCkvCalibrationDataHandler(deps.queryServices, deps.logger),
+    });
+
+    this.queryHandlerFactories.set(GetCkvParametersQuery, {
+      create: (deps: QueryHandlerDependencies) =>
+        new GetCkvParametersHandler(deps.queryServices),
+    });
+
+    this.queryHandlerFactories.set(GetTkvParametersQuery, {
+      create: (deps: QueryHandlerDependencies) =>
+        new GetTkvParametersHandler(deps.queryServices),
     });
 
     this.queryHandlerFactories.set(GetTkvCalibrationDataQuery, {

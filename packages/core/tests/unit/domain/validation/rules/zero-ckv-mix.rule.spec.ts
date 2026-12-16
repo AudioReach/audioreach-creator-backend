@@ -32,6 +32,7 @@ function makeContext(modules: SpfModule[]): ModuleValidationContext {
     definitions: new Map(),
     modulesBySystemId: new Map(modules.map(m => [m.systemId, m])),
     usecasesByModuleSystemId: new Map(),
+    ckvParameterSystemIds: new Map(),
   };
 }
 

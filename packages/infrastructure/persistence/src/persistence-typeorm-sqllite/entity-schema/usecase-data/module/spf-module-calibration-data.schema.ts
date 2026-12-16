@@ -179,3 +179,61 @@ export const CkvValuesSchema = new EntitySchema<CkvValuesRow>({
     },
   ],
 });
+
+/**
+ * CKV policy scalars: one row per (module instance, parameter) the module's
+ * CKVs support. Keyed by a synthetic system ID.
+ */
+export interface CkvSupportedParameterBase {
+  systemId: number;
+  spfModuleSystemId: number;
+  parameterSystemId: number;
+}
+
+export interface CkvSupportedParameterRow
+  extends SystemIdRow, CkvSupportedParameterBase {
+  module?: SpfModuleRow;
+  spfParameter?: SpfModuleParameterDefinitionRow;
+}
+
+export const CkvSupportedParameterSchema =
+  new EntitySchema<CkvSupportedParameterRow>({
+    name: 'CkvSupportedParameter',
+    tableName: 'ckv_supported_parameter',
+    columns: {
+      ...JunctionColumnSchemaPart,
+      spfModuleSystemId: {name: 'spf_module_system_id', type: 'integer'},
+      parameterSystemId: {name: 'parameter_system_id', type: 'integer'},
+    },
+    relations: {
+      module: {
+        type: 'many-to-one',
+        target: 'SpfModule',
+        joinColumn: {
+          name: 'spf_module_system_id',
+          referencedColumnName: 'systemId',
+        },
+        onDelete: 'CASCADE',
+      },
+      spfParameter: {
+        type: 'many-to-one',
+        target: 'SpfModuleParameterDefinition',
+        joinColumn: {
+          name: 'parameter_system_id',
+          referencedColumnName: 'systemId',
+        },
+        onDelete: 'CASCADE',
+      },
+    },
+    indices: [
+      {
+        name: 'uq_ckv_supported_parameter_module_parameter',
+        columns: ['spfModuleSystemId', 'parameterSystemId'],
+        unique: true,
+      },
+      {
+        name: 'idx_ckv_supported_parameter_module_system_id',
+        columns: ['spfModuleSystemId'],
+      },
+    ],
+  });

@@ -2,6 +2,8 @@
 
 Requirements: [../requirements/requirements-ckv-tkv-write-apis.md](../requirements/requirements-ckv-tkv-write-apis.md)
 
+> **Updated by:** [ckv-tkv-tool-policy-design.md](ckv-tkv-tool-policy-design.md). CKV parameter seeding (§4.1, §4.2), §4.7, §4.8 and §4.10 now go through the persisted CKV policy, and empty TKVs are deleted.
+
 ---
 
 ## 1. Overview
