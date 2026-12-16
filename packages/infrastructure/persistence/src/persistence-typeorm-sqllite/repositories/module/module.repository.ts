@@ -39,6 +39,7 @@ import {CkvOverlayFetcher} from '../../fetchers/ckv-overlay-fetcher.js';
 import {CkvParameterPayloadFetcher} from '../../fetchers/ckv-parameter-payload-fetcher.js';
 import {TkvOverlayFetcher} from '../../fetchers/tkv-overlay-fetcher.js';
 import {TkvParameterPayloadFetcher} from '../../fetchers/tkv-parameter-payload-fetcher.js';
+import {CkvSupportedParameterFetcher} from '../../fetchers/ckv-supported-parameter-fetcher.js';
 import {EditActionsQueryService} from '../../queries/edit-session/edit-actions-query-service.js';
 import {NodeIdentityReader} from '../../queries/shared/node-identity-reader.js';
 import {CalibrationIdentityReader} from '../../queries/shared/calibration-identity-reader.js';
@@ -56,6 +57,7 @@ export class TypeOrmModuleRepository implements ModuleRepository {
   private readonly portFetcher: PortOverlayFetcher;
   private readonly ckvOverlayFetcher: CkvOverlayFetcher;
   private readonly tkvOverlayFetcher: TkvOverlayFetcher;
+  private readonly ckvPolicyFetcher: CkvSupportedParameterFetcher;
   private readonly editActionsQs: EditActionsQueryService;
   private readonly nodeIdentities: NodeIdentityReader;
   private readonly calibrationIdentities: CalibrationIdentityReader;
@@ -93,6 +95,10 @@ export class TypeOrmModuleRepository implements ModuleRepository {
       manager,
       editActionsQs,
       new TkvParameterPayloadFetcher(manager, editActionsQs),
+    );
+    this.ckvPolicyFetcher = new CkvSupportedParameterFetcher(
+      manager,
+      editActionsQs,
     );
   }
 
@@ -406,6 +412,19 @@ export class TypeOrmModuleRepository implements ModuleRepository {
       await this.writeDeleteRow(
         'TkvParameterPayload',
         payload.systemId,
+        moduleSystemId,
+        sessionId,
+        options,
+      );
+    }
+    const policyRows = await this.ckvPolicyFetcher.fetchForModule(
+      moduleSystemId,
+      sessionId,
+    );
+    for (const row of policyRows) {
+      await this.writeDeleteRow(
+        'CkvSupportedParameter',
+        row.systemId,
         moduleSystemId,
         sessionId,
         options,
@@ -1424,6 +1443,72 @@ export class TypeOrmModuleRepository implements ModuleRepository {
       session.sessionId,
       options,
     );
+  }
+
+  async getCkvPolicy(moduleSystemId: number): Promise<number[]> {
+    const sessionId = this.uow.getWriteContext().session.sessionId;
+    const rows = await this.ckvPolicyFetcher.fetchForModule(
+      moduleSystemId,
+      sessionId,
+    );
+    return rows.map(row => row.parameterSystemId);
+  }
+
+  async addCkvPolicyParams(
+    moduleSystemId: number,
+    parameterSystemIds: readonly number[],
+    options?: EditOptions,
+  ): Promise<number[]> {
+    const {session} = this.uow.getWriteContext();
+    const existingRows = await this.ckvPolicyFetcher.fetchForModule(
+      moduleSystemId,
+      session.sessionId,
+    );
+    const existing = new Set(existingRows.map(row => row.parameterSystemId));
+    const added: number[] = [];
+    for (const parameterSystemId of new Set(parameterSystemIds)) {
+      if (existing.has(parameterSystemId)) continue;
+      const systemId = await this.idGeneration.getNextId(session.fileSystemId);
+      await this.writer.writeCreate(
+        {
+          targetTable: ENTITY_NAMES.CkvSupportedParameter,
+          targetSystemId: systemId,
+          aggregateId: moduleSystemId,
+          payload: {spfModuleSystemId: moduleSystemId, parameterSystemId},
+          ...options,
+        },
+        session.sessionId,
+        this.manager,
+      );
+      added.push(parameterSystemId);
+    }
+    return added;
+  }
+
+  async removeCkvPolicyParams(
+    moduleSystemId: number,
+    parameterSystemIds: readonly number[],
+    options?: EditOptions,
+  ): Promise<number[]> {
+    const {session} = this.uow.getWriteContext();
+    const rows = await this.ckvPolicyFetcher.fetchForModule(
+      moduleSystemId,
+      session.sessionId,
+    );
+    const requested = new Set(parameterSystemIds);
+    const removed: number[] = [];
+    for (const row of rows) {
+      if (!requested.has(row.parameterSystemId)) continue;
+      await this.writeDeleteRow(
+        'CkvSupportedParameter',
+        row.systemId,
+        moduleSystemId,
+        session.sessionId,
+        options,
+      );
+      removed.push(row.parameterSystemId);
+    }
+    return removed;
   }
 
   async addParameterToTkv(

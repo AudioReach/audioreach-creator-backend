@@ -20,7 +20,10 @@ import {buildSubgraphWithDefaults} from '../../subgraph/build-subgraph-with-defa
 import {buildContainerWithDefaults} from '../../container/build-container-with-defaults.js';
 import {decodeCapabilityList} from '../../shared/utils/container-stack-size-codec.js';
 import {CONTAINER_PROP_ID_CAPABILITY_LIST} from '../../../../domain/entities/definitions/container/container-property-ids.js';
-import {createZeroCkv} from '../shared/kv-seed-helpers.js';
+import {
+  createZeroCkv,
+  getCalibratableParamDefinitions,
+} from '../shared/kv-seed-helpers.js';
 import type {CreateModuleCommand} from './create-module.command.js';
 import {CONFIGURATION_INCLUDES} from '../../../ports/persistence/query-services/configuration-includes.js';
 import {ContainerStackSizeService} from '../../container/services/container-stack-size.service.js';
@@ -156,13 +159,22 @@ export class CreateModuleHandler implements CommandHandler<
       // 8. Stage all rows atomically; groupId remains response correlation.
       await uow.getModuleRepository().createModule(module);
 
-      // 10. Seed zero-CKV with default calibration parameters.
-      await createZeroCkv(
+      // 10. Seed the CKV policy with every calibratable parameter
+      // (REQ-POL-CKV-08) and the zero CKV from that policy.
+      const moduleRepo = uow.getModuleRepository();
+      const policyDefs = await getCalibratableParamDefinitions(
         definition.systemId,
+        defRepo,
+      );
+      await moduleRepo.addCkvPolicyParams(
+        moduleSystemId,
+        policyDefs.map(def => def.systemId),
+      );
+      await createZeroCkv(
+        policyDefs,
         fileSystemId,
         moduleSystemId,
-        uow.getModuleRepository(),
-        defRepo,
+        moduleRepo,
         this.idGeneration,
         this.logger,
       );

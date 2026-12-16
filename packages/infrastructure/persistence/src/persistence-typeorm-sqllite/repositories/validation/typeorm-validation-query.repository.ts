@@ -27,7 +27,10 @@ import {ArcDbFileSchema} from '../../entity-schema/project-data/arc-db-file.sche
 import type {ArcDbFileRow} from '../../entity-schema/project-data/arc-db-file.schema.js';
 import {SpfModuleSchema} from '../../entity-schema/usecase-data/module/spf-module.schema.js';
 import type {SpfModuleRow} from '../../entity-schema/usecase-data/module/spf-module.schema.js';
-import type {CkvRow} from '../../entity-schema/usecase-data/module/spf-module-calibration-data.schema.js';
+import type {
+  CkvRow,
+  CkvSupportedParameterRow,
+} from '../../entity-schema/usecase-data/module/spf-module-calibration-data.schema.js';
 import type {ContainerRow} from '../../entity-schema/usecase-data/container/container.schema.js';
 import type {ContainerPropertyDataRow} from '../../entity-schema/usecase-data/container/container-property-data.js';
 import type {ContainerPropertyRow} from '../../entity-schema/definitions/container/container-property-definition.schema.js';
@@ -74,6 +77,21 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
       ckvRows.push(...rows);
     }
 
+    const policyByModule = new Map<number, number[]>();
+    for (let i = 0; i < moduleIds.length; i += CHUNK_SIZE) {
+      const chunk = moduleIds.slice(i, i + CHUNK_SIZE);
+      const rows = (await this.dataSource
+        .getRepository(ENTITY_NAMES.CkvSupportedParameter)
+        .createQueryBuilder('policy')
+        .where('policy.spfModuleSystemId IN (:...ids)', {ids: chunk})
+        .getMany()) as CkvSupportedParameterRow[];
+      for (const row of rows) {
+        const list = policyByModule.get(row.spfModuleSystemId) ?? [];
+        list.push(row.parameterSystemId);
+        policyByModule.set(row.spfModuleSystemId, list);
+      }
+    }
+
     const ckvsByModule = new Map<number, CkvRow[]>();
     for (const ckv of ckvRows) {
       const existing = ckvsByModule.get(ckv.spfModuleSystemId) ?? [];
@@ -93,6 +111,7 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
         dataPorts: [],
         controlPorts: [],
       });
+      module.setCkvSupportedParameters(policyByModule.get(row.systemId) ?? []);
       for (const ckv of ckvsByModule.get(row.systemId) ?? []) {
         module.addModuleCkv(
           new KvData({
@@ -106,6 +125,38 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
       }
       return module;
     });
+  }
+
+  async findCkvParameterSystemIdsByFile(
+    fileSystemId: number,
+  ): Promise<Map<number, number[]>> {
+    const rows: {ckvSystemId: number; parameterSystemId: number}[] =
+      await this.dataSource
+        .getRepository(ENTITY_NAMES.CkvParameterPayload)
+        .createQueryBuilder('payload')
+        .innerJoin(
+          ENTITY_NAMES.Ckv,
+          'ckv',
+          'ckv.systemId = payload.ckvSystemId',
+        )
+        .innerJoin(
+          ENTITY_NAMES.SpfModule,
+          'module',
+          'module.systemId = ckv.spfModuleSystemId',
+        )
+        .select('payload.ckvSystemId', 'ckvSystemId')
+        .addSelect('payload.parameterSystemId', 'parameterSystemId')
+        .where('module.fileSystemId = :fileSystemId', {fileSystemId})
+        .getRawMany();
+
+    const result = new Map<number, number[]>();
+    for (const row of rows) {
+      const ckvId = Number(row.ckvSystemId);
+      const list = result.get(ckvId) ?? [];
+      list.push(Number(row.parameterSystemId));
+      result.set(ckvId, list);
+    }
+    return result;
   }
 
   // TODO: add async when real DB query is implemented

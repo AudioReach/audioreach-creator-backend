@@ -366,4 +366,85 @@ describe('TypeOrm apply/discard changes services', () => {
     expect(await manager.getRepository(UseCaseSchema).count()).toBe(0);
     expect(await manager.getRepository(UsecaseGkvValuesSchema).count()).toBe(0);
   });
+
+  it('commits CkvSupportedParameter creates and deletes (REQ-POL-DB-03)', async () => {
+    const {dataSource, session} = await seedSession();
+    const manager = dataSource.manager;
+    await dataSource.query(
+      `INSERT INTO processor_definitions (system_id, processor_definition_id, name, file_system_id) VALUES (1, 1, 'proc', 10)`,
+    );
+    await dataSource.query(
+      `INSERT INTO subgraphs (system_id, name, subgraph_id, is_imported, file_system_id) VALUES (400, 'sg', 1, 0, 10)`,
+    );
+    await dataSource.query(
+      `INSERT INTO containers (system_id, container_id, file_system_id) VALUES (300, 1, 10)`,
+    );
+    await dataSource.query(
+      `INSERT INTO spf_module_definitions (system_id, module_definition_id, name, stack_size, file_system_id, is_loaded_at_bootup, processor_system_id) VALUES (200, 1, 'def', 0, 10, 0, 1)`,
+    );
+    for (const [systemId, paramId] of [
+      [201, 1],
+      [202, 2],
+    ]) {
+      await dataSource.query(
+        `INSERT INTO spf_module_parameter_definitions (system_id, param_id, name, max_size, pid_type, is_persistent, elements_structure, is_read_only, spf_module_definition_system_id) VALUES (?, ?, 'p', 64, 'TYPE_A', 1, '[]', 0, 200)`,
+        [systemId, paramId],
+      );
+    }
+    await dataSource.query(
+      `INSERT INTO nodes (system_id, type, parent_id, file_system_id) VALUES (50, 'module', NULL, 10)`,
+    );
+    await dataSource.query(
+      `INSERT INTO spf_modules (system_id, instance_id, alias, definition_system_id, container_system_id, subgraph_system_id, file_system_id) VALUES (50, 1, 'mod', 200, 300, 400, 10)`,
+    );
+    await dataSource.query(
+      `INSERT INTO ckv_supported_parameter (system_id, spf_module_system_id, parameter_system_id) VALUES (60, 50, 201)`,
+    );
+    const staged = {
+      sessionId: session.sessionId,
+      aggregateId: 50,
+      targetTable: ENTITY_NAMES.CkvSupportedParameter,
+      source: SOURCE.Manual,
+      changeStatus: CHANGE_STATUS.Staged,
+      linkedEntityGroupId: null,
+    };
+    await manager.getRepository(EditActionSchema).insert([
+      {
+        ...staged,
+        targetSystemId: 61,
+        operation: CHANGE_OPERATION.Create,
+        fieldPath: '$',
+        newValue: {spfModuleSystemId: 50, parameterSystemId: 202},
+      },
+      {
+        ...staged,
+        targetSystemId: 60,
+        operation: CHANGE_OPERATION.Delete,
+        fieldPath: null,
+        newValue: {},
+      },
+    ]);
+
+    await new TypeOrmApplyChangesService(
+      {
+        session: {
+          sessionId: session.sessionId,
+          mode: SESSION_MODE.Designer,
+          fileSystemId: 10,
+          projectId: '1',
+        },
+        groupId: 'apply-group',
+      },
+      manager,
+      new EditActionsQueryService(manager),
+      new ApplyEditActionReducer(manager),
+      new TypeOrmSessionRepository(manager),
+    ).apply();
+
+    expect(
+      await dataSource.query(
+        `SELECT system_id AS systemId, spf_module_system_id AS moduleId, parameter_system_id AS paramId FROM ckv_supported_parameter`,
+      ),
+    ).toEqual([{systemId: 61, moduleId: 50, paramId: 202}]);
+  });
 });

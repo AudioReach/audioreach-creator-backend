@@ -72,6 +72,7 @@ function makeServices(
     projectQueryService: {getFileIdByProjectId: getFileId},
     validationQueryService: {
       findModulesByFile: jest.fn().mockResolvedValue(modules),
+      findCkvParameterSystemIdsByFile: jest.fn().mockResolvedValue(new Map()),
       findUsecasesByFile: jest.fn().mockResolvedValue([]),
       findSubgraphsByFile: jest.fn().mockResolvedValue([]),
       findDataLinksByFile: jest.fn().mockResolvedValue([]),

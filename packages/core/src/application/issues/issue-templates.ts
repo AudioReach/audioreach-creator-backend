@@ -269,6 +269,32 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
     `${impacted(issue, 'A module')} has a zero-key CKV entry alongside ` +
     `${issue.params.nonZeroCount} non-zero CKV entries.`,
 
+  [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: issue => {
+    const {ckv, missingParameters, extraParameters} = issue.relatedEntities;
+    const missing = missingParameters.length;
+    const extra = extraParameters?.length ?? 0;
+    const listName =
+      missing > 0 ? 'that list' : "the module's CKV parameter list";
+    const problems: string[] = [];
+    if (missing > 0) {
+      problems.push(
+        `is missing ${missing} parameter(s) of the module's CKV parameter list`,
+      );
+    }
+    if (extra > 0) {
+      problems.push(`carries ${extra} parameter(s) outside ${listName}`);
+    }
+    const detail =
+      problems.length > 0
+        ? problems.join(' and ')
+        : 'has a different parameter set';
+    // The CKV's display name already names its module.
+    return (
+      `${name(ckv)} ${detail}. ` +
+      'Every CKV of a module must carry the same parameters.'
+    );
+  },
+
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: issue =>
     `${impacted(issue, 'A container')} is missing the required ` +
     `${name(issue.relatedEntities.property)}.`,
@@ -300,5 +326,9 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
   [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: {
     REMOVE_ZERO_CKV: ({relatedEntities: {module}}) =>
       `Remove the zero-key CKV entry from ${name(module)}.`,
+  },
+  [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: {
+    ADD_MISSING_PARAMETERS: ({relatedEntities: {module}}) =>
+      `Add the missing parameters to the CKVs of ${name(module)}.`,
   },
 };

@@ -59,6 +59,7 @@ function makeMockQueryRepo(
 ): ValidationQueryRepository {
   return {
     findModulesByFile: jest.fn().mockResolvedValue([]),
+    findCkvParameterSystemIdsByFile: jest.fn().mockResolvedValue(new Map()),
     findUsecasesByFile: jest.fn().mockResolvedValue([]),
     findSubgraphsByFile: jest.fn().mockResolvedValue([]),
     findDataLinksByFile: jest.fn().mockResolvedValue([]),

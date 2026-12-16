@@ -537,3 +537,103 @@ describe('SpfModuleInserter — CKV insertion', () => {
     expect(valueRows).toHaveLength(1001);
   });
 });
+
+describe('SpfModuleInserter — CKV policy insertion (REQ-POL-UP-04)', () => {
+  let dataSource: DataSource;
+  let manager: EntityManager;
+  let inserter: SpfModuleInserter;
+
+  beforeAll(async () => {
+    await setupIntegrationTest();
+    dataSource = getTestDataSource();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationTest();
+  });
+
+  beforeEach(async () => {
+    await setupEachTest();
+    manager = dataSource.manager;
+    await createFkDependencies(manager);
+    inserter = new SpfModuleInserter(manager, makeIdGenerator());
+  });
+
+  async function policyRows(
+    moduleSystemId: number,
+  ): Promise<{system_id: number; parameter_system_id: number}[]> {
+    return dataSource.query(
+      `SELECT system_id, parameter_system_id FROM ckv_supported_parameter
+       WHERE spf_module_system_id = ? ORDER BY parameter_system_id`,
+      [moduleSystemId],
+    );
+  }
+
+  it('inserts one ckv_supported_parameter row per policy parameter', async () => {
+    await createParameterDefinitions(manager, [60_001, 60_002]);
+    const module = buildModule(1100, [{id: 300, values: [VALUE_DEF_ID_1]}]);
+    module.setCkvSupportedParameters([60_002, 60_001]);
+
+    const result = await inserter.insert([module]);
+
+    expect(result.ok).toBe(true);
+    const rows = await policyRows(1100);
+    expect(rows.map(r => r.parameter_system_id)).toEqual([60_001, 60_002]);
+    expect(rows.every(r => r.system_id > 9000)).toBe(true);
+  });
+
+  it('inserts no rows for a module with an empty policy (REQ-POL-UP-03)', async () => {
+    const module = buildModule(1101, []);
+
+    const result = await inserter.insert([module]);
+
+    expect(result.ok).toBe(true);
+    expect(await policyRows(1101)).toHaveLength(0);
+  });
+
+  it('skips policy rows of a module whose spf_modules row failed', async () => {
+    await createParameterDefinitions(manager, [60_011]);
+    const good = buildModule(1102, []);
+    good.setCkvSupportedParameters([60_011]);
+    // A definition FK that does not exist makes the spf_modules row fail.
+    const bad = new SpfModule({
+      systemId: 1103,
+      naturalId: 11030,
+      definitionSystemId: 99_999,
+      containerSystemId: CONTAINER_ID,
+      subgraphSystemId: SUBGRAPH_ID,
+      fileSystemId: FILE_ID,
+      dataPorts: [],
+      controlPorts: [],
+    });
+    bad.setCkvSupportedParameters([60_011]);
+
+    const result = await inserter.insert([good, bad]);
+
+    expect(result.ok).toBe(false);
+    expect(await policyRows(1102)).toHaveLength(1);
+    expect(await policyRows(1103)).toHaveLength(0);
+  });
+
+  it('reports a failed policy row and keeps the module and its other rows', async () => {
+    await createParameterDefinitions(manager, [60_021]);
+    const NON_EXISTENT_PARAMETER_ID = 99_997;
+    const module = buildModule(1104, [{id: 310, values: [VALUE_DEF_ID_1]}]);
+    module.setCkvSupportedParameters([60_021, NON_EXISTENT_PARAMETER_ID]);
+
+    const result = await inserter.insert([module]);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.map(e => e.details).join('\n')).toContain(
+        'CKV Supported Parameter',
+      );
+    }
+    expect((await policyRows(1104)).map(r => r.parameter_system_id)).toEqual([
+      60_021,
+    ]);
+    expect(
+      await dataSource.query(`SELECT * FROM ckv WHERE system_id = 310`),
+    ).toHaveLength(1);
+  });
+});

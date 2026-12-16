@@ -11,7 +11,7 @@ import {KvData} from '../../../../domain/entities/common/entities/kv-data.js';
 import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {AddCkvsCommand} from './add-ckvs.command.js';
 import type {AddCkvsResult} from './add-ckvs-result.js';
-import {getParamDefinitionsForKv} from '../shared/kv-seed-helpers.js';
+import {resolveCkvSeedParams} from '../shared/kv-seed-helpers.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 import {buildDefaultPayloads} from '../../shared/build-default-payloads.js';
 
@@ -39,18 +39,6 @@ export class AddCkvsHandler implements CommandHandler<
       ),
     );
 
-    // Determine parameter list (REQ-PARAMLIST-01/02)
-    // TODO: cache this in db and gather it.
-    const firstCkv = existingCkvs[0];
-    const paramDefs = await getParamDefinitionsForKv(
-      spfModule.definitionSystemId,
-      firstCkv?.systemId,
-      defRepo,
-      systemId =>
-        moduleRepo.getCkvPayloadEntries(command.spfModuleSystemId, systemId),
-      'CKV',
-    );
-
     const zeroCkv =
       existingCkvs.find(c => c.valueDefinitionSystemIds.length === 0) ?? null;
 
@@ -58,6 +46,15 @@ export class AddCkvsHandler implements CommandHandler<
       const addedCkvSystemIds: number[] = [];
       const issues: LegacyIssue[] = [];
       let removedZeroCkvSystemId: number | undefined;
+
+      // Seed from the module's CKV policy; stages the policy on first CKV
+      // (REQ-POL-CKV-01/02).
+      const paramDefs = await resolveCkvSeedParams(
+        command.spfModuleSystemId,
+        spfModule.definitionSystemId,
+        moduleRepo,
+        defRepo,
+      );
 
       if (zeroCkv) {
         await moduleRepo.deleteCkv(zeroCkv.systemId, command.spfModuleSystemId);

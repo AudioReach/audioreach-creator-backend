@@ -304,6 +304,22 @@ export interface IssueContextMap {
     {nonZeroCount: number},
     {REMOVE_ZERO_CKV: Context<{module: EntityRef<'SpfModule'>}>}
   >;
+  /**
+   * `impactedEntity`: the module. `ckv`: the CKV whose parameter set differs
+   * from the module's CKV policy. `missingParameters`: policy parameters the
+   * CKV has no payload for. `extraParameters`: parameters the CKV carries that
+   * are not in the policy (SaveFile rule only; drift). The fix option adds the
+   * missing parameters and names the module again in `module`.
+   */
+  [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: CodeContext<
+    {
+      ckv: EntityRef<'Ckv'>;
+      missingParameters: readonly EntityRef<'SpfModuleParameterDefinition'>[];
+      extraParameters?: readonly EntityRef<'SpfModuleParameterDefinition'>[];
+    },
+    NoContext,
+    {ADD_MISSING_PARAMETERS: Context<{module: EntityRef<'SpfModule'>}>}
+  >;
   /** The container has no data row for a required property definition. */
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
   /** The container's payload for the property does not parse. */

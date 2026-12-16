@@ -31,4 +31,15 @@ describe('FixCommandDispatcher', () => {
 
     expect(command.constructor.name).toBe('RemoveCkvsCommand');
   });
+
+  it('create builds AddCkvParametersCommand for the ARC-MOD-006 fix', () => {
+    const dispatcher = new FixCommandDispatcher();
+
+    const command = dispatcher.create('AddCkvParametersCommand', {
+      spfModuleSystemId: '1',
+      parameterSystemIds: ['101'],
+    });
+
+    expect(command.constructor.name).toBe('AddCkvParametersCommand');
+  });
 });

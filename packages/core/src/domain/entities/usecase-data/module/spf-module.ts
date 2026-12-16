@@ -44,6 +44,7 @@ export interface SpfModuleInit {
 export class SpfModule extends Node implements SpfModuleBase {
   private readonly tagIds = new Set<string>();
   private readonly ckvCollection = new CkvCollection();
+  private ckvPolicy: readonly number[] = [];
 
   readonly naturalId: number;
   readonly definitionSystemId: number;
@@ -54,6 +55,19 @@ export class SpfModule extends Node implements SpfModuleBase {
 
   get ckvs(): readonly KvData[] {
     return this.ckvCollection.ckvs;
+  }
+
+  /**
+   * CKV policy: calibratable parameter definition systemIds every CKV of this
+   * module carries (REQ-POL-DB-01). Set by upload builders only; runtime
+   * writes go through ModuleRepository edit actions.
+   */
+  get ckvSupportedParameterSystemIds(): readonly number[] {
+    return this.ckvPolicy;
+  }
+
+  setCkvSupportedParameters(parameterSystemIds: readonly number[]): void {
+    this.ckvPolicy = [...new Set(parameterSystemIds)].sort((a, b) => a - b);
   }
 
   constructor(init: SpfModuleInit) {

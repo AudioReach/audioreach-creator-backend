@@ -72,6 +72,110 @@ describe('validation rule templates', () => {
     });
   });
 
+  describe('ARC-MOD-006', () => {
+    const CKV: EntityRef<'Ckv'> = {
+      entityType: 'Ckv',
+      systemId: 0x11,
+      identity: {
+        module: MODULE,
+        values: [
+          {
+            key: {name: 'SampleRate', naturalId: 0xa},
+            value: {name: '48k', naturalId: 0x1},
+          },
+        ],
+      },
+    };
+    const ZERO_CKV: EntityRef<'Ckv'> = {
+      entityType: 'Ckv',
+      systemId: 0x12,
+      identity: {module: MODULE, values: []},
+    };
+    const param = (
+      systemId: number,
+    ): EntityRef<'SpfModuleParameterDefinition'> => ({
+      entityType: 'SpfModuleParameterDefinition',
+      systemId,
+      identity: {name: `p${systemId}`, naturalId: systemId},
+    });
+    const fact = (
+      ckv: EntityRef<'Ckv'>,
+      missing: number[],
+      extra?: number[],
+    ): IssueFact => ({
+      code: ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON,
+      severity: IssueSeverity.Warning,
+      category: IssueCategory.NonBlocking,
+      impactedEntity: MODULE,
+      relatedEntities: {
+        ckv,
+        missingParameters: missing.map(param),
+        ...(extra ? {extraParameters: extra.map(param)} : {}),
+      },
+      fixOptions:
+        missing.length > 0
+          ? [
+              {
+                id: 'add-missing-parameters',
+                kind: 'ADD_MISSING_PARAMETERS',
+                commandType: FIX_COMMAND_TYPE.AddCkvParameters,
+                commandPayload: {
+                  spfModuleSystemId: '80',
+                  parameterSystemIds: missing.map(String),
+                },
+                requiredClientInputs: [],
+                relatedEntities: {module: MODULE},
+              },
+            ]
+          : [],
+    });
+
+    it('names the CKV by key:value pairs and counts the missing parameters', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact(CKV, [1, 2])]);
+      expect(issue.message).toBe(
+        "CKV [SampleRate:48k] of Module 'mic-proc' (0x00004001) is missing " +
+          "2 parameter(s) of the module's CKV parameter list. " +
+          'Every CKV of a module must carry the same parameters.',
+      );
+    });
+
+    it('names a zero CKV with empty brackets', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact(ZERO_CKV, [1])]);
+      expect(issue.message).toMatch(
+        /^CKV \[\] of Module 'mic-proc' \(0x00004001\) is missing 1 parameter\(s\)/,
+      );
+    });
+
+    it('reports extra parameters alone', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact(CKV, [], [3])]);
+      expect(issue.message).toBe(
+        "CKV [SampleRate:48k] of Module 'mic-proc' (0x00004001) carries " +
+          "1 parameter(s) outside the module's CKV parameter list. " +
+          'Every CKV of a module must carry the same parameters.',
+      );
+      expect(issue.fixOptions ?? []).toEqual([]);
+    });
+
+    it('reports missing and extra parameters together', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([
+        fact(CKV, [1], [3, 4]),
+      ]);
+      expect(issue.message).toBe(
+        "CKV [SampleRate:48k] of Module 'mic-proc' (0x00004001) is missing " +
+          "1 parameter(s) of the module's CKV parameter list and carries " +
+          '2 parameter(s) outside that list. ' +
+          'Every CKV of a module must carry the same parameters.',
+      );
+    });
+
+    it('names the module in the add fix option', () => {
+      const [issue] = IssueRenderer.renderWithoutReads([fact(CKV, [1])]);
+      expect(issue.fixOptions?.map(option => option.description)).toEqual([
+        "Add the missing parameters to the CKVs of Module 'mic-proc' (0x00004001).",
+      ]);
+    });
+  });
+
   describe('ARC-CON-001', () => {
     it('names the container and the missing property', () => {
       const [issue] = IssueRenderer.renderWithoutReads([

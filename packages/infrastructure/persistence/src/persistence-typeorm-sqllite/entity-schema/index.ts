@@ -47,6 +47,7 @@ import {
   CkvSchema,
   CkvParameterPayloadRowSchema,
   CkvValuesSchema,
+  CkvSupportedParameterSchema,
 } from './usecase-data/module/spf-module-calibration-data.schema.js';
 import {SpfModulePropertiesDataSchema} from './usecase-data/module/spf-module-properties-data.js';
 import {
@@ -212,11 +213,13 @@ export type {
   CkvRow,
   CkvParameterPayloadRow,
   CkvValuesRow,
+  CkvSupportedParameterRow,
 } from './usecase-data/module/spf-module-calibration-data.schema.js';
 export {
   CkvSchema,
   CkvParameterPayloadRowSchema,
   CkvValuesSchema,
+  CkvSupportedParameterSchema,
 } from './usecase-data/module/spf-module-calibration-data.schema.js';
 export type {SpfModulePropertiesDataRow} from './usecase-data/module/spf-module-properties-data.js';
 export {SpfModulePropertiesDataSchema} from './usecase-data/module/spf-module-properties-data.js';
@@ -405,6 +408,7 @@ export function getAllEntitySchemas(
     CkvSchema(blobConverter), // Factory with blob converter
     CkvParameterPayloadRowSchema(blobConverter), // Factory with blob converter
     CkvValuesSchema,
+    CkvSupportedParameterSchema,
     SpfModulePropertiesDataSchema(blobConverter), // Factory with blob converter
     ModuleTagIdMapSchema,
     TkvSchema(blobConverter), // Factory with blob converter

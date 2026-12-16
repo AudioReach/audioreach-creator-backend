@@ -14,68 +14,101 @@ import type {Logger} from '../../../../shared/types/logger.interface.js';
 import {buildDefaultPayloads} from '../../shared/build-default-payloads.js';
 
 /**
- * Determines which parameter definitions a new CKV/TKV should be seeded
- * with: all Calibration-policy definitions when no key-value entity exists
- * yet, otherwise the exact parameter set inherited from one existing entity
- * (so every CKV/TKV of the same module/tag stays payload-aligned).
+ * A parameter is calibratable when its definition tool policy includes
+ * CALIBRATION (REQ-POL-XC-02). `ModuleParameterDefinition.toolPolicy`
+ * already prefers CALIBRATION when it is one of the definition's policies.
  */
-export async function getParamDefinitionsForKv(
+export function isCalibratable(def: ModuleParameterDefinition): boolean {
+  return def.toolPolicy === TOOL_POLICY.Calibration;
+}
+
+/** All calibratable parameter definitions of a module definition. */
+export async function getCalibratableParamDefinitions(
   definitionSystemId: number,
-  inheritFromSystemId: number | undefined,
   defRepo: ModuleDefinitionRepository,
-  getParameterDefinitionSystemIds: (systemId: number) => Promise<number[]>,
-  entityLabel: string,
 ): Promise<ModuleParameterDefinition[]> {
-  if (inheritFromSystemId === undefined) {
-    const allDefs = await defRepo.getParameterDefinitions(definitionSystemId);
-    return allDefs.filter(def => def.toolPolicy === TOOL_POLICY.Calibration);
-  }
+  const allDefs = await defRepo.getParameterDefinitions(definitionSystemId);
+  return allDefs.filter(def => isCalibratable(def));
+}
 
-  const parameterSystemIds =
-    await getParameterDefinitionSystemIds(inheritFromSystemId);
-  if (parameterSystemIds.length === 0) return [];
-
+/**
+ * Parameter definitions of the module's overlaid CKV policy.
+ * Throws when a policy parameter has no definition (data corruption).
+ */
+export async function getCkvPolicyParamDefinitions(
+  moduleSystemId: number,
+  definitionSystemId: number,
+  moduleRepo: ModuleRepository,
+  defRepo: ModuleDefinitionRepository,
+): Promise<ModuleParameterDefinition[]> {
+  const policy = await moduleRepo.getCkvPolicy(moduleSystemId);
+  if (policy.length === 0) return [];
   const definitions = await defRepo.getParameterDefinitions(
     definitionSystemId,
-    parameterSystemIds,
+    policy,
   );
   const foundIds = new Set(definitions.map(definition => definition.systemId));
-  const missingIds = [...new Set(parameterSystemIds)].filter(
-    systemId => !foundIds.has(systemId),
-  );
+  const missingIds = [...new Set(policy)].filter(id => !foundIds.has(id));
   if (missingIds.length > 0) {
     throw new Error(
-      `Parameter definitions missing for inherited ${entityLabel} payloads: ${missingIds.join(', ')}`,
+      `Parameter definitions missing for CKV policy of module ${moduleSystemId}: ${missingIds.join(', ')}`,
     );
   }
   return definitions;
 }
 
 /**
- * Creates a zero-CKV (valueDefinitionSystemIds: []) seeded with all
- * Calibration-policy parameters for the module definition. Called when all
- * non-zero CKVs are removed so the module always has at least one CKV.
+ * Determines which parameter definitions a new CKV is seeded with
+ * (REQ-POL-CKV-01/02): the module's CKV policy, or — when the policy is
+ * empty — every calibratable parameter, which is then staged as the policy.
+ * Must be called inside the handler's transaction.
+ */
+export async function resolveCkvSeedParams(
+  moduleSystemId: number,
+  definitionSystemId: number,
+  moduleRepo: ModuleRepository,
+  defRepo: ModuleDefinitionRepository,
+): Promise<ModuleParameterDefinition[]> {
+  const policyDefs = await getCkvPolicyParamDefinitions(
+    moduleSystemId,
+    definitionSystemId,
+    moduleRepo,
+    defRepo,
+  );
+  if (policyDefs.length > 0) return policyDefs;
+  const calibratable = await getCalibratableParamDefinitions(
+    definitionSystemId,
+    defRepo,
+  );
+  if (calibratable.length > 0) {
+    await moduleRepo.addCkvPolicyParams(
+      moduleSystemId,
+      calibratable.map(def => def.systemId),
+    );
+  }
+  return calibratable;
+}
+
+/**
+ * Creates a zero-CKV (valueDefinitionSystemIds: []) seeded with the given
+ * parameter definitions — normally the module's CKV policy (REQ-POL-CKV-03).
+ * An empty list creates a zero CKV without payloads.
  */
 export async function createZeroCkv(
-  definitionSystemId: number,
+  paramDefs: readonly ModuleParameterDefinition[],
   fileSystemId: number,
   moduleSystemId: number,
   moduleRepo: ModuleRepository,
-  defRepo: ModuleDefinitionRepository,
   idGeneration: IdGenerationPort,
   logger?: Logger,
 ): Promise<number> {
-  const allDefs = await defRepo.getParameterDefinitions(definitionSystemId);
-  const calibrationDefs = allDefs.filter(
-    d => d.toolPolicy === TOOL_POLICY.Calibration,
-  );
   const zeroCkvSystemId = await idGeneration.getNextId(fileSystemId);
   const kvData = new KvData({
     systemId: zeroCkvSystemId,
     valueDefinitionSystemIds: [],
     uiPersistence: null,
   });
-  buildDefaultPayloads(kvData, calibrationDefs, logger);
+  buildDefaultPayloads(kvData, paramDefs, logger);
   await moduleRepo.createCkv(kvData, moduleSystemId);
   return zeroCkvSystemId;
 }

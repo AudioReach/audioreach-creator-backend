@@ -299,6 +299,28 @@ export const IssueFactory = {
     };
   },
 
+  paramNotCalibratable(
+    paramSystemId: number,
+    paramName?: string,
+    paramId?: number,
+  ): LegacyIssue {
+    const idSuffix =
+      paramId === undefined ? '' : ` (0x${paramId.toString(16)})`;
+    const label = paramName
+      ? `'${paramName}'${idSuffix}`
+      : String(paramSystemId);
+    return {
+      code: ISSUE_CODE.PARAM_NOT_CALIBRATABLE,
+      message: `Parameter ${label} does not support the CALIBRATION tool policy and cannot be added to CKVs`,
+      severity: IssueSeverity.Error,
+      impactedEntity: {
+        entityType: ENTITY_TYPE.SpfModuleParameterDefinition,
+        systemId: paramSystemId,
+        ...(paramName && {displayName: paramName}),
+      },
+    };
+  },
+
   paramSerializationFailed(paramSystemId: number, error: string): LegacyIssue {
     return {
       code: ISSUE_CODE.PARAM_SERIALIZATION_FAILED,

@@ -1,5 +1,7 @@
 # Requirements: Module CKV/TKV Write APIs
 
+> **Updated by:** [requirements-ckv-tkv-tool-policy.md](requirements-ckv-tkv-tool-policy.md). REQ-PARAMLIST-01/02, REQ-RCK-04, REQ-ACP-02, REQ-DCP-02/03 and REQ-DTP-03 are superseded. See its *Superseded requirements* table.
+
 ## Scope
 
 These requirements cover the 10 write endpoints in `SpfModuleController` that are currently `NotImplementedException` placeholders:

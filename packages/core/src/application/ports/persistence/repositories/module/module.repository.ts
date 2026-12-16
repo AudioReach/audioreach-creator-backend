@@ -307,6 +307,31 @@ export interface ModuleRepository
     options?: EditOptions,
   ): Promise<void>;
 
+  // ── CKV policy (module-level supported parameters) ───────────────────────
+  /**
+   * Overlaid CKV policy of a module instance: the parameter definition
+   * systemIds every CKV of the module supports.
+   */
+  getCkvPolicy(moduleSystemId: number): Promise<number[]>;
+  /**
+   * Stages CKV policy rows for parameters not yet in the policy.
+   * Returns the parameter systemIds actually added.
+   */
+  addCkvPolicyParams(
+    moduleSystemId: number,
+    parameterSystemIds: readonly number[],
+    options?: EditOptions,
+  ): Promise<number[]>;
+  /**
+   * Stages deletion of CKV policy rows. Parameters not in the policy are
+   * ignored. Returns the parameter systemIds actually removed.
+   */
+  removeCkvPolicyParams(
+    moduleSystemId: number,
+    parameterSystemIds: readonly number[],
+    options?: EditOptions,
+  ): Promise<number[]>;
+
   // ── TKV parameter payload management ─────────────────────────────────────
   addParameterToTkv(
     tkvSystemId: number,

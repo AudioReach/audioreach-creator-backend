@@ -51,6 +51,7 @@ import {PortOverlayFetcher} from '../fetchers/port-overlay-fetcher.js';
 import {IntentFetcher} from '../fetchers/intent-fetcher.js';
 import {CkvParameterPayloadFetcher} from '../fetchers/ckv-parameter-payload-fetcher.js';
 import {CkvOverlayFetcher} from '../fetchers/ckv-overlay-fetcher.js';
+import {CkvSupportedParameterFetcher} from '../fetchers/ckv-supported-parameter-fetcher.js';
 import {TkvParameterPayloadFetcher} from '../fetchers/tkv-parameter-payload-fetcher.js';
 import {TkvOverlayFetcher} from '../fetchers/tkv-overlay-fetcher.js';
 import {SpfModuleOverlayFetcher} from '../fetchers/spf-module-overlay-fetcher.js';
@@ -180,6 +181,11 @@ export class DbQueryServices implements QueryServices {
       spfModuleParamDefinitionFetcher,
       this.keyValueDefQueryService,
       this.tagDefinitionQueryService,
+      new CkvSupportedParameterFetcher(
+        dataSource.manager,
+        editActionsQueryService,
+      ),
+      editActionsQueryService,
     );
 
     this.spfModuleQueryService = new DbSpfModuleQueryService(

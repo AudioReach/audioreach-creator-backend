@@ -18,7 +18,6 @@ import {
   HttpStatus,
   UseInterceptors,
   BadRequestException,
-  NotImplementedException,
   InternalServerErrorException,
   UseGuards,
 } from '@nestjs/common';
@@ -60,6 +59,8 @@ import {
   type UpdateTkvCalDataResult,
   SpfModulesQuery as SpfModuleQuery,
   GetCkvCalibrationDataQuery,
+  GetCkvParametersQuery,
+  GetTkvParametersQuery,
   GetTkvCalibrationDataQuery,
   GetDataLinksByModuleQuery,
   GetControlLinksByModuleQuery,
@@ -1438,13 +1439,18 @@ export class SpfModuleController extends BaseController {
     ],
   })
   async getCkvParameters(
-    @Param('projectId') _projectId: string,
-    @Param('spfModuleSystemId') _spfModuleSystemId: string,
+    @Param('projectId') projectId: string,
+    @Param('spfModuleSystemId') spfModuleSystemId: string,
+    @ClientId() clientId: string,
   ): Promise<ApiResult<CkvParametersResponseDto>> {
-    await Promise.resolve();
-    throw new NotImplementedException(
-      'Get CKV parameters is not implemented yet.',
+    const query = new GetCkvParametersQuery(
+      projectId,
+      spfModuleSystemId,
+      clientId,
     );
+    const result =
+      await this.queryBus.execute<Result<CkvParametersResponseDto>>(query);
+    return toApiResult(result);
   }
 
   /**
@@ -1586,13 +1592,18 @@ export class SpfModuleController extends BaseController {
     ],
   })
   async getTkvParameters(
-    @Param('projectId') _projectId: string,
-    @Param('spfModuleSystemId') _spfModuleSystemId: string,
+    @Param('projectId') projectId: string,
+    @Param('spfModuleSystemId') spfModuleSystemId: string,
+    @ClientId() clientId: string,
   ): Promise<ApiResult<TkvParametersResponseDto>> {
-    await Promise.resolve();
-    throw new NotImplementedException(
-      'Get TKV parameters is not implemented yet.',
+    const query = new GetTkvParametersQuery(
+      projectId,
+      spfModuleSystemId,
+      clientId,
     );
+    const result =
+      await this.queryBus.execute<Result<TkvParametersResponseDto>>(query);
+    return toApiResult(result);
   }
 
   /**
@@ -1724,6 +1735,7 @@ export class SpfModuleController extends BaseController {
         tkvSystemId: String(update.tkvSystemId),
         removedParameterSystemIds: update.removedParameterSystemIds.map(String),
       })),
+      removedTkvSystemIds: data.removedTkvSystemIds.map(String),
     }));
   }
 

@@ -8,11 +8,18 @@ import type {IdGenerationPort} from '../../../ports/id-generation/id-generation.
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import {Result} from '../../../shared/result/result.js';
 import type {RemoveCkvParametersCommand} from './remove-ckv-parameters.command.js';
-import {createZeroCkv} from '../shared/kv-seed-helpers.js';
-import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
+import {
+  createZeroCkv,
+  getCkvPolicyParamDefinitions,
+} from '../shared/kv-seed-helpers.js';
+import {
+  getModuleWriteContext,
+  type ModuleWriteContext,
+} from '../shared/module-handler-helpers.js';
 import type {
   CkvSummary,
   CkvPayloadEntry,
+  ModuleRepository,
 } from '../../../ports/persistence/repositories/module/module.repository.js';
 
 export interface RemoveCkvParametersResult {
@@ -35,8 +42,11 @@ export class RemoveCkvParametersHandler implements CommandHandler<
   async handle(
     command: RemoveCkvParametersCommand,
   ): Promise<Result<RemoveCkvParametersResult>> {
-    const {groupId, transact, fileSystemId, moduleRepo, defRepo, spfModule} =
-      await getModuleWriteContext(this.uow, command.spfModuleSystemId);
+    const ctx = await getModuleWriteContext(
+      this.uow,
+      command.spfModuleSystemId,
+    );
+    const {groupId, transact, fileSystemId, moduleRepo} = ctx;
 
     const allCkvs = await moduleRepo.getAllCkvsForModule(
       command.spfModuleSystemId,
@@ -48,64 +58,38 @@ export class RemoveCkvParametersHandler implements CommandHandler<
     );
 
     return transact(async () => {
-      const removedParameterSystemIds: number[] = [];
-      const removedCkvSystemIds: number[] = [];
       const affectedCkvSystemIds: number[] = [];
+      const parameterSystemIds = [...new Set(command.parameterSystemIds)];
 
-      await this.removeParametersFromCkvs(
-        command,
+      // REQ-POL-CKV-06: remove from the CKV policy and from every CKV,
+      // zero CKV included.
+      const removedFromPolicy = await moduleRepo.removeCkvPolicyParams(
+        command.spfModuleSystemId,
+        parameterSystemIds,
+      );
+      const removedFromPayloads = await this.removeParametersFromCkvs(
+        parameterSystemIds,
+        command.spfModuleSystemId,
         allCkvs,
         payloads,
         affectedCkvSystemIds,
         moduleRepo,
-        removedParameterSystemIds,
+      );
+      const removedSet = new Set([
+        ...removedFromPolicy,
+        ...removedFromPayloads,
+      ]);
+      const removedParameterSystemIds = parameterSystemIds.filter(id =>
+        removedSet.has(id),
       );
 
-      // Query post-deletion payload counts for the affected CKVs to detect collapse.
-      const affectedSet = [...new Set(affectedCkvSystemIds)];
-      const countByCkv = await moduleRepo.getCkvPayloadCountByCkvs(
-        affectedSet,
+      const remainingPolicy = await moduleRepo.getCkvPolicy(
         command.spfModuleSystemId,
       );
-
-      for (const ckvId of affectedSet) {
-        const count = countByCkv.get(ckvId) ?? 0;
-        const ckv = allCkvs.find(c => c.systemId === ckvId);
-        if (!ckv || ckv.valueDefinitionSystemIds.length === 0) continue;
-        if (count <= 0) {
-          await moduleRepo.deleteCkv(ckvId, command.spfModuleSystemId);
-          removedCkvSystemIds.push(ckvId);
-        }
-      }
-
-      const remainingNonZero = allCkvs.filter(
-        c =>
-          c.valueDefinitionSystemIds.length > 0 &&
-          !removedCkvSystemIds.includes(c.systemId),
-      );
-      const zeroCkvRemains = allCkvs.some(
-        c =>
-          c.valueDefinitionSystemIds.length === 0 &&
-          !removedCkvSystemIds.includes(c.systemId),
-      );
-      if (
-        removedCkvSystemIds.length > 0 &&
-        remainingNonZero.length === 0 &&
-        !zeroCkvRemains
-      ) {
-        // REQ-DCP-03 → REQ-RCK-04 → REQ-PARAMLIST-02: seed the restored zero CKV
-        // with ALL parameters whose toolPolicy includes CALIBRATION, without
-        // excluding the parameters that were just removed from CKV support.
-        await createZeroCkv(
-          spfModule.definitionSystemId,
-          fileSystemId,
-          command.spfModuleSystemId,
-          moduleRepo,
-          defRepo,
-          this.idGeneration,
-          this.logger,
-        );
-      }
+      const removedCkvSystemIds =
+        removedFromPolicy.length > 0 && remainingPolicy.length === 0
+          ? await this.deleteAllCkvs(ctx, allCkvs)
+          : await this.deleteEmptiedCkvs(ctx, allCkvs, affectedCkvSystemIds);
 
       const removedCkvIds = new Set(removedCkvSystemIds);
       return Result.ok({
@@ -119,20 +103,88 @@ export class RemoveCkvParametersHandler implements CommandHandler<
     });
   }
 
+  /**
+   * REQ-POL-CKV-07: the policy is now empty, so the module keeps no CKV.
+   * Deletes every CKV, the zero CKV included (consistent with REQ-POL-UP-03).
+   * A later POST ckv-parameters recreates the zero CKV (REQ-POL-CKV-05).
+   * Returns the deleted CKV ids.
+   */
+  private async deleteAllCkvs(
+    ctx: ModuleWriteContext,
+    allCkvs: readonly CkvSummary[],
+  ): Promise<number[]> {
+    const removed: number[] = [];
+    for (const ckv of allCkvs) {
+      await ctx.moduleRepo.deleteCkv(ckv.systemId, ctx.spfModule.systemId);
+      removed.push(ckv.systemId);
+    }
+    return removed;
+  }
+
+  /**
+   * The policy is still non-empty, so a keyed CKV can only become empty
+   * through pre-existing drift. Deletes such CKVs (REQ-DCP-03) and restores
+   * the zero CKV from the policy when no CKV is left. Returns the deleted
+   * CKV ids.
+   */
+  private async deleteEmptiedCkvs(
+    ctx: ModuleWriteContext,
+    allCkvs: readonly CkvSummary[],
+    affectedCkvSystemIds: readonly number[],
+  ): Promise<number[]> {
+    const {moduleRepo, defRepo, fileSystemId, spfModule} = ctx;
+    const keyedCkvs = allCkvs.filter(
+      c => c.valueDefinitionSystemIds.length > 0,
+    );
+    const hasZeroCkv = keyedCkvs.length < allCkvs.length;
+    const affected = [...new Set(affectedCkvSystemIds)];
+    const countByCkv = await moduleRepo.getCkvPayloadCountByCkvs(
+      affected,
+      spfModule.systemId,
+    );
+    const removed: number[] = [];
+    for (const ckv of keyedCkvs) {
+      if (!affected.includes(ckv.systemId)) continue;
+      if ((countByCkv.get(ckv.systemId) ?? 0) > 0) continue;
+      await moduleRepo.deleteCkv(ckv.systemId, spfModule.systemId);
+      removed.push(ckv.systemId);
+    }
+    if (
+      removed.length > 0 &&
+      removed.length === keyedCkvs.length &&
+      !hasZeroCkv
+    ) {
+      const policyDefs = await getCkvPolicyParamDefinitions(
+        spfModule.systemId,
+        spfModule.definitionSystemId,
+        moduleRepo,
+        defRepo,
+      );
+      await createZeroCkv(
+        policyDefs,
+        fileSystemId,
+        spfModule.systemId,
+        moduleRepo,
+        this.idGeneration,
+        this.logger,
+      );
+    }
+    return removed;
+  }
+
+  /** Deletes the payloads of the given parameters from every CKV. */
   private async removeParametersFromCkvs(
-    command: RemoveCkvParametersCommand,
+    parameterSystemIds: readonly number[],
+    spfModuleSystemId: number,
     allCkvs: CkvSummary[],
     payloads: CkvPayloadEntry[],
     affectedCkvSystemIds: number[],
-    moduleRepo: ReturnType<UnitOfWork['getModuleRepository']>,
-    removedParameterSystemIds: number[],
-  ): Promise<void> {
-    const nonZeroCkvs = allCkvs.filter(
-      c => c.valueDefinitionSystemIds.length > 0,
-    );
-    for (const parameterSystemId of new Set(command.parameterSystemIds)) {
+    moduleRepo: ModuleRepository,
+  ): Promise<number[]> {
+    const removedParameterSystemIds: number[] = [];
+    for (const parameterSystemId of parameterSystemIds) {
       let removed = false;
-      for (const ckv of nonZeroCkvs) {
+      for (const ckv of allCkvs) {
         const payloadRow = payloads.find(
           p =>
             p.ckvSystemId === ckv.systemId &&
@@ -142,7 +194,7 @@ export class RemoveCkvParametersHandler implements CommandHandler<
         await moduleRepo.deleteParameterFromCkv(
           payloadRow.parameterSystemId,
           ckv.systemId,
-          command.spfModuleSystemId,
+          spfModuleSystemId,
         );
         removed = true;
         if (!affectedCkvSystemIds.includes(ckv.systemId)) {
@@ -151,5 +203,6 @@ export class RemoveCkvParametersHandler implements CommandHandler<
       }
       if (removed) removedParameterSystemIds.push(parameterSystemId);
     }
+    return removedParameterSystemIds;
   }
 }

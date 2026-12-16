@@ -405,4 +405,103 @@ describe('TypeOrmModuleRepository — CKV cal data', () => {
     );
     expect(rows).toHaveLength(1);
   });
+
+  describe('CKV policy (REQ-POL-DB-03, REQ-POL-CKV-09)', () => {
+    const PARAM_2 = PARAM_DEF_ID + 1;
+    const POLICY_ROW_ID = 60;
+
+    async function seedSecondParamDef() {
+      await ds.query(
+        `INSERT INTO spf_module_parameter_definitions (system_id, param_id, name, max_size, pid_type, is_persistent, elements_structure, is_read_only, spf_module_definition_system_id) VALUES (?, 2, 'param_2', 64, 'TYPE_A', 1, '[]', 0, ?)`,
+        [PARAM_2, DEF_ID],
+      );
+    }
+
+    async function seedPolicyRow(parameterSystemId = PARAM_DEF_ID) {
+      await ds.query(
+        `INSERT INTO ckv_supported_parameter (system_id, spf_module_system_id, parameter_system_id) VALUES (?, ?, ?)`,
+        [POLICY_ROW_ID, MODULE_ID, parameterSystemId],
+      );
+    }
+
+    async function policyActions() {
+      return (await ds.query(
+        `SELECT operation, aggregate_id, target_system_id FROM edit_actions WHERE session_id = ? AND target_table = ? ORDER BY change_id`,
+        [sessionId, ENTITY_NAMES.CkvSupportedParameter],
+      )) as Array<{
+        operation: string;
+        aggregate_id: number;
+        target_system_id: number;
+      }>;
+    }
+
+    it('getCkvPolicy returns the base policy rows', async () => {
+      await seedPolicyRow();
+      const repo = makeRepo(qr, sessionId);
+      expect(await repo.getCkvPolicy(MODULE_ID)).toEqual([PARAM_DEF_ID]);
+    });
+
+    it('addCkvPolicyParams stages CREATEs keyed by module and skips existing params', async () => {
+      await seedSecondParamDef();
+      await seedPolicyRow();
+      const repo = makeRepo(qr, sessionId, 69);
+
+      const added = await repo.addCkvPolicyParams(MODULE_ID, [
+        PARAM_DEF_ID,
+        PARAM_2,
+        PARAM_2,
+      ]);
+
+      expect(added).toEqual([PARAM_2]);
+      const actions = await policyActions();
+      expect(actions).toHaveLength(1);
+      expect(actions[0].aggregate_id).toBe(MODULE_ID);
+      expect(actions[0].target_system_id).toBe(70);
+      expect(actions[0].operation).toBe('CREATE');
+      expect((await repo.getCkvPolicy(MODULE_ID)).sort()).toEqual([
+        PARAM_DEF_ID,
+        PARAM_2,
+      ]);
+    });
+
+    it('removeCkvPolicyParams stages a DELETE for a base row and skips absent params', async () => {
+      await seedPolicyRow();
+      const repo = makeRepo(qr, sessionId);
+
+      const removed = await repo.removeCkvPolicyParams(MODULE_ID, [
+        PARAM_DEF_ID,
+        PARAM_DEF_ID + 99,
+      ]);
+
+      expect(removed).toEqual([PARAM_DEF_ID]);
+      const actions = await policyActions();
+      expect(actions).toHaveLength(1);
+      expect(actions[0].target_system_id).toBe(POLICY_ROW_ID);
+      expect(actions[0].operation).toBe('DELETE');
+      expect(await repo.getCkvPolicy(MODULE_ID)).toEqual([]);
+    });
+
+    it('a param added and removed in one session leaves the policy empty', async () => {
+      const repo = makeRepo(qr, sessionId, 69);
+
+      await repo.addCkvPolicyParams(MODULE_ID, [PARAM_DEF_ID]);
+      const removed = await repo.removeCkvPolicyParams(MODULE_ID, [
+        PARAM_DEF_ID,
+      ]);
+
+      expect(removed).toEqual([PARAM_DEF_ID]);
+      expect(await repo.getCkvPolicy(MODULE_ID)).toEqual([]);
+    });
+
+    it('deleteModule stages DELETEs for the policy rows', async () => {
+      await seedPolicyRow();
+      const repo = makeRepo(qr, sessionId);
+
+      await repo.deleteModule(MODULE_ID, FILE_ID);
+
+      const actions = await policyActions();
+      expect(actions.map(a => a.target_system_id)).toEqual([POLICY_ROW_ID]);
+      expect(await repo.getCkvPolicy(MODULE_ID)).toEqual([]);
+    });
+  });
 });

@@ -115,4 +115,32 @@ describe('executeReducedEditActionsInFixedOrder', () => {
     ).rejects.toMatchObject({errorCode: 'COMMIT_VALIDATION_FAILED'});
     expect(insert).not.toHaveBeenCalled();
   });
+
+  it('orders CkvSupportedParameter after SpfModule on create and before it on delete (REQ-POL-DB-03)', async () => {
+    const calls: string[] = [];
+    const repository = (tableName: string) => ({
+      insert: jest.fn(async () => calls.push(`${tableName}:CREATE`)),
+      update: jest.fn(async () => calls.push(`${tableName}:UPDATE`)),
+      delete: jest.fn(async () => calls.push(`${tableName}:DELETE`)),
+    });
+    const manager = {
+      getRepository: (tableName: string) => repository(tableName),
+    } as unknown as EntityManager;
+
+    await executeReducedEditActionsInFixedOrder(manager, [
+      action(ENTITY_NAMES.CkvSupportedParameter, CHANGE_OPERATION.Create, 3),
+      action(ENTITY_NAMES.SpfModule, CHANGE_OPERATION.Create, 1),
+    ]);
+    await executeReducedEditActionsInFixedOrder(manager, [
+      action(ENTITY_NAMES.SpfModule, CHANGE_OPERATION.Delete, 1),
+      action(ENTITY_NAMES.CkvSupportedParameter, CHANGE_OPERATION.Delete, 3),
+    ]);
+
+    expect(calls).toEqual([
+      'SpfModule:CREATE',
+      'CkvSupportedParameter:CREATE',
+      'CkvSupportedParameter:DELETE',
+      'SpfModule:DELETE',
+    ]);
+  });
 });

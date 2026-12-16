@@ -156,6 +156,9 @@ function makeModuleRepo(): ModuleRepository {
     removeControlPort: jest.fn(),
     createModule: jest.fn().mockResolvedValue(undefined),
     createCkv: jest.fn(),
+    addCkvPolicyParams: jest
+      .fn()
+      .mockImplementation(async (_m: unknown, ids: unknown) => ids),
   };
 }
 
@@ -573,7 +576,7 @@ describe('CreateModuleHandler — container stack size (Step 4.5)', () => {
   });
 });
 
-describe('CreateModuleHandler — zero-CKV seeding (Step 10)', () => {
+describe('CreateModuleHandler — zero-CKV seeding (Step 10, REQ-POL-CKV-08)', () => {
   beforeEach(() => {
     idSeq = 100;
   });
@@ -604,9 +607,22 @@ describe('CreateModuleHandler — zero-CKV seeding (Step 10)', () => {
       makeNaturalIdGen(),
     );
 
-    await handler.handle(new CreateModuleCommand(42, 1, null, null, null));
+    const {moduleSystemId} = await handler.handle(
+      new CreateModuleCommand(42, 1, null, null, null),
+    );
 
+    expect(moduleRepo.addCkvPolicyParams).toHaveBeenCalledWith(
+      moduleSystemId,
+      [500],
+    );
     expect(moduleRepo.createCkv).toHaveBeenCalledTimes(1);
+    const [kvData] = (moduleRepo.createCkv as ReturnType<typeof jest.fn>).mock
+      .calls[0];
+    expect(
+      kvData.parameterPayloads.map(
+        (p: {paramDefintionSystemId: number}) => p.paramDefintionSystemId,
+      ),
+    ).toEqual([500]);
   });
 
   it('still creates a zero-CKV (empty params) when no calibration params are present', async () => {
@@ -624,5 +640,9 @@ describe('CreateModuleHandler — zero-CKV seeding (Step 10)', () => {
     const [kvData] = (moduleRepo.createCkv as ReturnType<typeof jest.fn>).mock
       .calls[0];
     expect(kvData.parameterPayloads).toHaveLength(0);
+    expect(moduleRepo.addCkvPolicyParams).toHaveBeenCalledWith(
+      expect.any(Number),
+      [],
+    );
   });
 });

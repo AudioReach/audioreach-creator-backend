@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 import {SpfModule} from '../../../../../domain/entities/usecase-data/module/spf-module.js';
+import {deriveCkvPolicy} from '../../../../../domain/entities/usecase-data/module/ckv-policy.js';
 import {DataPort} from '../../../../../domain/entities/usecase-data/node/entities/data-port.js';
 import {ControlPort} from '../../../../../domain/entities/usecase-data/node/entities/control-port.js';
 import type {
@@ -269,6 +270,7 @@ export class SpfModuleBuilder {
         for (const kvData of moduleKvData) {
           spfModule.addModuleCkv(kvData);
         }
+        applyDerivedCkvPolicy(spfModule);
       }
     }
   }
@@ -882,4 +884,22 @@ export class SpfModuleBuilder {
       createdPortIds.add(portId);
     }
   }
+}
+
+/**
+ * Sets the module's CKV policy to the union of its CKVs' parameters
+ * (REQ-POL-UP-01). Payloads are not touched (REQ-POL-UP-02); a module with no
+ * CKVs gets an empty policy (REQ-POL-UP-03). CKVs that lack policy
+ * parameters are reported by `buildCkvPolicyUploadIssues` (REQ-POL-VAL-01).
+ */
+export function applyDerivedCkvPolicy(spfModule: SpfModule): void {
+  const {policy} = deriveCkvPolicy(
+    spfModule.ckvs.map(ckv => ({
+      systemId: ckv.systemId,
+      parameterSystemIds: ckv.parameterPayloads.map(
+        payload => payload.paramDefintionSystemId,
+      ),
+    })),
+  );
+  spfModule.setCkvSupportedParameters(policy);
 }

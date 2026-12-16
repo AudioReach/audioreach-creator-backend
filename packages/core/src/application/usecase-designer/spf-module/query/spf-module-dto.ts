@@ -10,6 +10,7 @@ import type {SpfModuleReadModel} from '../../../ports/persistence/query-services
 import type {
   CkvReadModel,
   TkvReadModel,
+  ParamInfoReadModel,
   TagReadModel,
 } from '../../../ports/persistence/query-services/spf-module/tuning/tuning-config-read-model.js';
 import type {DataPortReadModel} from '../../../ports/persistence/query-services/spf-module/ports/data-port-read-model.js';
@@ -217,7 +218,18 @@ export function mapCkv(c: CkvReadModel): CkvDto {
           systemId: String(kv.value.systemId),
         },
       })),
-    supportedParameters: [],
+    supportedParameters: (c.supportedParameters ?? []).map(param =>
+      mapParamInfo(param),
+    ),
+  };
+}
+
+export function mapParamInfo(p: ParamInfoReadModel): ParamInfoDto {
+  return {
+    naturalId: p.naturalId,
+    systemId: String(p.systemId),
+    name: p.name,
+    description: p.description ?? '',
   };
 }
 
@@ -238,7 +250,9 @@ export function mapTkv(t: TkvReadModel): TkvDto {
           systemId: String(kv.value.systemId),
         },
       })),
-    supportedParameters: [],
+    supportedParameters: (t.supportedParameters ?? []).map(param =>
+      mapParamInfo(param),
+    ),
   };
 }
 
