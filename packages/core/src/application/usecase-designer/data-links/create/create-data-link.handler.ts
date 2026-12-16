@@ -27,6 +27,7 @@ import {
 } from '../../../shared/exceptions/index.js';
 import {IssueSeverity} from '../../../../shared/issues/severity.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
+import {withTransaction} from '../../../shared/transaction/with-transaction.js';
 
 export class CreateDataLinkHandler implements CommandHandler<
   CreateDataLinkCommand,
@@ -41,8 +42,7 @@ export class CreateDataLinkHandler implements CommandHandler<
     command: CreateDataLinkCommand,
   ): Promise<ComponentCollectionDto> {
     const uow = this.uow;
-    await uow.startTransaction();
-    try {
+    return withTransaction(uow, async () => {
       const {session} = uow.getWriteContext();
       const fileSystemId = session.fileSystemId;
 
@@ -150,7 +150,6 @@ export class CreateDataLinkHandler implements CommandHandler<
         subsystemDataLinks: slsSegments,
       });
       await dlEditRepo.createDataLink(dataLink, boundaryPortPayloads);
-      await uow.commit();
 
       return this.buildDto(
         dataLink.systemId,
@@ -160,10 +159,7 @@ export class CreateDataLinkHandler implements CommandHandler<
         dataLink.destinationPortSystemId,
         dataLink.linkType,
       );
-    } catch (error) {
-      if (uow.isInTransaction()) await uow.rollback();
-      throw error;
-    }
+    });
   }
 
   private buildDto(

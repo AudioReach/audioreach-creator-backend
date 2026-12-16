@@ -16,6 +16,7 @@ import type {
   ModuleRepository,
   PortIoType,
 } from '@arc/core';
+import {createMockTransaction} from '../../../../../helpers/index.js';
 
 const FILE_ID = 10;
 const GROUP_ID = 'test-group-uuid';
@@ -103,16 +104,12 @@ function makeUow(
   } = {},
 ): UnitOfWork {
   return {
-    startTransaction: jest.fn().mockResolvedValue(undefined),
-    commit: jest.fn().mockResolvedValue(undefined),
-    rollback: jest.fn().mockResolvedValue(undefined),
-    isInTransaction: jest.fn().mockReturnValue(true),
+    ...createMockTransaction(),
     getWriteContext: jest.fn().mockReturnValue({
       session: {sessionId: 1, fileSystemId: FILE_ID, mode: 'DESIGNER'},
       groupId: GROUP_ID,
     }),
     setWriteContext: jest.fn(),
-    applyCachedActions: jest.fn().mockResolvedValue(undefined),
     getSessionRepository: jest.fn(),
     getBulkImportRepository: jest.fn(),
     getProjectRepository: jest.fn(),

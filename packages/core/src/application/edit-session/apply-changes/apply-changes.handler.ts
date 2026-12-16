@@ -14,6 +14,7 @@ import {SOURCE} from '../../shared/change-vocabulary.js';
 import {CommitValidationFailedException} from '../../shared/exceptions/commit-validation-failed.exception.js';
 import {IssueRenderer} from '../../issues/issue-renderer.js';
 import {renderOrThrow} from '../../issues/render-or-throw.js';
+import {withTransaction} from '../../shared/transaction/with-transaction.js';
 import {SubsystemLinkResolutionService} from '../../usecase-designer/use-case-creator/services/subsystem-link-resolution.service.js';
 import type {ApplyChangesCommand} from './apply-changes.command.js';
 import {CommitValidationService} from './commit-validation/commit-validation.service.js';
@@ -34,7 +35,8 @@ function toCommitBlocked(
  * Commits the session's STAGED changes:
  * ① resolve subsystem chains, ② load the projection, ③ run the commit
  * checks, ④ stage the ISLAND pair corrections, ⑤ stage the missing SGKVs,
- * ⑥ apply, ⑦ commit. Any failure rolls back everything.
+ * ⑥ apply, ⑦ commit. Any failure rolls back everything. Joins the caller's
+ * transaction when one is open; the caller then commits.
  */
 export class ApplyChangesHandler implements CommandHandler<
   ApplyChangesCommand,
@@ -55,8 +57,7 @@ export class ApplyChangesHandler implements CommandHandler<
     _command: ApplyChangesCommand,
   ): Promise<Result<Record<string, never>>> {
     const renderer = IssueRenderer.forUnitOfWork(this.uow);
-    await this.uow.startTransaction();
-    try {
+    return withTransaction(this.uow, async () => {
       await renderOrThrow(
         await this.subsystemLinkResolutionService.resolveAllChains(
           this.uow,
@@ -81,13 +82,9 @@ export class ApplyChangesHandler implements CommandHandler<
       );
 
       const applied = await this.uow.applyChanges();
-      await this.uow.commit();
       if (!applied) return Result.ok({}, [IssueFactory.noStagedChanges()]);
       return Result.ok({});
-    } catch (error) {
-      if (this.uow.isInTransaction()) await this.uow.rollback();
-      throw error;
-    }
+    });
   }
 
   private async stageCorrections(

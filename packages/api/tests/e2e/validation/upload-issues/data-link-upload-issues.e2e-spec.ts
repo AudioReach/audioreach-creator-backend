@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {jest} from '@jest/globals';
 import type {INestApplication} from '@nestjs/common';
 import {ISSUE_CODE} from '@arc/core';
+import {TypeOrmProjectRepository} from '@arc/persistence';
 import {setupE2ETest, teardownE2ETest} from '../../helpers/e2e-test-setup.js';
 import {
   addDanglingCopyOfSgPairLink,
@@ -199,6 +201,40 @@ describeInProcess(
       expect(
         uploadIssueKeys((await readFileRow(app, projectId)).uploadIssues),
       ).toEqual(before);
+    });
+
+    it('POST /upload-issues/fix saves nothing when removing the issue fails: no link, issue kept, no session left', async () => {
+      const link = flagged.repeated; // insert fix
+      const payload = portsOf(link);
+      const spy = jest
+        .spyOn(TypeOrmProjectRepository.prototype, 'removeUploadIssue')
+        .mockRejectedValueOnce(new Error('injected removeUploadIssue failure'));
+
+      let res;
+      try {
+        res = await api.fix(link.key, link.applyOptionId);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(res.status).toBe(500);
+      expect(
+        await dataLinkRows(
+          app,
+          fileSystemId,
+          payload.sourcePortSystemId,
+          payload.destinationPortSystemId,
+        ),
+      ).toHaveLength(0);
+      expect(
+        issueWithKey(
+          (await readFileRow(app, projectId)).uploadIssues,
+          link.key,
+        ),
+      ).toBeDefined();
+      // A session left open would make this start fail.
+      await api.startSession();
+      await api.endSession();
     });
 
     it.each(['sgPair', 'repeated', 'insertDangling', 'dontLoad'] as const)(

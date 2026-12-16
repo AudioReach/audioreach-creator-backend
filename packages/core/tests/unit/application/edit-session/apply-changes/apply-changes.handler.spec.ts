@@ -55,12 +55,23 @@ function setup(corrections: readonly UsecaseCorrection[] = []) {
     reverseSgPairDirection: jest.fn(track('reverse', undefined)),
     changeType: jest.fn(track('changeType', undefined)),
   };
+  let open = false;
   const uow = {
-    startTransaction: jest.fn(track('start', undefined)),
+    startTransaction: jest.fn(async () => {
+      open = true;
+      calls.push('start');
+    }),
     applyChanges: jest.fn(track('apply', true)),
-    commit: jest.fn(track('commit', undefined)),
-    rollback: jest.fn(track('rollback', undefined)),
-    isInTransaction: jest.fn(() => true),
+    commit: jest.fn(async () => {
+      open = false;
+      calls.push('commit');
+    }),
+    rollback: jest.fn(async () => {
+      open = false;
+      calls.push('rollback');
+    }),
+    isInTransaction: jest.fn(() => open),
+    applyCachedActions: jest.fn(track('flush', undefined)),
     getWriteContext: () => ({session: {fileSystemId: 7}}),
     getCommitProjectionQuery: () => ({load: track('load', projection)}),
     getUsecaseRepository: () => usecases,

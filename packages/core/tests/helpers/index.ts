@@ -59,3 +59,6 @@ export {
 
 // Batch read results
 export {batchOf, notFoundBatch} from './batch-read.js';
+
+// UnitOfWork transaction state
+export {createMockTransaction} from './mock-transaction.js';

@@ -18,14 +18,16 @@ import {DomainRuleViolationException} from '../../../../../src/application/share
 import {StartSessionHandler} from '../../../../../src/application/edit-session/start-session/start-session.handler.js';
 import {ApplyChangesHandler} from '../../../../../src/application/edit-session/apply-changes/apply-changes.handler.js';
 import {EndSessionHandler} from '../../../../../src/application/edit-session/end-session/end-session.handler.js';
-import {DiscardChangesHandler} from '../../../../../src/application/edit-session/discard-changes/discard-changes.handler.js';
 import {FIX_COMMAND_TYPE} from '../../../../../src/domain/validation/fix-command-types.js';
 import {IssueSeverity} from '../../../../../src/shared/issues/index.js';
 import type {UnitOfWork} from '../../../../../src/application/ports/persistence/unit-of-work.js';
 import type {IdGenerationPort} from '../../../../../src/application/ports/id-generation/id-generation.port.js';
 import type {NaturalIdGenerationPort} from '../../../../../src/application/ports/id-generation/natural-id-generation.port.js';
 import type {Logger} from '../../../../../src/shared/types/logger.interface.js';
-import {createMockLogger} from '../../../../helpers/index.js';
+import {
+  createMockLogger,
+  createMockTransaction,
+} from '../../../../helpers/index.js';
 
 const PROJECT_ID = '42';
 const FILE_ID = 7;
@@ -79,34 +81,34 @@ function makeIdGen(): IdGenerationPort {
   return {getNextId: jest.fn().mockImplementation(() => Promise.resolve(n++))};
 }
 
-const naturalIdGen = {} as NaturalIdGenerationPort;
-
 /**
  * Builds a UoW mock with only methods the UnitOfWork port has.
  * `storedIssues` goes into `findStoredUploadIssues`; `sessionOpen` makes
  * `findActiveSessionByFileSystemId` return a session; `createDataLinkError`
- * lets the data-link create step throw.
+ * lets the data-link create step throw; `removeUploadIssueError` lets the
+ * issue removal throw.
  */
 function makeUow(
   options: {
     storedIssues?: unknown[];
     sessionOpen?: boolean;
     createDataLinkError?: Error;
+    removeUploadIssueError?: Error;
   } = {},
 ) {
   const {storedIssues = [insertDataLinkIssue()], sessionOpen = false} = options;
 
-  const removeUploadIssue = jest.fn().mockResolvedValue(undefined as never);
+  const tx = createMockTransaction();
+  const removeUploadIssue = options.removeUploadIssueError
+    ? jest.fn().mockRejectedValue(options.removeUploadIssueError as never)
+    : jest.fn().mockResolvedValue(undefined as never);
   const setWriteContext = jest.fn();
   const createDataLink = options.createDataLinkError
     ? jest.fn().mockRejectedValue(options.createDataLinkError as never)
     : jest.fn().mockResolvedValue(undefined as never);
 
   const uow = {
-    startTransaction: jest.fn().mockResolvedValue(undefined as never),
-    commit: jest.fn().mockResolvedValue(undefined as never),
-    rollback: jest.fn().mockResolvedValue(undefined as never),
-    isInTransaction: jest.fn().mockReturnValue(true),
+    ...tx,
     setWriteContext,
     getWriteContext: jest.fn().mockReturnValue({
       session: {
@@ -169,8 +171,11 @@ function makeUow(
     }),
   } as unknown as UnitOfWork;
 
-  return {uow, removeUploadIssue, setWriteContext, createDataLink};
+  return {uow, tx, removeUploadIssue, setWriteContext, createDataLink};
 }
+
+const order = (mock: {mock: {invocationCallOrder: number[]}}) =>
+  mock.mock.invocationCallOrder[0];
 
 function command(
   fixOptionId = FIX_OPTION_ID,
@@ -184,13 +189,18 @@ describe('FixUploadIssueHandler', () => {
   let startSession: jest.SpiedFunction<StartSessionHandler['handle']>;
   let applyChanges: jest.SpiedFunction<ApplyChangesHandler['handle']>;
   let endSession: jest.SpiedFunction<EndSessionHandler['handle']>;
-  let discardChanges: jest.SpiedFunction<DiscardChangesHandler['handle']>;
+  let naturalIdGen: NaturalIdGenerationPort;
+  let clearNaturalIds: jest.Mock;
 
   const handler = (uow: UnitOfWork) =>
     new FixUploadIssueHandler(uow, makeIdGen(), naturalIdGen, logger);
 
   beforeEach(() => {
     logger = createMockLogger();
+    clearNaturalIds = jest.fn();
+    naturalIdGen = {
+      clear: clearNaturalIds,
+    } as unknown as NaturalIdGenerationPort;
     startSession = jest
       .spyOn(StartSessionHandler.prototype, 'handle')
       .mockResolvedValue(
@@ -214,9 +224,6 @@ describe('FixUploadIssueHandler', () => {
           summary: 'Session ended.',
         }),
       );
-    discardChanges = jest
-      .spyOn(DiscardChangesHandler.prototype, 'handle')
-      .mockResolvedValue(Result.ok({}));
   });
 
   afterEach(() => {
@@ -225,13 +232,15 @@ describe('FixUploadIssueHandler', () => {
 
   describe('accept fix (DONT_LOAD — ResolveUploadIssue commandType)', () => {
     it('removes the stored issue in a transaction without starting a session', async () => {
-      const {uow, removeUploadIssue, setWriteContext} = makeUow({
+      const {uow, tx, removeUploadIssue, setWriteContext} = makeUow({
         storedIssues: [dontLoadIssue()],
       });
 
       const result = await handler(uow).handle(command(RESOLVE_FIX_OPTION_ID));
 
       expect(removeUploadIssue).toHaveBeenCalledWith(FILE_ID, KEY);
+      expect(tx.startTransaction).toHaveBeenCalledTimes(1);
+      expect(order(removeUploadIssue)).toBeLessThan(order(tx.commit));
       expect(startSession).not.toHaveBeenCalled();
       expect(setWriteContext).not.toHaveBeenCalled();
       expect(result.kind).toBe(RESULT_KIND.Ok);
@@ -251,12 +260,16 @@ describe('FixUploadIssueHandler', () => {
   });
 
   describe('insert fix (CreateDataLink commandType)', () => {
-    it('starts a DESIGNER session, creates the link, applies, ends the session, then removes the stored issue', async () => {
-      const {uow, removeUploadIssue, setWriteContext, createDataLink} =
+    it('starts a session, creates the link, applies, removes the issue and ends the session in one transaction', async () => {
+      const {uow, tx, removeUploadIssue, setWriteContext, createDataLink} =
         makeUow();
 
       const result = await handler(uow).handle(command());
 
+      // One transaction: the real create handler joins it instead of starting its own.
+      expect(tx.startTransaction).toHaveBeenCalledTimes(1);
+      expect(tx.commit).toHaveBeenCalledTimes(1);
+      expect(tx.rollback).not.toHaveBeenCalled();
       expect(startSession).toHaveBeenCalledWith(
         expect.objectContaining({projectId: PROJECT_ID, mode: 'DESIGNER'}),
       );
@@ -272,20 +285,20 @@ describe('FixUploadIssueHandler', () => {
       expect(createDataLink).toHaveBeenCalledTimes(1);
       expect(applyChanges).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);
-      expect(discardChanges).not.toHaveBeenCalled();
       expect(removeUploadIssue).toHaveBeenCalledWith(FILE_ID, KEY);
 
-      const order = (mock: {mock: {invocationCallOrder: number[]}}) =>
-        mock.mock.invocationCallOrder[0];
+      expect(order(tx.startTransaction)).toBeLessThan(order(startSession));
       expect(order(setWriteContext)).toBeLessThan(order(createDataLink));
       expect(order(createDataLink)).toBeLessThan(order(applyChanges));
-      expect(order(applyChanges)).toBeLessThan(order(endSession));
-      expect(order(endSession)).toBeLessThan(order(removeUploadIssue));
+      expect(order(applyChanges)).toBeLessThan(order(removeUploadIssue));
+      expect(order(removeUploadIssue)).toBeLessThan(order(endSession));
+      expect(order(endSession)).toBeLessThan(order(tx.commit));
+      expect(clearNaturalIds).not.toHaveBeenCalled();
       expect(result.kind).toBe(RESULT_KIND.Ok);
     });
 
     it('throws ConflictException (409) and changes nothing when an edit session is already open', async () => {
-      const {uow, removeUploadIssue, createDataLink} = makeUow({
+      const {uow, tx, removeUploadIssue, createDataLink} = makeUow({
         sessionOpen: true,
       });
 
@@ -295,9 +308,12 @@ describe('FixUploadIssueHandler', () => {
       expect(startSession).not.toHaveBeenCalled();
       expect(createDataLink).not.toHaveBeenCalled();
       expect(removeUploadIssue).not.toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(clearNaturalIds).not.toHaveBeenCalled();
     });
 
-    it('discards and ends the session and keeps the issue when the create check fails (422 path)', async () => {
+    it('rolls back everything and keeps the issue when the create check fails (422 path)', async () => {
       const createError = new DomainRuleViolationException([
         {
           code: 'TEST',
@@ -305,7 +321,7 @@ describe('FixUploadIssueHandler', () => {
           severity: IssueSeverity.Error,
         },
       ]);
-      const {uow, removeUploadIssue} = makeUow({
+      const {uow, tx, removeUploadIssue} = makeUow({
         createDataLinkError: createError,
       });
 
@@ -313,33 +329,55 @@ describe('FixUploadIssueHandler', () => {
         'source and destination must differ',
       );
       expect(applyChanges).not.toHaveBeenCalled();
-      expect(discardChanges).toHaveBeenCalledTimes(1);
-      expect(endSession).toHaveBeenCalledTimes(1);
       expect(removeUploadIssue).not.toHaveBeenCalled();
+      expect(endSession).not.toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(clearNaturalIds).toHaveBeenCalledWith(FILE_ID);
     });
 
-    it('discards and ends the session and keeps the issue when the commit checks fail', async () => {
+    it('rolls back everything and keeps the issue when the commit checks fail', async () => {
       applyChanges.mockRejectedValue(new Error('Commit blocked'));
-      const {uow, removeUploadIssue} = makeUow();
+      const {uow, tx, removeUploadIssue} = makeUow();
 
       await expect(handler(uow).handle(command())).rejects.toThrow(
         'Commit blocked',
       );
-      expect(discardChanges).toHaveBeenCalledTimes(1);
-      expect(endSession).toHaveBeenCalledTimes(1);
       expect(removeUploadIssue).not.toHaveBeenCalled();
+      expect(endSession).not.toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(clearNaturalIds).toHaveBeenCalledWith(FILE_ID);
     });
 
-    it('retries ending the session once, then still removes the issue when the retry also fails', async () => {
+    it('rolls back the saved link and the session when removing the issue fails', async () => {
+      const {uow, tx, createDataLink} = makeUow({
+        removeUploadIssueError: new Error('remove failed'),
+      });
+
+      await expect(handler(uow).handle(command())).rejects.toThrow(
+        'remove failed',
+      );
+      expect(createDataLink).toHaveBeenCalledTimes(1);
+      expect(applyChanges).toHaveBeenCalledTimes(1);
+      expect(endSession).not.toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(clearNaturalIds).toHaveBeenCalledWith(FILE_ID);
+    });
+
+    it('rolls back the saved link and the issue removal when ending the session fails', async () => {
       endSession.mockRejectedValue(new Error('end failed'));
-      const {uow, removeUploadIssue} = makeUow();
+      const {uow, tx, removeUploadIssue} = makeUow();
 
-      const result = await handler(uow).handle(command());
-
-      expect(endSession).toHaveBeenCalledTimes(2);
-      expect(logger.logError).toHaveBeenCalledTimes(2);
-      expect(removeUploadIssue).toHaveBeenCalledWith(FILE_ID, KEY);
-      expect(result.kind).toBe(RESULT_KIND.Ok);
+      await expect(handler(uow).handle(command())).rejects.toThrow(
+        'end failed',
+      );
+      expect(removeUploadIssue).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(clearNaturalIds).toHaveBeenCalledWith(FILE_ID);
     });
   });
 

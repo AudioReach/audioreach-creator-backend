@@ -15,13 +15,12 @@ import {SESSION_MODE} from '../../shared/change-vocabulary.js';
 import {ConflictException} from '../../shared/exceptions/conflict.exception.js';
 import {InvalidInputException} from '../../shared/exceptions/invalid-input.exception.js';
 import {ResourceNotFoundException} from '../../shared/exceptions/resource-not-found.exception.js';
+import {withTransaction} from '../../shared/transaction/with-transaction.js';
 import {FIX_COMMAND_TYPE} from '../../../domain/validation/fix-command-types.js';
 import {StartSessionCommand} from '../../edit-session/start-session/start-session.command.js';
 import {StartSessionHandler} from '../../edit-session/start-session/start-session.handler.js';
 import {ApplyChangesCommand} from '../../edit-session/apply-changes/apply-changes.command.js';
 import {ApplyChangesHandler} from '../../edit-session/apply-changes/apply-changes.handler.js';
-import {DiscardChangesCommand} from '../../edit-session/discard-changes/discard-changes.command.js';
-import {DiscardChangesHandler} from '../../edit-session/discard-changes/discard-changes.handler.js';
 import {EndSessionCommand} from '../../edit-session/end-session/end-session.command.js';
 import {EndSessionHandler} from '../../edit-session/end-session/end-session.handler.js';
 import {CreateDataLinkCommand} from '../../usecase-designer/data-links/create/create-data-link.command.js';
@@ -46,18 +45,18 @@ interface StoredFixOption {
  * Runs one stored upload issue fix per call.
  *
  * Accept fix (commandType ResolveUploadIssue):
- *   Removes the stored issue in a direct transaction with no session.
+ *   Removes the stored issue in one transaction with no session.
  *   Works even when an edit session is already open for the project.
  *
- * Insert fix (commandType CreateDataLink or CreateControlLink):
+ * Insert fix (commandType CreateDataLink or CreateControlLink), all in one
+ * transaction that this handler owns:
  *   1. 409 if an edit session is already open for the project.
  *   2. Start a DESIGNER session and stamp it on the UoW.
  *   3. Run the create handler — 422 on any check failure.
- *   4. Apply changes — runs the commit checks and writes
- *      the link to the DB.
- *   5. End the session; retry once if it fails.
- *   6. Remove the stored issue in a plain transaction after the session ends.
- *      Atomicity note: steps 4 and 6 are separate transactions.
+ *   4. Apply changes — runs the commit checks and writes the link.
+ *   5. Remove the stored issue.
+ *   6. End the session.
+ *   Any failure rolls back all six steps: no link, the issue stays, no session.
  *
  * Any other commandType stored in a fix option gives 400.
  */
@@ -132,29 +131,25 @@ export class FixUploadIssueHandler implements CommandHandler<
   }
 
   /**
-   * Accept fix: remove the stored issue in a plain transaction; no session needed.
+   * Accept fix: remove the stored issue in one transaction; no session needed.
    * Works while an edit session is open.
    */
   private async runAcceptFix(
     fileSystemId: number,
     uploadIssueKey: string,
   ): Promise<Result<Record<string, never>>> {
-    await this.uow.startTransaction();
-    try {
-      await this.uow
+    await withTransaction(this.uow, () =>
+      this.uow
         .getProjectRepository()
-        .removeUploadIssue(fileSystemId, uploadIssueKey);
-      await this.uow.commit();
-      return Result.ok({});
-    } catch (error) {
-      if (this.uow.isInTransaction()) await this.uow.rollback();
-      throw error;
-    }
+        .removeUploadIssue(fileSystemId, uploadIssueKey),
+    );
+    return Result.ok({});
   }
 
   /**
-   * Insert fix: start a session, run the create command, apply changes, end the
-   * session, then remove the stored issue in a follow-on transaction.
+   * Insert fix: one transaction owned here. The session, create, apply and
+   * end-session handlers join it, so the link, the issue removal and the
+   * temporary session are saved together or rolled back together.
    */
   private async runInsertFix(
     projectId: string,
@@ -163,137 +158,68 @@ export class FixUploadIssueHandler implements CommandHandler<
     commandType: string,
     mergedPayload: Record<string, unknown>,
   ): Promise<Result<Record<string, never>>> {
-    // StartSessionHandler reports an open session as 400; this endpoint returns 409.
-    const open = await this.uow
-      .getSessionRepository()
-      .findActiveSessionByFileSystemId(fileSystemId);
-    if (open !== null) {
-      throw new ConflictException(
-        `An edit session is already open for project ${projectId} (sessionId ${open.sessionId}). End it before applying an insert fix.`,
-      );
-    }
-
-    // Step 3a: start the session and stamp it, as CommandBus does for session commands.
-    const started = await new StartSessionHandler(
-      this.uow,
-      this.naturalIdGeneration,
-    ).handle(new StartSessionCommand(projectId, SESSION_MODE.Designer));
-    if (started.kind === RESULT_KIND.Fail) {
-      throw new Error(`Could not start a session for project ${projectId}`);
-    }
-    const session: ActiveSession = {
-      sessionId: started.data.sessionId,
-      mode: started.data.sessionMode,
-      fileSystemId,
-      projectId,
-    };
-    this.uow.setWriteContext({session, groupId: generateUuid()});
-
-    let committed = false;
+    let sessionStarted = false;
     try {
-      // Step 3b: build and run the create command.
-      if (commandType === FIX_COMMAND_TYPE.CreateDataLink) {
-        const createCmd = CreateDataLinkCommand.fromPayload(mergedPayload);
-        await new CreateDataLinkHandler(this.uow, this.idGeneration).handle(
-          createCmd,
-        );
-      } else {
-        const createCmd =
-          CreateControlLinkFlatCommand.fromPayload(mergedPayload);
-        await new CreateControlLinkFlatHandler(
+      await withTransaction(this.uow, async () => {
+        // StartSessionHandler reports an open session as 400; this endpoint returns 409.
+        const open = await this.uow
+          .getSessionRepository()
+          .findActiveSessionByFileSystemId(fileSystemId);
+        if (open !== null) {
+          throw new ConflictException(
+            `An edit session is already open for project ${projectId} (sessionId ${open.sessionId}). End it before applying an insert fix.`,
+          );
+        }
+
+        // Start the session and stamp it, as CommandBus does for session commands.
+        const started = await new StartSessionHandler(
+          this.uow,
+          this.naturalIdGeneration,
+        ).handle(new StartSessionCommand(projectId, SESSION_MODE.Designer));
+        if (started.kind === RESULT_KIND.Fail) {
+          throw new Error(`Could not start a session for project ${projectId}`);
+        }
+        sessionStarted = true;
+        const session: ActiveSession = {
+          sessionId: started.data.sessionId,
+          mode: started.data.sessionMode,
+          fileSystemId,
+          projectId,
+        };
+        this.uow.setWriteContext({session, groupId: generateUuid()});
+
+        if (commandType === FIX_COMMAND_TYPE.CreateDataLink) {
+          await new CreateDataLinkHandler(this.uow, this.idGeneration).handle(
+            CreateDataLinkCommand.fromPayload(mergedPayload),
+          );
+        } else {
+          await new CreateControlLinkFlatHandler(
+            this.uow,
+            this.idGeneration,
+          ).handle(CreateControlLinkFlatCommand.fromPayload(mergedPayload));
+        }
+
+        // The same handler as POST /commit-changes, so the commit checks run.
+        await new ApplyChangesHandler(
           this.uow,
           this.idGeneration,
-        ).handle(createCmd);
-      }
+          this.logger,
+        ).handle(new ApplyChangesCommand(projectId));
 
-      // Step 3c: apply changes through the same handler as POST /commit-changes.
-      await new ApplyChangesHandler(
-        this.uow,
-        this.idGeneration,
-        this.logger,
-      ).handle(new ApplyChangesCommand(projectId));
+        await this.uow
+          .getProjectRepository()
+          .removeUploadIssue(fileSystemId, uploadIssueKey);
 
-      committed = true;
-
-      // Step 3d: end the session; retry once if it fails.
-      await this.endSessionWithRetry(projectId);
+        await new EndSessionHandler(this.uow, this.naturalIdGeneration).handle(
+          new EndSessionCommand(projectId),
+        );
+      });
     } catch (error) {
-      if (!committed) {
-        // Create or apply-changes failed: discard and end before propagating.
-        await this.discardAndEnd(projectId);
-      }
+      // The rollback removed the session row; drop its in-memory natural IDs too.
+      if (sessionStarted) this.naturalIdGeneration.clear(fileSystemId);
       throw error;
     }
-
-    // Step 6: remove the stored issue in a plain transaction after the session ends.
-    return this.runAcceptFix(fileSystemId, uploadIssueKey);
-  }
-
-  /** End the session, retrying once on failure. */
-  private async endSessionWithRetry(projectId: string): Promise<void> {
-    try {
-      await this.endSession(projectId);
-    } catch (firstError) {
-      this.logger?.logError({
-        eventName: 'upload.fix.end_session_failed',
-        description: 'EndSession failed after commit; retrying',
-        component: 'FixUploadIssueHandler',
-        tag: 'upload-fix',
-        error:
-          firstError instanceof Error
-            ? firstError
-            : new Error(String(firstError)),
-      });
-      try {
-        await this.endSession(projectId);
-      } catch (retryError) {
-        this.logger?.logError({
-          eventName: 'upload.fix.end_session_retry_failed',
-          description:
-            'EndSession retry also failed; session may still be open',
-          component: 'FixUploadIssueHandler',
-          tag: 'upload-fix',
-          error:
-            retryError instanceof Error
-              ? retryError
-              : new Error(String(retryError)),
-        });
-        // Return success: the data was saved; session teardown is best-effort.
-      }
-    }
-  }
-
-  /** Discard staged changes and end the session before propagating an error. */
-  private async discardAndEnd(projectId: string): Promise<void> {
-    try {
-      await new DiscardChangesHandler(this.uow).handle(
-        new DiscardChangesCommand(projectId),
-      );
-    } catch (discardError) {
-      this.logCleanupFailure('upload.fix.discard_failed', discardError);
-    }
-    try {
-      await this.endSession(projectId);
-    } catch (endError) {
-      this.logCleanupFailure('upload.fix.end_session_failed', endError);
-    }
-  }
-
-  private endSession(projectId: string): Promise<unknown> {
-    return new EndSessionHandler(this.uow, this.naturalIdGeneration).handle(
-      new EndSessionCommand(projectId),
-    );
-  }
-
-  /** Cleanup after a failed fix is best effort: the original error is what the client sees. */
-  private logCleanupFailure(eventName: string, error: unknown): void {
-    this.logger?.logError({
-      eventName,
-      description: 'Cleanup after a failed insert fix did not complete',
-      component: 'FixUploadIssueHandler',
-      tag: 'upload-fix',
-      error: error instanceof Error ? error : new Error(String(error)),
-    });
+    return Result.ok({});
   }
 
   /** Resolve fileSystemId from projectId using the session repository. */

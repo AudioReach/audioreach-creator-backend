@@ -12,6 +12,7 @@ import type {SessionResult} from '../session-types.js';
 import {StagedChangesExistException} from '../../shared/exceptions/staged-changes-exist.exception.js';
 import type {NaturalIdGenerationPort} from '../../ports/id-generation/natural-id-generation.port.js';
 import {SESSION_MODE} from '../../shared/change-vocabulary.js';
+import {withTransaction} from '../../shared/transaction/with-transaction.js';
 
 /**
  * Implements REQ-SESS-09 (wipe UNSTAGED) and REQ-SESS-10 (retain as audit). (§7b.2)
@@ -29,51 +30,48 @@ export class EndSessionHandler implements CommandHandler<
   ) {}
 
   async handle(_cmd: EndSessionCommand): Promise<Result<SessionResult>> {
-    await this.uow.startTransaction();
-    try {
-      const session = this.uow.getWriteContext().session;
-      const sessionRepo = this.uow.getSessionRepository();
+    const session = this.uow.getWriteContext().session;
+    const sessionRepo = this.uow.getSessionRepository();
 
-      const stagedCount = await sessionRepo.countStagedChangesForSession(
-        session.sessionId,
-      );
-      if (stagedCount > 0) {
-        throw new StagedChangesExistException(stagedCount);
-      }
+    const {wipedCount, commitCount} = await withTransaction(
+      this.uow,
+      async () => {
+        const stagedCount = await sessionRepo.countStagedChangesForSession(
+          session.sessionId,
+        );
+        if (stagedCount > 0) {
+          throw new StagedChangesExistException(stagedCount);
+        }
 
-      const wipedCount = await sessionRepo.wipeUnstagedForSession(
-        session.sessionId,
-      );
+        const wiped = await sessionRepo.wipeUnstagedForSession(
+          session.sessionId,
+        );
 
-      const commitCount = await sessionRepo.countCommitsForSession(
-        session.sessionId,
-      );
-      if (commitCount === 0) {
-        await sessionRepo.deleteSession(session.sessionId);
-      } else {
-        await sessionRepo.markSessionEnded(session.sessionId);
-      }
+        const commits = await sessionRepo.countCommitsForSession(
+          session.sessionId,
+        );
+        if (commits === 0) {
+          await sessionRepo.deleteSession(session.sessionId);
+        } else {
+          await sessionRepo.markSessionEnded(session.sessionId);
+        }
+        return {wipedCount: wiped, commitCount: commits};
+      },
+    );
 
-      await this.uow.commit();
-      this.naturalIdGeneration.clear(session.fileSystemId);
-      const activeSession = await sessionRepo.findActiveSessionByFileSystemId(
-        session.fileSystemId,
-      );
-      const currentMode = activeSession?.mode ?? SESSION_MODE.ReadOnly;
-      return ResultFactory.ok<SessionResult>({
-        sessionId: session.sessionId,
-        projectId: session.projectId,
-        sessionMode: currentMode,
-        summary:
-          commitCount > 0
-            ? `Session ended with ${commitCount} commit(s). ${wipedCount} unstaged change(s) discarded. Session retained as audit history.`
-            : `Session ended with no commits. ${wipedCount} unstaged change(s) discarded. Session record removed.`,
-      });
-    } catch (error) {
-      if (this.uow.isInTransaction()) {
-        await this.uow.rollback();
-      }
-      throw error;
-    }
+    this.naturalIdGeneration.clear(session.fileSystemId);
+    const activeSession = await sessionRepo.findActiveSessionByFileSystemId(
+      session.fileSystemId,
+    );
+    const currentMode = activeSession?.mode ?? SESSION_MODE.ReadOnly;
+    return ResultFactory.ok<SessionResult>({
+      sessionId: session.sessionId,
+      projectId: session.projectId,
+      sessionMode: currentMode,
+      summary:
+        commitCount > 0
+          ? `Session ended with ${commitCount} commit(s). ${wipedCount} unstaged change(s) discarded. Session retained as audit history.`
+          : `Session ended with no commits. ${wipedCount} unstaged change(s) discarded. Session record removed.`,
+    });
   }
 }

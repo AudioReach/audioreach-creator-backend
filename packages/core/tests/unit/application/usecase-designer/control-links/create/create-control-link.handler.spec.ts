@@ -15,6 +15,7 @@ import type {SubsystemRepository} from '../../../../../../src/application/ports/
 import type {UnitOfWork} from '../../../../../../src/application/ports/persistence/unit-of-work.js';
 import type {QueryServices} from '../../../../../../src/application/ports/persistence/query-services/query-services.js';
 import type {IdGenerationPort} from '../../../../../../src/application/ports/id-generation/id-generation.port.js';
+import {createMockTransaction} from '../../../../../helpers/index.js';
 
 const fileSystemId = 10;
 
@@ -94,11 +95,7 @@ function makeUow(
   subsystem?: SubsystemRepository,
 ): UnitOfWork {
   return {
-    startTransaction: jest.fn().mockResolvedValue(undefined),
-    applyCachedActions: jest.fn().mockResolvedValue(undefined),
-    commit: jest.fn().mockResolvedValue(undefined),
-    rollback: jest.fn().mockResolvedValue(undefined),
-    isInTransaction: jest.fn().mockReturnValue(true),
+    ...createMockTransaction(),
     getWriteContext: jest.fn().mockReturnValue({
       session: {sessionId: 1, fileSystemId, mode: 'DESIGNER'},
       groupId: 'group-1',

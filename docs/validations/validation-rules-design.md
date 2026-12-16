@@ -973,33 +973,40 @@ Examples:
 
 **The request.** One upload issue per call: `{uploadIssueKey, fixOptionId, clientInputs}`. The server finds the stored issue by `uploadIssueKey` (§5.9.3), finds its fix option by `fixOptionId`, and builds the fix's command from the stored `commandType` and `commandPayload`, plus `clientInputs` for the fix option's `requiredClientInputs`. The client never sends a command, so this endpoint cannot run any other edit without a session.
 
-**The runner.** `UploadIssueFixRunner` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. A controller method for FR-REST-006 calls it; the endpoint has no `SessionGuard`.
+**The runner.** `FixUploadIssueHandler` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. The controller method for FR-REST-006 sends `FixUploadIssueCommand` through `CommandBus` with no session; the endpoint has no `SessionGuard`.
 
 ```text
-run(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
+handle(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
   1. Find the stored issue by key                → 404 UPLOAD_ISSUE_NOT_FOUND
      Find its fix option by fixOptionId          → 400 UPLOAD_FIX_OPTION_NOT_FOUND
      clientInputs must match requiredClientInputs → 400 UPLOAD_FIX_OPTION_NOT_FOUND
-  2. Accept fix (ResolveUploadIssueCommand): run it through CommandBus with no session.
-     Its handler removes the issue in one transaction (removeUploadIssue, which also
-     sets the project status, §5.9.2). Done.
-  3. Insert fix (a create command):
-     a. StartSessionCommand                      → a session is already active:
-                                                   409 UPLOAD_FIX_SESSION_OPEN, nothing changes
-     b. CommandBus.execute(fix command, session) → staged like any other edit
-     c. ApplyChangesCommand(projectId, {uploadIssueKey})
-                                                 → the staged edits and the issue removal
-                                                   are written in one transaction
-     d. EndSessionCommand
-     If b or c fails: DiscardChangesCommand, then EndSessionCommand. Nothing is saved,
-       the issue stays, and the command's issues are returned (422).
-     If d fails after c succeeded: retry once, then log an error with the session ID,
-       because a session left open blocks the next fix.
+  2. Accept fix (ResolveUploadIssueCommand): no session. One transaction runs
+     removeUploadIssue, which also sets the project status (§5.9.2). Done.
+  3. Insert fix (a create command). The runner starts one transaction, and every
+     step below runs inside it:
+     a. An edit session is already open          → 409 UPLOAD_FIX_SESSION_OPEN
+     b. StartSessionHandler (DESIGNER)           → the temporary session
+     c. The create handler                       → staged like any other edit;
+                                                   a failed check gives 422
+     d. ApplyChangesHandler                      → the commit checks, then the
+                                                   staged edits are written
+     e. removeUploadIssue                        → the issue and the project status
+     f. EndSessionHandler                        → the temporary session is ended
+     g. Commit.
+     If any step fails: roll back. No link is saved, the issue stays, no session
+       is left, and the error is returned.
 ```
 
-The session in step 3 exists only for the length of the request: the client never starts or ends it. When the response arrives, the session is already ended, with its edits saved or discarded.
+The session in step 3 exists only for the length of the request: the client never starts or ends it. Because the session is created and ended inside the same transaction as the fix, a failure at any step leaves no session behind, and the next fix can start its own.
 
-**Removing the issue in the apply-changes transaction.** `ApplyChangesCommand` gets an optional `uploadIssueKey`, set only by the runner. When it is set, `ApplyChangesHandler` calls `uow.getProjectRepository().removeUploadIssue(fileSystemId, uploadIssueKey)` after the commit checks and the apply steps, just before `uow.commit()`. A failed commit check or a failed write rolls back the removal with everything else. A normal "apply changes" from the client does not set it, and works as today.
+**One transaction across several handlers.** The handlers in steps 3b–3f also run on their own for other endpoints, where each one starts and commits its own transaction. To let them run inside the runner's transaction, each of them wraps its work in `withTransaction(uow, work)` (`packages/core/src/application/shared/transaction/with-transaction.ts`) instead of calling `startTransaction`, `commit` and `rollback` itself:
+
+- **No transaction open** (the handler is called on its own): `withTransaction` starts one, commits it when the work succeeds, and rolls it back when the work fails. This is the same behaviour as before.
+- **A transaction already open** (the handler is called by the runner): `withTransaction` uses the open transaction. It does not start, commit or roll back. After the work it writes the pending-change cache to the DB (`uow.applyCachedActions()`), which is what `commit()` would have done first, so the next handler reads the staged edits. An error is passed up to the runner, which rolls back.
+
+For example, `ApplyChangesHandler` called from `POST /commit-changes` commits its own transaction, as before. Called from the runner in step 3d, its writes stay uncommitted until step 3g, so a failure in step 3e or 3f rolls back the saved link too.
+
+All the handlers share the runner's `UnitOfWork`, so they use the same DB connection and transaction. The runner also clears the session's in-memory natural IDs when it rolls back, because `StartSessionHandler` loaded them in step 3b.
 
 **An edit session already open.** Only one session per project can be open, so the runner cannot start one while the user is editing. An insert fix then fails with 409 `UPLOAD_FIX_SESSION_OPEN`, and the user saves or discards their edits first. An accept fix needs no session, so it works while an edit session is open.
 
@@ -1011,23 +1018,27 @@ The session in step 3 exists only for the length of the request: the client neve
 | `CreateDataLinkCommand` | Inserting a held-back data link (§9, "Link fix commands") | The existing create-data-link payload | Creates the link with the usual checks; the runner removes the issue |
 | `CreateControlLinkCommand` | Inserting a held-back control link (§9, "Link fix commands") | The existing create-control-link payload | Creates the link with the usual checks; the runner removes the issue |
 
-The runner accepts only these command types; a stored fix option with any other `commandType` fails with 400. Insert fixes use the existing create commands, so their checks, and the commit checks run by apply changes, apply to a fix exactly as to the same edit made by hand. If a check fails, the user can pick another fix option. The create commands do not remove the issue; the runner does, in step 3c. `ResolveUploadIssueCommand` is not registered in `FixCommandDispatcher`, so `POST /apply-fix` refuses it.
+The runner accepts only these command types; a stored fix option with any other `commandType` fails with 400. Insert fixes use the existing create commands, so their checks, and the commit checks run by apply changes, apply to a fix exactly as to the same edit made by hand. If a check fails, the user can pick another fix option. The create commands do not remove the issue; the runner does, in step 3e. `ResolveUploadIssueCommand` is not registered in `FixCommandDispatcher`, so `POST /apply-fix` refuses it.
 
 **No acknowledge endpoint.** No `POST /acknowledge-data-loss` is built; every upload issue is cleared through its own fix. The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
 
 **Tests:**
-- Core unit, `UploadIssueFixRunner`:
-  - insert fix: the entity is saved, the issue is removed, and no session is left;
-  - insert fix whose create check fails: nothing is saved, the issue stays, no session is left, and the command's issues are returned;
-  - error in the apply-changes transaction: everything is rolled back and the issue stays;
-  - an edit session is already open: 409, and nothing changes;
-  - accept fix: no session is opened, the issue is removed, and the status goes back to `READY` when the last `DATA_LOSS` issue goes;
+- Core unit, `withTransaction`:
+  - no transaction open: starts one, commits on success, rolls back on failure;
+  - a transaction open: no second start, no commit, no rollback; the pending-change cache is written; an error is passed up;
+  - nested calls: one start and one commit, by the outer call; a failure in an inner call rolls back once.
+- Core unit, `FixUploadIssueHandler`:
+  - insert fix: one transaction; session, create, apply, issue removal and end session run in that order, then one commit;
+  - the create check fails, the commit checks fail, the issue removal fails, or ending the session fails: rollback, no commit, and the session's in-memory natural IDs are cleared;
+  - an edit session is already open: 409, rollback, and nothing changes;
+  - accept fix: no session is opened, and the issue is removed in one transaction;
   - unknown key: 404; the same key sent twice: the second call gets 404;
-  - unknown fix option, or missing or extra inputs: 400;
-  - ending the session fails after the commit: it is retried once, then an error is logged with the session ID.
-- Core unit, `ApplyChangesHandler`: with `uploadIssueKey`, the issue is removed in the same transaction; without it, nothing changes from today; a failing commit check leaves the issue in place.
+  - unknown fix option, or missing or extra inputs: 400.
+- Core unit, the handlers that use `withTransaction` (`StartSessionHandler`, `EndSessionHandler`, `ApplyChangesHandler`, `CreateDataLinkHandler`, the control-link create handlers): called on their own, they commit and roll back as before.
 - Core unit, `ResolveUploadIssueCommand`: the matching stored issue is removed; other stored issues stay.
-- E2E: see each rule section. In addition, with an edit session open, an insert fix returns 409 and changes nothing.
+- E2E: see each rule section. In addition:
+  - with an edit session open, an insert fix returns 409 and changes nothing;
+  - when `removeUploadIssue` fails during an insert fix, no link is saved, the issue stays, and no session is left (a new session can start); the same fix then succeeds when tried again.
 
 ---
 
