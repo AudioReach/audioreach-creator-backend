@@ -973,6 +973,13 @@ Examples:
 
 **The request.** One upload issue per call: `{uploadIssueKey, fixOptionId, clientInputs}`. The server finds the stored issue by `uploadIssueKey` (§5.9.3), finds its fix option by `fixOptionId`, and builds the fix's command from the stored `commandType` and `commandPayload`, plus `clientInputs` for the fix option's `requiredClientInputs`. The client never sends a command, so this endpoint cannot run any other edit without a session.
 
+**Client inputs.** Each entry of `requiredClientInputs` is a `ClientInputSpec`: `{field, label, type}`. The client answers with `clientInputs`, an object whose keys are the specs' `field` values and whose values are text, like the IDs in `commandPayload`. For example, a spec `{field: "heapId", label: "Heap ID", type: "NUMBER"}` is answered with `{"heapId": "0"}`. The server checks:
+
+- every spec's `field` has a value, and there is no other key, so the client can only fill the fields the fix option asks for and cannot replace any other stored payload value;
+- each value is text that matches its spec's `type`: a `NUMBER` value is a number such as `"0"` or `"12"`, a `BOOLEAN` value is `"true"` or `"false"`, and any text is a `STRING`.
+
+Any failed check gives 400 with the field's name, and nothing runs. The values then replace the matching `commandPayload` fields, and the command reads them as it reads the stored values.
+
 **The runner.** `FixUploadIssueHandler` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. The controller method for FR-REST-006 sends `FixUploadIssueCommand` through `CommandBus` with no session; the endpoint has no `SessionGuard`.
 
 ```text
@@ -980,6 +987,7 @@ handle(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
   1. Find the stored issue by key                → 404 UPLOAD_ISSUE_NOT_FOUND
      Find its fix option by fixOptionId          → 400 UPLOAD_FIX_OPTION_NOT_FOUND
      clientInputs must match requiredClientInputs → 400 UPLOAD_FIX_OPTION_NOT_FOUND
+       (the field names and the value types)
   2. Accept fix (ResolveUploadIssueCommand): no session. One transaction runs
      removeUploadIssue, which also sets the project status (§5.9.2). Done.
   3. Insert fix (a create command). The runner starts one transaction, and every
@@ -1033,7 +1041,9 @@ The runner accepts only these command types; a stored fix option with any other 
   - an edit session is already open: 409, rollback, and nothing changes;
   - accept fix: no session is opened, and the issue is removed in one transaction;
   - unknown key: 404; the same key sent twice: the second call gets 404;
-  - unknown fix option, or missing or extra inputs: 400.
+  - unknown fix option, or missing or extra inputs: 400, naming the field;
+  - a declared input with a valid value: accepted, and the value reaches the command;
+  - a value that does not match its spec's type (`"abc"` or `""` for `NUMBER`, `"yes"` for `BOOLEAN`), or is not text: 400, and nothing runs.
 - Core unit, the handlers that use `withTransaction` (`StartSessionHandler`, `EndSessionHandler`, `ApplyChangesHandler`, `CreateDataLinkHandler`, the control-link create handlers): called on their own, they commit and roll back as before.
 - Core unit, `ResolveUploadIssueCommand`: the matching stored issue is removed; other stored issues stay.
 - E2E: see each rule section. In addition:

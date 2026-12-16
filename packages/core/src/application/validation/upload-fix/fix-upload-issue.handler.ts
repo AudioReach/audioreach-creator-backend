@@ -17,6 +17,11 @@ import {InvalidInputException} from '../../shared/exceptions/invalid-input.excep
 import {ResourceNotFoundException} from '../../shared/exceptions/resource-not-found.exception.js';
 import {withTransaction} from '../../shared/transaction/with-transaction.js';
 import {FIX_COMMAND_TYPE} from '../../../domain/validation/fix-command-types.js';
+import {
+  CLIENT_INPUT_TYPE,
+  type ClientInputSpec,
+  type ClientInputType,
+} from '../../../shared/issues/fix-option.js';
 import {StartSessionCommand} from '../../edit-session/start-session/start-session.command.js';
 import {StartSessionHandler} from '../../edit-session/start-session/start-session.handler.js';
 import {ApplyChangesCommand} from '../../edit-session/apply-changes/apply-changes.command.js';
@@ -37,8 +42,8 @@ interface StoredFixOption {
   readonly commandType: string;
   /** Fields passed to the command constructor; IDs are strings. */
   readonly commandPayload: Readonly<Record<string, unknown>>;
-  /** Keys the client must supply in `clientInputs`; empty when none required. */
-  readonly requiredClientInputs?: readonly string[];
+  /** Inputs the client must supply in `clientInputs`, by `field`; empty when none required. */
+  readonly requiredClientInputs?: readonly ClientInputSpec[];
 }
 
 /**
@@ -245,28 +250,50 @@ function issueKey(issue: unknown): string | undefined {
 }
 
 /**
- * Checks that clientInputs has exactly the keys in requiredClientInputs.
- * Missing or extra keys throw InvalidInputException (HTTP 400).
+ * Checks that clientInputs has exactly the `field`s in requiredClientInputs,
+ * and that each value is text that matches its spec's type. Missing or extra
+ * keys, and wrong values, throw InvalidInputException (HTTP 400).
  */
 function validateClientInputs(
   fixOption: StoredFixOption,
-  clientInputs: Readonly<Record<string, string>>,
+  clientInputs: Readonly<Record<string, unknown>>,
 ): void {
-  const required = new Set(fixOption.requiredClientInputs ?? []);
+  const specs = fixOption.requiredClientInputs ?? [];
+  const required = new Set(specs.map(spec => spec.field));
   const supplied = new Set(Object.keys(clientInputs));
 
-  for (const key of required) {
-    if (!supplied.has(key)) {
+  for (const field of required) {
+    if (!supplied.has(field)) {
       throw new InvalidInputException(
-        `clientInputs missing required key: ${key}`,
+        `clientInputs missing required key: ${field}`,
       );
     }
   }
-  for (const key of supplied) {
-    if (!required.has(key)) {
+  for (const field of supplied) {
+    if (!required.has(field)) {
       throw new InvalidInputException(
-        `clientInputs has unexpected key: ${key}`,
+        `clientInputs has unexpected key: ${field}`,
       );
     }
+  }
+  for (const spec of specs) {
+    const value = clientInputs[spec.field];
+    if (typeof value !== 'string' || !matchesInputType(value, spec.type)) {
+      throw new InvalidInputException(
+        `clientInputs.${spec.field} must be a ${spec.type} value as text`,
+      );
+    }
+  }
+}
+
+/** True when `value` is text the create commands can read as `type`. */
+function matchesInputType(value: string, type: ClientInputType): boolean {
+  switch (type) {
+    case CLIENT_INPUT_TYPE.Number:
+      return value.trim() !== '' && Number.isFinite(Number(value));
+    case CLIENT_INPUT_TYPE.Boolean:
+      return value === 'true' || value === 'false';
+    case CLIENT_INPUT_TYPE.String:
+      return true;
   }
 }

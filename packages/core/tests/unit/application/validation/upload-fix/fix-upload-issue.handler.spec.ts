@@ -19,6 +19,10 @@ import {StartSessionHandler} from '../../../../../src/application/edit-session/s
 import {ApplyChangesHandler} from '../../../../../src/application/edit-session/apply-changes/apply-changes.handler.js';
 import {EndSessionHandler} from '../../../../../src/application/edit-session/end-session/end-session.handler.js';
 import {FIX_COMMAND_TYPE} from '../../../../../src/domain/validation/fix-command-types.js';
+import {
+  CLIENT_INPUT_TYPE,
+  type ClientInputType,
+} from '../../../../../src/shared/issues/fix-option.js';
 import {IssueSeverity} from '../../../../../src/shared/issues/index.js';
 import type {UnitOfWork} from '../../../../../src/application/ports/persistence/unit-of-work.js';
 import type {IdGenerationPort} from '../../../../../src/application/ports/id-generation/id-generation.port.js';
@@ -410,6 +414,109 @@ describe('FixUploadIssueHandler', () => {
 
       await expect(
         handler(uow).handle(command(FIX_OPTION_ID, {unexpectedKey: 'value'})),
+      ).rejects.toThrow(InvalidInputException);
+    });
+  });
+
+  describe('client inputs declared by the fix option', () => {
+    /** The insert issue, with the destination port asked from the client. */
+    function issueAskingFor(type: ClientInputType) {
+      const issue = insertDataLinkIssue();
+      const option = issue.fixOptions[0];
+      return {
+        ...issue,
+        fixOptions: [
+          {
+            ...option,
+            commandPayload: {
+              ...option.commandPayload,
+              destinationPortSystemId: null,
+            },
+            requiredClientInputs: [
+              {field: 'destinationPortSystemId', label: 'Port', type},
+            ],
+          },
+        ],
+      };
+    }
+
+    it('accepts the declared field and passes its value to the command', async () => {
+      const {uow, createDataLink} = makeUow({
+        storedIssues: [issueAskingFor(CLIENT_INPUT_TYPE.Number)],
+      });
+
+      const result = await handler(uow).handle(
+        command(FIX_OPTION_ID, {destinationPortSystemId: '302'}),
+      );
+
+      expect(result.kind).toBe(RESULT_KIND.Ok);
+      expect(createDataLink).toHaveBeenCalledWith(
+        expect.objectContaining({destinationPortSystemId: 302}),
+        expect.anything(),
+      );
+    });
+
+    it('names the missing field in the 400 error', async () => {
+      const {uow, createDataLink} = makeUow({
+        storedIssues: [issueAskingFor(CLIENT_INPUT_TYPE.Number)],
+      });
+
+      await expect(handler(uow).handle(command())).rejects.toThrow(
+        'clientInputs missing required key: destinationPortSystemId',
+      );
+      expect(createDataLink).not.toHaveBeenCalled();
+    });
+
+    it('rejects an undeclared field, so it cannot replace a stored payload value', async () => {
+      const {uow, createDataLink} = makeUow({
+        storedIssues: [issueAskingFor(CLIENT_INPUT_TYPE.Number)],
+      });
+
+      await expect(
+        handler(uow).handle(
+          command(FIX_OPTION_ID, {
+            destinationPortSystemId: '302',
+            sourceModuleSystemId: '999',
+          }),
+        ),
+      ).rejects.toThrow(
+        'clientInputs has unexpected key: sourceModuleSystemId',
+      );
+      expect(createDataLink).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [CLIENT_INPUT_TYPE.Number, 'abc'],
+      [CLIENT_INPUT_TYPE.Number, ''],
+      [CLIENT_INPUT_TYPE.Boolean, 'yes'],
+    ])(
+      'rejects a %s input with value %j before running the command',
+      async (type, value) => {
+        const {uow, tx, createDataLink} = makeUow({
+          storedIssues: [issueAskingFor(type)],
+        });
+
+        await expect(
+          handler(uow).handle(
+            command(FIX_OPTION_ID, {destinationPortSystemId: value}),
+          ),
+        ).rejects.toThrow(InvalidInputException);
+        expect(tx.startTransaction).not.toHaveBeenCalled();
+        expect(createDataLink).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects a value that is not text', async () => {
+      const {uow} = makeUow({
+        storedIssues: [issueAskingFor(CLIENT_INPUT_TYPE.Number)],
+      });
+      const inputs = {destinationPortSystemId: 302} as unknown as Record<
+        string,
+        string
+      >;
+
+      await expect(
+        handler(uow).handle(command(FIX_OPTION_ID, inputs)),
       ).rejects.toThrow(InvalidInputException);
     });
   });
