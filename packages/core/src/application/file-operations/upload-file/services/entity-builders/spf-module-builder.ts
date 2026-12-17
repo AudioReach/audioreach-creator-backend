@@ -549,8 +549,9 @@ export class SpfModuleBuilder {
         );
 
         // ARC-MOD-001: the definition must be in the AWSP and mapped for the
-        // container's processor. Without a processor the fact cannot be made,
-        // so that case falls through to the ERR_2004 path below.
+        // container's processor. Definitions are grouped by processor, so
+        // without one the definition cannot be looked up; that case keeps the
+        // ERR_2004 path below.
         const processorId = containerProcessorMap.get(moduleInfo.containerId);
         if (
           processorId !== undefined &&

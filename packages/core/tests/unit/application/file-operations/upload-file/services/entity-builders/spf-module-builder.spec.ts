@@ -1144,7 +1144,7 @@ describe('SpfModuleBuilder', () => {
         );
       });
 
-      it('keeps the ERR_2004 general issue for other conversion errors', async () => {
+      it('keeps the ERR_2004 general issue when the container processor is unknown and an AWSP definition has the module ID', async () => {
         const result = await build(1001, new Map<number, number>());
 
         expect(result.entities).toEqual([]);
@@ -1153,6 +1153,18 @@ describe('SpfModuleBuilder', () => {
         expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
         expect(result.issues[0].message).toContain(
           'No processor ID found for container 2',
+        );
+      });
+
+      it(`keeps the ERR_2004 general issue, not ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}, when the container processor is unknown and no AWSP definition has the module ID`, async () => {
+        const result = await build(9999, new Map<number, number>());
+
+        expect(result.entities).toEqual([]);
+        expect(result.uploadIssueFacts).toEqual([]);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
+        expect(result.issues[0].message).toContain(
+          'Module definition not found for ID: 9999',
         );
       });
     });

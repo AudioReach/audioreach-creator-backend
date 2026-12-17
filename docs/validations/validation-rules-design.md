@@ -1200,13 +1200,14 @@ moduleDefinition = AWSP definition with id === moduleInstance.moduleId
 processorId      = containerProcessorMap.get(moduleInfo.containerId)
 definitionSystemId = foreignKeyMapper.getModuleDefinitionSystemId(processorId, moduleInstance.moduleId)
 
-if moduleDefinition is not found OR definitionSystemId is not found:
+if processorId is known AND (moduleDefinition is not found OR definitionSystemId is not found):
   uploadIssueFacts.push(newModuleDefinitionNotFoundIssue(moduleInstance, processorId))
   log spf_module_definition_not_found
   skip this module instance
 ```
 
-- Other conversion errors (for example "No processor ID found for container") keep today's `ERR_2004` general issue.
+- **The container's processor is unknown.** Module definitions are grouped by processor: the same module ID can have a different definition on each processor. Without the processor of the instance's container, the definition cannot be looked up, so this is not ARC-MOD-001. The module is skipped with today's `ERR_2004` general issue, which is shown once in the upload response and not stored. At save time, ARC-CON-001 (§8.1) reports the container's missing property. The `ERR_2004` message is "Module definition not found for ID" when no AWSP definition has the instance's `moduleId`, and "No processor ID found for container" otherwise.
+- Other conversion errors keep today's `ERR_2004` general issue.
 - **Knock-on:** the skipped module's data and control links cannot find it either, so each gives an ARC-LINK-002 or ARC-LINK-004 issue (§9.1, §9.3).
 
 **Returning the issues to the upload code:** the module build result gets an `uploadIssueFacts: IssueFact[]` field next to `issues`. `UploadFileOrchestrator` adds them to `this.uploadIssueFacts` (§5.9.2).
@@ -1247,7 +1248,8 @@ if moduleDefinition is not found OR definitionSystemId is not found:
 - Definition found for the processor → module built, no issue
 - AWSP definition missing → no module; one ARC-MOD-001 issue with its `uploadIssueKey` and the resolve fix
 - AWSP definition exists but not for this processor → no module; one ARC-MOD-001 issue
-- Other conversion error → no module; `ERR_2004` general issue, no ARC-MOD-001
+- Container's processor unknown, an AWSP definition has the `moduleId` → no module; `ERR_2004` "No processor ID found for container", no ARC-MOD-001
+- Container's processor unknown, no AWSP definition has the `moduleId` → no module; `ERR_2004` "Module definition not found for ID", no ARC-MOD-001
 
 **Upload test:** an upload with a module instance whose definition is missing returns one ARC-MOD-001 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
 
