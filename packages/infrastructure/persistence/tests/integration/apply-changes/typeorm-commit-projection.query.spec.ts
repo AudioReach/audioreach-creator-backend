@@ -32,6 +32,7 @@ import {KeyDefinitionSchema} from '../../../src/persistence-typeorm-sqllite/enti
 import {ValueDefinitionSchema} from '../../../src/persistence-typeorm-sqllite/entity-schema/definitions/key-value/value-definition.schema.js';
 import {ENTITY_NAMES} from '../../../src/persistence-typeorm-sqllite/entity-schema/entity-table-names.js';
 import {TypeOrmCommitProjectionQuery} from '../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-commit-projection.query.js';
+import {TypeOrmSessionRepository} from '../../../src/persistence-typeorm-sqllite/repositories/session/typeorm-session.repository.js';
 
 const FILE_SYSTEM_ID = 10;
 
@@ -131,6 +132,47 @@ describe('TypeOrmCommitProjectionQuery', () => {
       ...fields,
     };
   }
+
+  it('projects a staged Keep confirmation without graph changes and excludes it after unstage', async () => {
+    const {dataSource, sessionId, query} = await seed();
+    const referencedComponents = {
+      sgSystemIds: [200, 201],
+      dataLinkSystemIds: [],
+      controlLinkSystemIds: [],
+    };
+    await dataSource.getRepository(EditActionSchema).insert(
+      row(sessionId, {
+        aggregateId: 100,
+        targetSystemId: 100,
+        targetTable: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        newValue: {referencedComponents},
+      }),
+    );
+    const staged = await query.load();
+    expect(staged.after).toEqual(staged.before);
+    expect(staged.stagedUsecaseSystemIds.updated).toEqual([100]);
+    expect(staged.stagedSgkvAssignments).toEqual([]);
+    expect(staged.activeManualUsecaseEdits).toEqual([
+      expect.objectContaining({
+        operation: CHANGE_OPERATION.Update,
+        referencedComponents,
+      }),
+    ]);
+
+    await new TypeOrmSessionRepository(
+      dataSource.manager,
+    ).updateChangeStatusByAggregateIds(
+      sessionId,
+      [100],
+      CHANGE_STATUS.Unstaged,
+    );
+    const unstaged = await query.load();
+    expect(unstaged.after).toEqual(unstaged.before);
+    expect(unstaged.activeManualUsecaseEdits).toEqual([]);
+    expect(unstaged.stagedUsecaseSystemIds.updated).toEqual([]);
+    expect(await dataSource.getRepository(EditActionSchema).count()).toBe(1);
+  });
 
   it('projects STAGED rows over the committed graph and ignores UNSTAGED rows', async () => {
     const {dataSource, sessionId, query} = await seed();

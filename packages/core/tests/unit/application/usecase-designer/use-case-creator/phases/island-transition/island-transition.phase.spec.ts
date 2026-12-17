@@ -25,6 +25,7 @@ import {
 } from '../../../../../../../src/domain/entities/usecase-data/usecase/usecase-type.js';
 import type {ControlLink} from '../../../../../../../src/domain/entities/usecase-data/links/control-link.js';
 import type {DataLink} from '../../../../../../../src/domain/entities/usecase-data/links/data-link.js';
+import type {ActiveManualUsecaseEdit} from '../../../../../../../src/application/ports/persistence/repositories/usecase/usecase.repository.js';
 
 interface FixtureOptions {
   readonly mode?: (typeof ROUTING_MODE)[keyof typeof ROUTING_MODE];
@@ -34,6 +35,7 @@ interface FixtureOptions {
   readonly routableDataLinks?: readonly DataLink[];
   readonly routableControlLinks?: readonly ControlLink[];
   readonly topologyChangeAnalysis?: TopologyChangeAnalysis | null;
+  readonly activeManualUsecaseEdits?: readonly ActiveManualUsecaseEdit[];
 }
 
 function usecase(
@@ -145,7 +147,7 @@ function createFixture(options: FixtureOptions = {}) {
       committedUsecases,
       sessionEdits: emptyGraphEdits(),
     },
-    activeManualUsecaseEdits: [],
+    activeManualUsecaseEdits: [...(options.activeManualUsecaseEdits ?? [])],
   };
   const input =
     options.mode === ROUTING_MODE.Manual
@@ -170,6 +172,71 @@ function runPhase(fixture: ReturnType<typeof createFixture>) {
 }
 
 describe('IslandTransitionPhase', () => {
+  it('allows a Keep-confirmed ISLAND and another eligible usecase to be promoted', () => {
+    const kept = usecase(
+      1,
+      [1, 2],
+      [{sourceSubgraphSystemId: 1, destSubgraphSystemId: 2}],
+    );
+    const other = usecase(
+      2,
+      [3, 4],
+      [{sourceSubgraphSystemId: 3, destSubgraphSystemId: 4}],
+    );
+    const before = JSON.stringify(kept);
+    const fixture = createFixture({
+      usecases: [kept, other],
+      routableDataLinks: [dataLink(101, 1, 2), dataLink(102, 3, 4)],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          usecase: kept,
+          operation: 'UPDATE',
+          referencedComponents: {
+            sgSystemIds: [1, 2],
+            dataLinkSystemIds: [101],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+    });
+
+    expect(runPhase(fixture).kind).toBe(RESULT_KIND.Ok);
+    expect(
+      fixture.context.islandTransitions.map(
+        transition => transition.usecase.systemId,
+      ),
+    ).toEqual([1, 2]);
+    expect(JSON.stringify(kept)).toBe(before);
+  });
+
+  it('does not exempt a real manual topology edit from existing ISLAND maintenance', () => {
+    const edited = usecase(
+      1,
+      [1, 2],
+      [{sourceSubgraphSystemId: 1, destSubgraphSystemId: 2}],
+    );
+    const fixture = createFixture({
+      usecases: [edited],
+      routableDataLinks: [dataLink(101, 1, 2)],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          usecase: edited,
+          operation: 'UPDATE',
+          referencedComponents: {
+            sgSystemIds: [1, 2],
+            dataLinkSystemIds: [101],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+    });
+
+    expect(runPhase(fixture).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.islandTransitions).toHaveLength(1);
+  });
+
   it('returns success without descriptors or repository access when deletion analysis is null', async () => {
     const fixture = createFixture({
       usecases: [

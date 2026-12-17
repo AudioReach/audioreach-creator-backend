@@ -405,7 +405,21 @@ when a standalone normalization analyzer recognizes a valid rewrite.
   all distinct competitors. Selecting replaces existing identity; merge-all
   preserves an existing owner when present and does not invent links between
   disjoint alternatives. KEEP_EXISTING is available only with an existing owner
-  and writes no new UC. Legacy committed duplicates are not magically cleaned up.
+  and creates no new UC or topology change. It records a session-scoped
+  MANUAL/STAGED root UPDATE confirmation, retaining identity, GKV, members, pairs,
+  type, alias and categories. It references only the existing topology and copies
+  no rejected candidate SGKV assignments. The confirmation survives rerouting and
+  failed commit; successful staged application or discard removes it. Rejected
+  graph components remain available, with coverage checked across all effective
+  usecases (data links need their directed pair). Dependency, stale-choice, orphan
+  and commit validation still apply. This supersedes historical FR-DUP-04's
+  "no edit-action" wording; no post-commit confirmation is required. Legacy
+  committed duplicates are not magically cleaned up.
+  Keep does not block legitimate promotion of that same usecase. Automatic
+  type-only updates are separate AUTO_ROUTING field actions and must not overwrite
+  the MANUAL confirmation. A promotion may appear as a routing UPDATE and is
+  applied at commit only if staged. Normal commit-time direction/type corrections
+  remain enabled and reuse the manual root rather than a conflicting empty marker.
 - **Manual authority:** one valid same-GKV manual override suppresses automatic
   candidates; multiple overrides fail. Manual same-GKV/different-topology creation
   is blocking, not an automatic replace. Missing references invalidate a saved

@@ -32,6 +32,27 @@ aggregate ID is staging identity; target ID is row identity. Usecase root payloa
 can carry `referencedComponents` and content-only `sgkvAssignments`: dependencies,
 not ordinary UseCase columns.
 
+A Keep existing collision choice carries only retained-topology references in a
+MANUAL/STAGED root UPDATE. Commit still includes it in the staged projection and
+dependency/orphan validation. The reducer recognizes this references-only manual
+confirmation and preserves its source edit-action IDs; application consumes it
+without updating a permanent row, after verifying complete staged-row coverage.
+Failed commit retains it through rollback, while successful staged application or
+discard removes it. Unstage changes status, not manual routing authority; unstaged
+confirmations are excluded from commit and follow the normal session lifecycle.
+
+Keep and a legitimate ISLAND promotion can coexist on the same usecase: the manual
+confirmation remains in its root slot and the automatic type-only update uses the
+`type` field slot (UNSTAGED by default). Staging the promotion lets commit reduce
+both source actions into one physical type UPDATE and consume their staged IDs.
+An unstaged promotion is not applied or consumed when the confirmation commits.
+
+When commit-time ISLAND normalization stages pair-direction corrections, it reuses
+an existing staged manual root carrying dependency references instead of creating a
+conflicting empty whole-row marker. Real direction/type corrections are still
+applied normally; Keep itself does not alter topology, but normal commit
+normalization may correct it when required by the effective graph.
+
 Effective reads apply overlay before mutable filters. SQL committed-state filters
 alone can miss rows moved into scope or retain rows moved out. Candidate
 augmentation/overlay must precede those filters; explicit committed reads are for

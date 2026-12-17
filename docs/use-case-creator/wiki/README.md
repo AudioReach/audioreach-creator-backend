@@ -180,7 +180,16 @@ alternative exists), and `MERGE_ALL`. Selecting replaces existing identity;
 merging updates it when present. Choices are replayed against current state and
 can become stale. Do not synthesize candidate IDs/payloads. Fixes are MANUAL edits
 that still need successful commit. A keep choice does not create another same-GKV
-usecase or record a new topology.
+usecase or record a new topology. It records a session-scoped MANUAL/STAGED
+confirmation on the existing usecase, preserving its content and identity so
+rerouting can proceed to orphan checks. Rejected graph components remain available;
+uncovered components may still produce diagnostics. The confirmation survives
+rerouting and failed commit, and is removed by successful staged application or
+discard. It does not bypass dependency or commit validation.
+Keep and promotion are compatible: routing may promote the same usecase and report
+a real UPDATE, while preserving the MANUAL confirmation. The promotion is a separate
+AUTO_ROUTING proposal; stage it to apply its type change at commit. Commit may still
+apply normal direction/type corrections when required by the effective graph.
 
 ## Troubleshooting and current limits
 

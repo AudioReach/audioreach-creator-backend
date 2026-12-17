@@ -181,7 +181,7 @@ stale. It does not run the ordinary Phase 11/12 path for a single fix.
 
 | Wire mode | Effect |
 | --- | --- |
-| `KEEP_EXISTING` | Requires an existing alternative; no usecase writes. |
+| `KEEP_EXISTING` | Requires an existing alternative; records a session-scoped MANUAL/STAGED root UPDATE confirmation without changing identity, GKV, members, pairs, type, alias or categories. |
 | `SELECT_CANDIDATE` | Selects a current new alternative; deletes existing if present and creates a fresh-identity MANUAL UC. |
 | `MERGE_ALL` | Unions candidates and existing topology; updates existing identity when present, otherwise creates a MANUAL UC. Deduplicates data directions/control relationships. |
 
@@ -189,6 +189,21 @@ The [stager](../../../packages/core/src/application/usecase-designer/use-case-cr
 records references/SGKV additions. Fixes are MANUAL/STAGED and survive automatic
 cleanup. Replay uses canonical numeric selection, not fabricated topology or old
 exclusion arrays. It protects choices, not all concurrency races.
+
+Keep references only the retained topology and copies no rejected candidate SGKV
+assignments. The confirmation lets the same routing input proceed beyond the
+resolved collision to orphan validation. Rejected graph components are not
+deleted: coverage uses all effective usecases, and data links require their real
+directed pair, not just endpoint membership. Dependency/stale-choice checks still
+apply. The confirmation survives rerouting and failed commit; successful staged
+application or discard removes it. No post-commit resolution record is retained.
+
+Keep selects the existing owner; it does not freeze legitimate type promotion.
+Automatic type-only updates use a separate `type` field slot with AUTO_ROUTING
+source, while the confirmation remains a MANUAL root action. Rerouting can report
+a real promotion UPDATE for the same usecase ID; it does not re-emit the confirmation
+as a new update. Automatic cleanup replaces the generated proposal, not the Keep
+decision. Commit-time direction normalization and safety validation still run.
 
 ## Tests and investigation
 

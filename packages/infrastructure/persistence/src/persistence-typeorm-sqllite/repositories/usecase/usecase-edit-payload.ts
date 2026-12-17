@@ -4,6 +4,9 @@
  */
 
 import type {ReferencedComponents, UsecaseSgkvAssignment} from '@arc/core';
+import {CHANGE_OPERATION, SOURCE} from '@arc/core';
+import type {EditActionRow} from '../../entity-schema/edit-session/edit-action.schema.js';
+import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
 
 /*
  * Readers for the routing fields that a UseCase edit-action payload carries
@@ -21,6 +24,31 @@ function isSystemIdArray(candidate: unknown): candidate is number[] {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Recognizes a metadata-only MANUAL root UPDATE, such as a Keep confirmation.
+ * `referencedComponents` is pending-edit metadata, not a UseCase table column.
+ * Requiring it to be the only payload field excludes real column updates such
+ * as `type` or `alias`, allowing commit to consume this row without an empty
+ * database UPDATE.
+ *
+ * This describes only the root row: membership/pair rows may still contain real
+ * changes. It checks payload shape, not whether referenced components exist;
+ * normal dependency validation checks their existence separately.
+ */
+export function isUsecaseConfirmation(row: EditActionRow): boolean {
+  const payload = row.newValue;
+  return (
+    row.targetTable === ENTITY_NAMES.UseCase &&
+    row.operation === CHANGE_OPERATION.Update &&
+    row.source === SOURCE.Manual &&
+    row.aggregateId === row.targetSystemId &&
+    row.fieldPath === null &&
+    isRecord(payload) &&
+    Object.keys(payload).length === 1 &&
+    parseReferencedComponents(payload) !== null
+  );
 }
 
 /** Reads `referencedComponents`; `null` when it is absent or malformed. */
