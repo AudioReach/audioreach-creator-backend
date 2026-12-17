@@ -313,6 +313,28 @@ function descriptor(
       };
 }
 
+function retainedComponentReferences(
+  input: AutoRoutingInput,
+  existing: UseCase,
+): ReferencedComponents {
+  const references = componentReferences(
+    input,
+    existing.subgraphSystemIds,
+    existing.subgraphPairs,
+  );
+  const pairs = new Set(
+    existing.subgraphPairs.map(pair => unorderedPairKeyOf(pair)),
+  );
+  return {
+    ...references,
+    // Control peers are module IDs; use the subgraphs of the retained pair.
+    controlLinkSystemIds: input.graphSnapshot.overlayControlLinks
+      .filter(link => pairs.has(unorderedPairKeyOf(link)))
+      .map(link => link.systemId)
+      .sort((left, right) => left - right),
+  };
+}
+
 export class SameGkvCollisionResolutionStager {
   async stage(
     group: SameGkvCollisionGroup,
@@ -321,11 +343,22 @@ export class SameGkvCollisionResolutionStager {
     uow: UnitOfWork,
     idGeneration: IdGenerationPort,
   ): Promise<UsecaseChangeDescriptor[]> {
-    if (selection.mode === COLLISION_RESOLUTION_MODE.KeepExisting) return [];
-
     const existing = existingAlternative(group)?.usecase ?? null;
     const repository = uow.getUsecaseRepository();
     const options = {source: SOURCE.Manual} as const;
+    if (selection.mode === COLLISION_RESOLUTION_MODE.KeepExisting) {
+      if (existing === null)
+        throw new Error('KEEP_EXISTING requires an existing usecase');
+      const ref = await repository.applyStructuralChange(
+        existing.systemId,
+        {},
+        options,
+        retainedComponentReferences(input, existing),
+      );
+      const change = descriptor(ref, CHANGE_OPERATION.Update);
+      return change === null ? [] : [change];
+    }
+
     let candidate: RoutedUsecaseCandidate;
     let selectedPairs: readonly SubgraphPair[];
     if (selection.mode === COLLISION_RESOLUTION_MODE.SelectCandidate) {

@@ -61,7 +61,10 @@ export class TypeOrmApplyChangesService {
     // eslint-disable-next-line unicorn/no-array-reduce, unicorn/no-array-callback-reference -- ApplyEditActionReducer.reduce() is the service API.
     const actions = await this.reducer.reduce(rows);
     validateSourceCoverage(selectedChangeIds, actions);
-    await this.execute(this.manager, actions);
+    await this.execute(
+      this.manager,
+      actions.filter(action => action.confirmationOnly !== true),
+    );
 
     const deleted = await this.sessionRepository.deleteStagedEditActionsByIds(
       sessionId,

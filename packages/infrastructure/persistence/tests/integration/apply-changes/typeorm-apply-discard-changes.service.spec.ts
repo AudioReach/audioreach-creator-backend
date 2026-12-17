@@ -36,6 +36,7 @@ import {ApplyEditActionReducer} from '../../../src/persistence-typeorm-sqllite/s
 import {TypeOrmApplyChangesService} from '../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-apply-changes.service.js';
 import {TypeOrmDiscardChangesService} from '../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-discard-changes.service.js';
 import {TypeOrmSessionRepository} from '../../../src/persistence-typeorm-sqllite/repositories/session/typeorm-session.repository.js';
+import {jest} from '@jest/globals';
 
 describe('TypeOrm apply/discard changes services', () => {
   beforeAll(setupIntegrationTest);
@@ -200,6 +201,80 @@ describe('TypeOrm apply/discard changes services', () => {
       }),
     ]);
     expect(await manager.getRepository(SessionCommitSchema).count()).toBe(0);
+  });
+
+  it('consumes a staged confirmation without a physical UPDATE or applying unstaged fields', async () => {
+    const {dataSource, session} = await seedSession();
+    const manager = dataSource.manager;
+    const usecases = manager.getRepository(UseCaseSchema);
+    await usecases.save({
+      systemId: 100,
+      fileSystemId: 10,
+      aliasId: 1,
+      alias: 'retained',
+      type: USECASE_TYPE.Linked,
+    });
+    const before = await usecases.findOneByOrFail({systemId: 100});
+    const editActions = manager.getRepository(EditActionSchema);
+    await editActions.insert([
+      {
+        sessionId: session.sessionId,
+        aggregateId: 100,
+        targetSystemId: 100,
+        targetTable: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        fieldPath: null,
+        newValue: {
+          referencedComponents: {
+            sgSystemIds: [],
+            dataLinkSystemIds: [],
+            controlLinkSystemIds: [],
+          },
+        },
+        source: SOURCE.Manual,
+        changeStatus: CHANGE_STATUS.Staged,
+        linkedEntityGroupId: null,
+      },
+      {
+        sessionId: session.sessionId,
+        aggregateId: 100,
+        targetSystemId: 100,
+        targetTable: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        fieldPath: 'type',
+        newValue: {type: USECASE_TYPE.Island},
+        source: SOURCE.Manual,
+        changeStatus: CHANGE_STATUS.Unstaged,
+        linkedEntityGroupId: null,
+      },
+    ]);
+    const execute = jest.fn(async () => undefined);
+    const applied = await new TypeOrmApplyChangesService(
+      {
+        session: {
+          sessionId: session.sessionId,
+          mode: SESSION_MODE.Designer,
+          fileSystemId: 10,
+          projectId: '1',
+        },
+        groupId: 'apply-group',
+      },
+      manager,
+      new EditActionsQueryService(manager),
+      new ApplyEditActionReducer(manager),
+      new TypeOrmSessionRepository(manager),
+      execute,
+    ).apply();
+
+    expect(applied).toBe(true);
+    expect(execute).toHaveBeenCalledWith(manager, []);
+    expect(await usecases.findOneByOrFail({systemId: 100})).toEqual(before);
+    expect(await editActions.find()).toEqual([
+      expect.objectContaining({
+        fieldPath: 'type',
+        changeStatus: CHANGE_STATUS.Unstaged,
+      }),
+    ]);
   });
 
   it('returns false for an empty staged selection and discard clears every status', async () => {

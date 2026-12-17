@@ -26,7 +26,7 @@ import type {
   UseCase,
   ENTITY_TYPE,
 } from '@arc/core';
-import {CHANGE_OPERATION} from '@arc/core';
+import {CHANGE_OPERATION, CHANGE_STATUS, SOURCE} from '@arc/core';
 import type {PendingChangeWriter} from '../../services/pending-change-writer.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
 import {UsecaseOverlayFetcher} from '../../fetchers/usecase-overlay-fetcher.js';
@@ -433,6 +433,7 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
     return this.toChangeRef(ucSystemId, rootChangeId);
   }
 
+  /** Stages a type change on the same usecase; it does not replace its identity. */
   async changeType(
     ucSystemId: number,
     newType: UsecaseType,
@@ -445,6 +446,11 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
         targetSystemId: ucSystemId,
         aggregateId: ucSystemId,
         delta: {type: newType},
+        // Keep automatic promotion separate from a references-only MANUAL Keep
+        // root. The default accumulator would merge the type into that root and
+        // replace its source, causing automatic cleanup to discard the choice.
+        // Manual calls retain their existing accumulation behavior.
+        ...(options?.source === SOURCE.AutoRouting ? {fieldGroup: 'type'} : {}),
         ...options,
       },
       session.sessionId,
@@ -523,12 +529,42 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
       return null;
     }
 
+    if (
+      Object.keys(usecaseDelta).length === 0 &&
+      options?.source === SOURCE.Manual
+    ) {
+      // A manual correction already has an aggregate root when Keep confirmed
+      // it. Reuse that root instead of an incompatible whole-row empty marker.
+      const roots = await new EditActionsQueryService(this.manager).query({
+        sessionId,
+        aggregateId: ucSystemId,
+        targetTable: ENTITY_NAMES.UseCase,
+        source: SOURCE.Manual,
+        operations: [CHANGE_OPERATION.Update],
+        changeStatus: CHANGE_STATUS.Staged,
+      });
+      const root = roots.find(
+        row =>
+          row.targetSystemId === ucSystemId &&
+          row.fieldPath === null &&
+          parseReferencedComponents(row.newValue as Record<string, unknown>) !==
+            null,
+      );
+      if (root !== undefined) return root.changeId;
+    }
+
+    const typeOnlyAutomaticUpdate =
+      options?.source === SOURCE.AutoRouting &&
+      newType !== undefined &&
+      referencedComponents === undefined &&
+      sgkvAssignments === undefined;
     return this.writer.writeDelta(
       {
         targetTable: ENTITY_NAMES.UseCase,
         targetSystemId: ucSystemId,
         aggregateId: ucSystemId,
         delta: usecaseDelta,
+        ...(typeOnlyAutomaticUpdate ? {fieldGroup: 'type'} : {}),
         ...options,
       },
       sessionId,

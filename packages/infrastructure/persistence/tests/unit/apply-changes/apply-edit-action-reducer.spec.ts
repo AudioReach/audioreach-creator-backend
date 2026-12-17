@@ -48,6 +48,144 @@ function manager(
 }
 
 describe('ApplyEditActionReducer', () => {
+  it('merges a manual confirmation and a staged automatic promotion with both source IDs', async () => {
+    const actions = await new ApplyEditActionReducer(
+      manager(['systemId', 'type']),
+    ).reduce([
+      row({
+        changeId: 7,
+        aggregateId: 30,
+        targetTable: ENTITY_NAMES.UseCase,
+        newValue: {
+          referencedComponents: {
+            sgSystemIds: [70],
+            dataLinkSystemIds: [],
+            controlLinkSystemIds: [],
+          },
+        },
+      }),
+      row({
+        changeId: 8,
+        aggregateId: 30,
+        targetTable: ENTITY_NAMES.UseCase,
+        fieldPath: 'type',
+        source: SOURCE.AutoRouting,
+        newValue: {type: 'LINKED'},
+      }),
+    ]);
+    expect(actions).toEqual([
+      {
+        tableName: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        targetSystemId: 30,
+        values: {type: 'LINKED'},
+        sourceEditActionIds: [7, 8],
+      },
+    ]);
+  });
+
+  it('keeps source coverage for a references-only manual UseCase confirmation', async () => {
+    const actions = await new ApplyEditActionReducer(manager()).reduce([
+      row({
+        targetTable: ENTITY_NAMES.UseCase,
+        aggregateId: 30,
+        newValue: {
+          referencedComponents: {
+            sgSystemIds: [70],
+            dataLinkSystemIds: [],
+            controlLinkSystemIds: [],
+          },
+        },
+      }),
+    ]);
+
+    expect(actions).toEqual([
+      {
+        tableName: ENTITY_NAMES.UseCase,
+        operation: CHANGE_OPERATION.Update,
+        targetSystemId: 30,
+        sourceEditActionIds: [1],
+        confirmationOnly: true,
+      },
+    ]);
+  });
+
+  it.each([
+    {},
+    {referencedComponents: {sgSystemIds: [70]}},
+    {
+      referencedComponents: {
+        sgSystemIds: [70],
+        dataLinkSystemIds: [],
+        controlLinkSystemIds: [],
+      },
+      sgkvAssignments: [],
+    },
+  ])('rejects empty or malformed UseCase UPDATE payload %j', async newValue => {
+    await expect(
+      new ApplyEditActionReducer(manager()).reduce([
+        row({targetTable: ENTITY_NAMES.UseCase, newValue}),
+      ]),
+    ).rejects.toMatchObject({errorCode: 'COMMIT_VALIDATION_FAILED'});
+  });
+
+  it('still rejects a generic empty UPDATE', async () => {
+    await expect(
+      new ApplyEditActionReducer(manager()).reduce([row({newValue: {}})]),
+    ).rejects.toMatchObject({errorCode: 'COMMIT_VALIDATION_FAILED'});
+  });
+
+  it('does not treat automatic references-only updates as manual confirmations', async () => {
+    await expect(
+      new ApplyEditActionReducer(manager()).reduce([
+        row({
+          aggregateId: 30,
+          targetTable: ENTITY_NAMES.UseCase,
+          source: SOURCE.AutoRouting,
+          newValue: {
+            referencedComponents: {
+              sgSystemIds: [70],
+              dataLinkSystemIds: [],
+              controlLinkSystemIds: [],
+            },
+          },
+        }),
+      ]),
+    ).rejects.toMatchObject({errorCode: 'COMMIT_VALIDATION_FAILED'});
+  });
+
+  it('merges a confirmation with real staged fields without skipping the physical update', async () => {
+    const actions = await new ApplyEditActionReducer(manager()).reduce([
+      row({
+        aggregateId: 30,
+        targetTable: ENTITY_NAMES.UseCase,
+        newValue: {
+          referencedComponents: {
+            sgSystemIds: [70],
+            dataLinkSystemIds: [],
+            controlLinkSystemIds: [],
+          },
+        },
+      }),
+      row({
+        changeId: 2,
+        aggregateId: 30,
+        targetTable: ENTITY_NAMES.UseCase,
+        fieldPath: 'alias',
+        newValue: {alias: 'renamed'},
+      }),
+    ]);
+    expect(actions).toEqual([
+      {
+        tableName: ENTITY_NAMES.UseCase,
+        targetSystemId: 30,
+        operation: CHANGE_OPERATION.Update,
+        values: {alias: 'renamed'},
+        sourceEditActionIds: [1, 2],
+      },
+    ]);
+  });
+
   it('reduces a system-id CREATE into identity, values, and source IDs', async () => {
     const actions = await new ApplyEditActionReducer(manager()).reduce([
       row({

@@ -7,6 +7,7 @@ import {CHANGE_OPERATION, CommitValidationFailedException} from '@arc/core';
 import type {EntityManager} from 'typeorm';
 import type {EditActionRow} from '../../entity-schema/edit-session/edit-action.schema.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
+import {isUsecaseConfirmation} from '../../repositories/usecase/usecase-edit-payload.js';
 import type {
   ApplyChangeOperation,
   ReducedEditAction,
@@ -154,6 +155,10 @@ export class ApplyEditActionReducer {
       operation === CHANGE_OPERATION.Update &&
       Object.keys(values).length === 0
     ) {
+      // Keep existing records manual authority, not a permanent-table mutation.
+      // Retain its source IDs for validation and exact staged-row cleanup.
+      if (rows.every(row => isUsecaseConfirmation(row)))
+        return {...base, confirmationOnly: true};
       this.fail(first, 'UPDATE contains no persisted values');
     }
     return Object.keys(values).length === 0 ? base : {...base, values};

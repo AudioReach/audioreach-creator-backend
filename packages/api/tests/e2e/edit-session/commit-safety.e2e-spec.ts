@@ -39,6 +39,7 @@ interface StagedRow {
   newValue: Record<string, unknown>;
   source?: string;
   changeStatus?: string;
+  fieldPath?: string | null;
 }
 
 describe('E2E: commit safety checks', () => {
@@ -269,6 +270,223 @@ describe('E2E: commit safety checks', () => {
     relatedEntities?: {subgraphs?: {systemId: string}[]};
     fixOptions?: {commandType: string; commandPayload: object}[];
   }
+
+  it('consumes a Keep confirmation on commit, retains it on failure, and discards it normally', async () => {
+    const ctx = await openProject();
+    const {usecaseSystemId, subgraphSystemId} = await singleSubgraphUsecase(
+      ctx.fileSystemId,
+    );
+    const retainedState = async () => ({
+      usecase: await dataSource
+        .getRepository('UseCase')
+        .findOneByOrFail({systemId: usecaseSystemId}),
+      members: await dataSource
+        .getRepository('UseCaseSubgraph')
+        .find({where: {usecaseSystemId}}),
+      pairs: await dataSource
+        .getRepository('UseCaseSubgraphPair')
+        .find({where: {usecaseSystemId}}),
+      gkv: await dataSource
+        .getRepository('UsecaseGkvValues')
+        .find({where: {usecaseSystemId}}),
+    });
+    const before = await retainedState();
+    const confirmation: StagedRow = {
+      aggregateId: usecaseSystemId,
+      targetSystemId: usecaseSystemId,
+      targetTable: 'UseCase',
+      operation: CHANGE_OPERATION.Update,
+      fieldPath: null,
+      newValue: {
+        referencedComponents: {
+          sgSystemIds: [subgraphSystemId],
+          dataLinkSystemIds: [],
+          controlLinkSystemIds: [],
+        },
+      },
+    };
+    await stage(ctx.sessionId, [confirmation]);
+    await post(`${ctx.projectId}/commit-changes`).expect(200);
+    expect(await editActions(ctx.sessionId)).toEqual([]);
+    expect(await retainedState()).toEqual(before);
+
+    await stage(ctx.sessionId, [
+      confirmation,
+      {
+        aggregateId: subgraphSystemId,
+        targetSystemId: subgraphSystemId,
+        targetTable: 'Subgraph',
+        operation: CHANGE_OPERATION.Delete,
+        newValue: {},
+      },
+    ]);
+    const pending = await editActions(ctx.sessionId);
+    const blocked = await post(`${ctx.projectId}/commit-changes`).expect(422);
+    expect(blocked.body.issues).toContainEqual(
+      expect.objectContaining({
+        code: 'ARC-COMMIT-UC-SUBGRAPH-MISSING',
+      }),
+    );
+    expect(await editActions(ctx.sessionId)).toEqual(pending);
+    expect(await retainedState()).toEqual(before);
+
+    await post(`${ctx.projectId}/discard-changes`).expect(200);
+    expect(await editActions(ctx.sessionId)).toEqual([]);
+    expect(await retainedState()).toEqual(before);
+  }, 120_000);
+
+  it.each([CHANGE_STATUS.Unstaged, CHANGE_STATUS.Staged])(
+    'commits the Keep choice and only applies a promotion when staged (%s)',
+    async promotionStatus => {
+      const ctx = await openProject();
+      const link = await oneWayLink(ctx.fileSystemId);
+      const retained = newIslandUsecase(ctx.fileSystemId, link);
+      for (const row of retained.rows)
+        await dataSource.getRepository(row.targetTable).insert({
+          systemId: row.targetSystemId,
+          ...row.newValue,
+        });
+      const usecaseSystemId = retained.usecaseSystemId;
+      const beforeMembers = await dataSource
+        .getRepository('UseCaseSubgraph')
+        .find({where: {usecaseSystemId}});
+      const beforePairs = await dataSource
+        .getRepository('UseCaseSubgraphPair')
+        .find({where: {usecaseSystemId}});
+      await stage(ctx.sessionId, [
+        {
+          aggregateId: usecaseSystemId,
+          targetSystemId: usecaseSystemId,
+          targetTable: 'UseCase',
+          operation: CHANGE_OPERATION.Update,
+          fieldPath: null,
+          newValue: {
+            referencedComponents: {
+              sgSystemIds: [
+                link.sourceSubgraphSystemId,
+                link.destSubgraphSystemId,
+              ],
+              dataLinkSystemIds: [link.systemId],
+              controlLinkSystemIds: [],
+            },
+          },
+        },
+        {
+          aggregateId: usecaseSystemId,
+          targetSystemId: usecaseSystemId,
+          targetTable: 'UseCase',
+          operation: CHANGE_OPERATION.Update,
+          fieldPath: 'type',
+          source: SOURCE.AutoRouting,
+          changeStatus: promotionStatus,
+          newValue: {type: USECASE_TYPE.Linked},
+        },
+      ]);
+
+      await post(`${ctx.projectId}/commit-changes`).expect(200);
+
+      expect(
+        await dataSource
+          .getRepository('UseCase')
+          .findOneByOrFail({systemId: usecaseSystemId}),
+      ).toMatchObject({
+        systemId: usecaseSystemId,
+        type:
+          promotionStatus === CHANGE_STATUS.Staged
+            ? USECASE_TYPE.Linked
+            : USECASE_TYPE.Island,
+      });
+      expect(
+        await dataSource
+          .getRepository('UseCaseSubgraph')
+          .find({where: {usecaseSystemId}}),
+      ).toEqual(beforeMembers);
+      expect(
+        await dataSource
+          .getRepository('UseCaseSubgraphPair')
+          .find({where: {usecaseSystemId}}),
+      ).toEqual(beforePairs);
+      expect(await editActions(ctx.sessionId)).toEqual(
+        promotionStatus === CHANGE_STATUS.Unstaged
+          ? [
+              expect.objectContaining({
+                source: SOURCE.AutoRouting,
+                fieldPath: 'type',
+                changeStatus: CHANGE_STATUS.Unstaged,
+              }),
+            ]
+          : [],
+      );
+    },
+    120_000,
+  );
+
+  it('commits normal direction corrections on a Keep-confirmed existing ISLAND', async () => {
+    const ctx = await openProject();
+    const link = await oneWayLink(ctx.fileSystemId);
+    const retained = newIslandUsecase(ctx.fileSystemId, link, {reversed: true});
+    for (const row of retained.rows) {
+      await dataSource.getRepository(row.targetTable).insert({
+        systemId: row.targetSystemId,
+        ...row.newValue,
+      });
+    }
+    const usecaseSystemId = retained.usecaseSystemId;
+    const before = await dataSource
+      .getRepository('UseCase')
+      .findOneByOrFail({systemId: usecaseSystemId});
+    const beforeMembers = await dataSource
+      .getRepository('UseCaseSubgraph')
+      .find({where: {usecaseSystemId}});
+    await stage(ctx.sessionId, [
+      {
+        aggregateId: usecaseSystemId,
+        targetSystemId: usecaseSystemId,
+        targetTable: 'UseCase',
+        operation: CHANGE_OPERATION.Update,
+        fieldPath: null,
+        newValue: {
+          referencedComponents: {
+            sgSystemIds: [
+              link.sourceSubgraphSystemId,
+              link.destSubgraphSystemId,
+            ],
+            dataLinkSystemIds: [],
+            controlLinkSystemIds: [],
+          },
+        },
+      },
+    ]);
+
+    await post(`${ctx.projectId}/commit-changes`).expect(200);
+
+    expect(await editActions(ctx.sessionId)).toEqual([]);
+    expect(
+      await dataSource
+        .getRepository('UseCase')
+        .findOneByOrFail({systemId: usecaseSystemId}),
+    ).toMatchObject({
+      systemId: usecaseSystemId,
+      alias: before.alias,
+      aliasId: before.aliasId,
+      type: USECASE_TYPE.Linked,
+    });
+    expect(
+      await dataSource
+        .getRepository('UseCaseSubgraph')
+        .find({where: {usecaseSystemId}}),
+    ).toEqual(beforeMembers);
+    expect(
+      await dataSource
+        .getRepository('UseCaseSubgraphPair')
+        .find({where: {usecaseSystemId}}),
+    ).toEqual([
+      expect.objectContaining({
+        sourceSubgraphSystemId: link.sourceSubgraphSystemId,
+        destSubgraphSystemId: link.destSubgraphSystemId,
+      }),
+    ]);
+  }, 120_000);
 
   it('blocks deleting a subgraph of a committed use case and changes nothing', async () => {
     const ctx = await openProject();

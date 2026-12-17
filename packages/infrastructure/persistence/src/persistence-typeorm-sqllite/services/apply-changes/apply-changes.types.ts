@@ -13,7 +13,7 @@ export type ApplyChangeOperation = Exclude<
 >;
 
 /**
- * One executable permanent-table mutation produced from one or more staged
+ * One permanent-table mutation or manual confirmation from one or more staged
  * edit-action rows. `targetSystemId` identifies the table row, `values`
  * carries CREATE or UPDATE columns, and `sourceEditActionIds` identifies the
  * staged rows represented by the mutation.
@@ -24,4 +24,6 @@ export interface ReducedEditAction {
   targetSystemId: number;
   values?: Readonly<Record<string, unknown>>;
   sourceEditActionIds: readonly number[];
+  /** Validated references-only UseCase UPDATE; consumed without a DB mutation. */
+  confirmationOnly?: true;
 }

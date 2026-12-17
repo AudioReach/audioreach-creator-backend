@@ -45,6 +45,21 @@ import {
   afterEach,
 } from '@jest/globals';
 import {ENTITY_TYPE} from '@arc/core';
+import {IslandTransitionPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/island-transition/island-transition.phase.js';
+import {RoutingChangeStagingPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/routing-change-staging/routing-change-staging.phase.js';
+import {EditActionSchema} from '../../../../src/persistence-typeorm-sqllite/entity-schema/edit-session/edit-action.schema.js';
+import {TypeOrmSessionRepository} from '../../../../src/persistence-typeorm-sqllite/repositories/session/typeorm-session.repository.js';
+import {SameGkvCollisionResolutionStager} from '../../../../../../core/src/application/usecase-designer/use-case-creator/resolve-same-gkv-collision/same-gkv-collision-resolution-stager.js';
+import {SameGkvCollisionService} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/classification/same-gkv-collision.service.js';
+import {ClassificationPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/classification/classification.phase.js';
+import {OrphanValidationPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/orphan-validation.phase.js';
+import {RoutingContext} from '../../../../../../core/src/application/usecase-designer/use-case-creator/contracts/routing-context.js';
+import {createAutoRoutingInput} from '../../../../../../core/src/application/usecase-designer/use-case-creator/contracts/routing-input.js';
+import {ManualUsecaseDependencyValidator} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/pre-validation/manual-usecase-dependency-validator.js';
+import {
+  USECASE_CANDIDATE_KIND,
+  type AutoUsecaseCandidate,
+} from '../../../../../../core/src/application/usecase-designer/use-case-creator/contracts/routing-state.js';
 
 const FILE_ID = 100;
 const SG_ID_1 = 500;
@@ -1075,6 +1090,55 @@ describe('TypeOrmUsecaseRepository (integration)', () => {
   // ── changeType ───────────────────────────────────────────────────────────────
 
   describe('changeType', () => {
+    it('stores an automatic type update separately from the manual Keep confirmation', async () => {
+      await seedUseCase(ds, 1000, 1, 'kept', USECASE_TYPE.Island);
+      await linkSg(ds, 1000, SG_ID_1);
+      await linkSg(ds, 1000, SG_ID_2);
+      const references = {
+        sgSystemIds: [SG_ID_1, SG_ID_2],
+        dataLinkSystemIds: [],
+        controlLinkSystemIds: [],
+      };
+      await qr.startTransaction();
+      try {
+        const repo = makeRepo(qr.manager, sessionId);
+        const kept = await repo.applyStructuralChange(
+          1000,
+          {},
+          {source: SOURCE.Manual},
+          references,
+        );
+        const promoted = await repo.changeType(1000, USECASE_TYPE.Linked, {
+          source: SOURCE.AutoRouting,
+        });
+        const rows = await qr.manager
+          .getRepository(EditActionSchema)
+          .find({where: {sessionId}});
+        expect(rows).toHaveLength(2);
+        expect(rows.find(row => row.source === SOURCE.Manual)).toMatchObject({
+          changeId: kept?.changeId,
+          fieldPath: null,
+          changeStatus: CHANGE_STATUS.Staged,
+          newValue: {referencedComponents: references},
+        });
+        expect(
+          rows.find(row => row.source === SOURCE.AutoRouting),
+        ).toMatchObject({
+          changeId: promoted?.changeId,
+          fieldPath: 'type',
+          changeStatus: CHANGE_STATUS.Unstaged,
+          newValue: {type: USECASE_TYPE.Linked},
+        });
+        expect(promoted?.changeId).not.toBe(kept?.changeId);
+        expect((await repo.findUseCases(FILE_ID, [1000])).items[0].type).toBe(
+          USECASE_TYPE.Linked,
+        );
+        await qr.commitTransaction();
+      } finally {
+        if (qr.isTransactionActive) await qr.rollbackTransaction();
+      }
+    });
+
     it('emits UPDATE delta with new type on UseCase', async () => {
       await seedUseCase(ds, 1000, 1, 'uc-a', USECASE_TYPE.Linked);
       await qr.startTransaction();
@@ -1108,6 +1172,59 @@ describe('TypeOrmUsecaseRepository (integration)', () => {
   // ── reverseDirection ─────────────────────────────────────────────────────────
 
   describe('reverseDirection', () => {
+    it('reuses the Keep confirmation while staging manual direction and type corrections', async () => {
+      await seedUseCase(ds, 1000, 1, 'kept-island', USECASE_TYPE.Island);
+      await linkSg(ds, 1000, SG_ID_1);
+      await linkSg(ds, 1000, SG_ID_2);
+      await linkPair(ds, 1000, SG_ID_2, SG_ID_1);
+      const references = {
+        sgSystemIds: [SG_ID_1, SG_ID_2],
+        dataLinkSystemIds: [],
+        controlLinkSystemIds: [],
+      };
+      await qr.startTransaction();
+      try {
+        const repo = makeRepo(qr.manager, sessionId);
+        const kept = await repo.applyStructuralChange(
+          1000,
+          {},
+          {source: SOURCE.Manual},
+          references,
+        );
+        await expect(
+          repo.reverseSgPairDirection(1000, SG_ID_2, SG_ID_1, {
+            source: SOURCE.Manual,
+          }),
+        ).resolves.toEqual(kept);
+        await expect(
+          repo.changeType(1000, USECASE_TYPE.Linked, {
+            source: SOURCE.Manual,
+          }),
+        ).resolves.toEqual(kept);
+        const rootRows = await qr.manager.getRepository(EditActionSchema).find({
+          where: {sessionId, targetTable: ENTITY_NAMES.UseCase},
+        });
+        expect(rootRows).toEqual([
+          expect.objectContaining({
+            changeId: kept?.changeId,
+            source: SOURCE.Manual,
+            changeStatus: CHANGE_STATUS.Staged,
+            newValue: {
+              referencedComponents: references,
+              type: USECASE_TYPE.Linked,
+            },
+          }),
+        ]);
+        const current = await repo.findUseCases(FILE_ID, [1000]);
+        expect(current.items[0].subgraphPairs).toEqual([
+          {sourceSubgraphSystemId: SG_ID_1, destSubgraphSystemId: SG_ID_2},
+        ]);
+        await qr.commitTransaction();
+      } finally {
+        if (qr.isTransactionActive) await qr.rollbackTransaction();
+      }
+    });
+
     it('emits UPDATE on UseCaseSubgraphPair with reversed source/dest', async () => {
       await seedUseCase(ds, 1000, 1, 'uc-a', USECASE_TYPE.Island);
       await linkSg(ds, 1000, SG_ID_1);
@@ -1190,6 +1307,314 @@ describe('TypeOrmUsecaseRepository (integration)', () => {
   // ── applyStructuralChange ────────────────────────────────────────────────────
 
   describe('applyStructuralChange', () => {
+    it.each([
+      [false, USECASE_TYPE.Linked],
+      [true, USECASE_TYPE.Linked],
+      [false, USECASE_TYPE.Island],
+      [true, USECASE_TYPE.Island],
+    ] as const)(
+      'KEEP_EXISTING survives cleanup and repeated routing (other coverage: %s; retained type: %s)',
+      async (coveredByAnotherUsecase, retainedType) => {
+        await seedUseCase(ds, 1000, 1, 'retained', retainedType);
+        await linkSg(ds, 1000, SG_ID_1);
+        await linkSg(ds, 1000, SG_ID_2);
+        await linkPair(ds, 1000, SG_ID_1, SG_ID_2);
+        await seedSubgraph(ds, 600);
+        await seedSubgraph(ds, 601);
+        await getTestRepository(KeyDefinitionSchema).save({
+          systemId: 700,
+          fileSystemId: FILE_ID,
+          naturalId: 700,
+          name: 'keep-key',
+        });
+        await getTestRepository(ValueDefinitionSchema).save({
+          systemId: 701,
+          keySystemId: 700,
+          naturalId: 701,
+          name: 'keep-value',
+        });
+        await ds.manager.getRepository(ENTITY_NAMES.UsecaseGkvValues).insert({
+          systemId: nextRelationshipId++,
+          usecaseSystemId: 1000,
+          valueDefSystemId: 701,
+        });
+        if (coveredByAnotherUsecase) {
+          await seedUseCase(ds, 1100, 2, 'other', USECASE_TYPE.Linked);
+          await linkSg(ds, 1100, 600);
+          await linkSg(ds, 1100, 601);
+          await linkPair(ds, 1100, 600, 601);
+        }
+        const before = await makeRepo(ds.manager, sessionId).findUseCases(
+          FILE_ID,
+          [1000],
+        );
+        const rejected: AutoUsecaseCandidate = {
+          kind: USECASE_CANDIDATE_KIND.Auto,
+          path: {
+            subgraphSystemIds: [600, 601],
+            termination: 'NATURAL_LEAF',
+            ecBoundaryLinkId: null,
+          },
+          sgkvAssignment: new Map(),
+          gkv: [{keyDefSystemId: 700, valueDefSystemId: 701}],
+          controlLinkPairs: [],
+        };
+        const group = new SameGkvCollisionService().createGroup({
+          gkvValueSystemIds: [701],
+          candidates: [rejected],
+          existingUsecase: before.items[0],
+          manualOverrides: [],
+        });
+        const selection = {
+          selectedUsecaseSystemIds: [1000],
+          activeSubgraphs: [],
+        };
+        const graphSnapshot = {
+          subgraphs: [SG_ID_1, SG_ID_2, 600, 601].map(systemId => ({
+            subgraph: {systemId, sgkvs: []},
+            requestedSgkvs: [],
+          })),
+          mdf: {effective: new Set<number>(), deleted: new Set<number>()},
+          routableDataLinks: [
+            {
+              systemId: 801,
+              sourceSubgraphSystemId: SG_ID_1,
+              destSubgraphSystemId: SG_ID_2,
+            } as never,
+          ],
+          routableControlLinks: [],
+          overlayDataLinks: [
+            {
+              systemId: 801,
+              sourceSubgraphSystemId: SG_ID_1,
+              destSubgraphSystemId: SG_ID_2,
+            },
+            {
+              systemId: 802,
+              sourceSubgraphSystemId: 600,
+              destSubgraphSystemId: 601,
+            },
+            {
+              systemId: 803,
+              sourceSubgraphSystemId: 601,
+              destSubgraphSystemId: 600,
+            },
+          ],
+          overlayControlLinks: [
+            {
+              systemId: 804,
+              peerNodeASystemId: 900,
+              peerNodeBSystemId: 901,
+              sourceSubgraphSystemId: SG_ID_2,
+              destSubgraphSystemId: SG_ID_1,
+            },
+            {
+              systemId: 805,
+              peerNodeASystemId: 902,
+              peerNodeBSystemId: 903,
+              sourceSubgraphSystemId: 600,
+              destSubgraphSystemId: 601,
+            },
+          ],
+          committedUsecases: before.items,
+          sessionEdits: {
+            addedSgs: [],
+            deletedSgs: [],
+            addedDataLinks: [],
+            deletedDataLinks: [],
+            addedControlLinks: [],
+            deletedControlLinks: [],
+          },
+        };
+        await qr.startTransaction();
+        const changes = await new SameGkvCollisionResolutionStager().stage(
+          group,
+          {mode: 'KEEP_EXISTING', collisionId: group.collisionId},
+          createAutoRoutingInput({
+            fileSystemId: FILE_ID,
+            selection,
+            selectedUsecases: before.items,
+            graphSnapshot,
+            activeManualUsecaseEdits: [],
+          } as never),
+          {
+            getUsecaseRepository: () => makeRepo(qr.manager, sessionId),
+          } as never,
+          {
+            getNextId: async () => {
+              throw new Error('Keep must not allocate an ID');
+            },
+          } as never,
+        );
+        await qr.commitTransaction();
+        const rows = await ds.manager.getRepository(EditActionSchema).find();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          targetTable: ENTITY_NAMES.UseCase,
+          targetSystemId: 1000,
+          operation: CHANGE_OPERATION.Update,
+          source: SOURCE.Manual,
+          changeStatus: CHANGE_STATUS.Staged,
+          newValue: {
+            referencedComponents: {
+              sgSystemIds: [SG_ID_1, SG_ID_2],
+              dataLinkSystemIds: [801],
+              controlLinkSystemIds: [804],
+            },
+          },
+        });
+        expect(Object.keys(rows[0].newValue as object)).toEqual([
+          'referencedComponents',
+        ]);
+        expect(changes).toEqual([
+          {
+            systemId: 1000,
+            changeId: rows[0].changeId,
+            operation: CHANGE_OPERATION.Update,
+            source: SOURCE.Manual,
+          },
+        ]);
+
+        const sessionRepository = new TypeOrmSessionRepository(
+          ds.manager,
+          makeWriter(ds.manager),
+        );
+        for (const unstaged of [false, false, true]) {
+          if (unstaged)
+            await sessionRepository.updateChangeStatusByAggregateIds(
+              sessionId,
+              [1000],
+              CHANGE_STATUS.Unstaged,
+            );
+          await sessionRepository.deleteEditActionsBySource(
+            sessionId,
+            SOURCE.AutoRouting,
+          );
+          const fresh = makeRepo(ds.manager, sessionId);
+          const activeManualUsecaseEdits =
+            await fresh.findActiveManualUseCaseEdits(FILE_ID);
+          expect(activeManualUsecaseEdits).toHaveLength(1);
+          expect(activeManualUsecaseEdits[0].changeId).toBe(rows[0].changeId);
+          expect(await fresh.findUseCases(FILE_ID, [1000])).toEqual(before);
+          const effective = await fresh.findUseCases(
+            FILE_ID,
+            coveredByAnotherUsecase ? [1000, 1100] : [1000],
+          );
+          const routingContext = new RoutingContext(
+            createAutoRoutingInput({
+              fileSystemId: FILE_ID,
+              selection,
+              selectedUsecases: before.items,
+              graphSnapshot: {
+                ...graphSnapshot,
+                committedUsecases: effective.items,
+              },
+              activeManualUsecaseEdits,
+            } as never),
+          );
+          routingContext.topologyChangeAnalysis = {
+            affectedUsecaseSystemIds: new Set(),
+            decisions: [],
+          };
+          routingContext.kvResolutions = {
+            perSg: new Map(),
+            ucFilteredBaseline: new Map(),
+          };
+          routingContext.usecaseCandidates.automaticCandidates.push(rejected);
+          expect(
+            (await new ClassificationPhase().run(routingContext)).kind,
+          ).toBe('OK');
+          expect(routingContext.sameGkvCollisionGroups).toEqual([]);
+          expect(new IslandTransitionPhase().run(routingContext).kind).toBe(
+            'OK',
+          );
+          expect(
+            routingContext.islandTransitions.map(
+              transition => transition.usecase.systemId,
+            ),
+          ).toEqual(retainedType === USECASE_TYPE.Island ? [1000] : []);
+          const staged = await new RoutingChangeStagingPhase().run(
+            routingContext,
+            {getUsecaseRepository: () => fresh} as never,
+            {} as never,
+          );
+          expect(staged.kind).toBe('OK');
+          expect(routingContext.emittedUcChanges).toEqual(
+            retainedType === USECASE_TYPE.Island
+              ? [
+                  {
+                    systemId: 1000,
+                    changeId: expect.any(Number),
+                    operation: CHANGE_OPERATION.Update,
+                    source: SOURCE.AutoRouting,
+                  },
+                ]
+              : [],
+          );
+          const retainedRows = await ds.manager
+            .getRepository(EditActionSchema)
+            .find();
+          expect(retainedRows).toHaveLength(
+            retainedType === USECASE_TYPE.Island ? 2 : 1,
+          );
+          const confirmation = retainedRows.find(
+            row => row.source === SOURCE.Manual,
+          );
+          expect(confirmation?.changeId).toBe(rows[0].changeId);
+          expect(confirmation?.newValue).toEqual(rows[0].newValue);
+          if (retainedType === USECASE_TYPE.Island) {
+            const promotion = retainedRows.find(
+              row => row.source === SOURCE.AutoRouting,
+            );
+            expect(promotion).toMatchObject({
+              fieldPath: 'type',
+              changeStatus: CHANGE_STATUS.Unstaged,
+              newValue: {type: USECASE_TYPE.Linked},
+            });
+            expect(promotion?.changeId).not.toBe(rows[0].changeId);
+          }
+          await new OrphanValidationPhase().run(routingContext, {
+            findOrphanSubsystemSystemIds: async () => [],
+          } as never);
+          expect(routingContext.orphanCandidates).toEqual(
+            coveredByAnotherUsecase
+              ? [{kind: 'DATA_LINK', systemId: 803}]
+              : [
+                  {kind: 'SUBGRAPH', systemId: 600},
+                  {kind: 'SUBGRAPH', systemId: 601},
+                  {kind: 'DATA_LINK', systemId: 802},
+                  {kind: 'DATA_LINK', systemId: 803},
+                  {kind: 'CONTROL_LINK', systemId: 805},
+                ],
+          );
+          expect(
+            new ManualUsecaseDependencyValidator().run(
+              activeManualUsecaseEdits,
+              routingContext.input.graphSnapshot,
+            ),
+          ).toEqual([]);
+          const missing = new ManualUsecaseDependencyValidator().run(
+            activeManualUsecaseEdits,
+            {...routingContext.input.graphSnapshot, overlayDataLinks: []},
+          );
+          expect(missing).toHaveLength(1);
+          expect(
+            new ManualUsecaseDependencyValidator().run(
+              activeManualUsecaseEdits,
+              {...routingContext.input.graphSnapshot, overlayControlLinks: []},
+            ),
+          ).toHaveLength(1);
+        }
+        await sessionRepository.deleteEditActionsBySource(
+          sessionId,
+          SOURCE.AutoRouting,
+        );
+        expect(await ds.manager.getRepository(EditActionSchema).count()).toBe(
+          1,
+        );
+      },
+    );
+
     it('emits a root marker for structural-only changes', async () => {
       await seedUseCase(ds, 1000, 1, 'uc-a', USECASE_TYPE.Linked);
       await linkSg(ds, 1000, SG_ID_1);
