@@ -5,11 +5,16 @@
 
 import {ISSUE_CODE, type IssueFactCode} from '@arc/core';
 
-/** The context of every ARC-INSERT-* code; they share one row type. */
+/** The params every ARC-INSERT-* code has. */
+const INSERT_FAILURE_PARAMS =
+  'reason (InsertFailureReason), part? (InsertFailurePart), outcome ' +
+  '(NOT_LOADED or MISSING_DATA), uploadIssueKey (string)';
+
+/** The context of every ARC-INSERT-* code except the two link codes. */
 const INSERT_FAILURE_DOCS =
-  'impactedEntity?: the refused row; params: reason (InsertFailureReason), ' +
-  'part? (InsertFailurePart), uploadIssueKey (string), name? (string), ' +
-  'naturalId? (number); fix options: RESOLVE';
+  'impactedEntity?: the entity, only when it is in the DB (MISSING_DATA); ' +
+  `params: ${INSERT_FAILURE_PARAMS}, name? (string), naturalId? (number); ` +
+  'fix options: RESOLVE';
 
 /**
  * The roles, params, and fix-option kinds of each issue code rendered from
@@ -152,8 +157,20 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
   [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: INSERT_FAILURE_DOCS,
   [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]: INSERT_FAILURE_DOCS,
-  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: INSERT_FAILURE_DOCS,
-  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]:
+    'impactedEntity?: the link, only when it is in the DB (MISSING_DATA); ' +
+    'sourcePort?: DataPort, destinationPort?: DataPort (set when the end ' +
+    `is confirmed stored); params: ${INSERT_FAILURE_PARAMS}, ` +
+    'sourceInstanceId?, sourcePortId?, destinationInstanceId?, ' +
+    'destinationPortId? (number, file IDs of an end that is not confirmed ' +
+    'stored); fix options: RESOLVE',
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]:
+    'impactedEntity?: the link, only when it is in the DB (MISSING_DATA); ' +
+    'peer1Port?: ControlPort, peer2Port?: ControlPort (set when the peer ' +
+    `is confirmed stored); params: ${INSERT_FAILURE_PARAMS}, ` +
+    'peer1InstanceId?, peer1PortId?, peer2InstanceId?, peer2PortId? ' +
+    '(number, file IDs of a peer that is not confirmed stored); fix ' +
+    'options: RESOLVE',
   [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: INSERT_FAILURE_DOCS,
 };
 

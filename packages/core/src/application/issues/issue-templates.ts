@@ -21,6 +21,10 @@ import {
   type InsertFailurePart,
   type InsertFailureReason,
 } from '../ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
+import {
+  INSERT_FAILURE_OUTCOME,
+  type InsertFailureOutcome,
+} from '../../domain/validation/insert-failures/insert-failure-reason.js';
 import type {IssueOf, RenderedEntityRef, RenderedFixOptionOf} from './issue.js';
 
 /** A rendered issue without its text: what a message template reads. */
@@ -101,26 +105,33 @@ function describeList(
   return refs.length === 1 ? name(refs[0]) : `${refs.length} ${plural}`;
 }
 
-/** What an ARC-INSERT-* message reads from its issue. */
+/** What every ARC-INSERT-* message reads from its params. */
+interface InsertFailureDraftParams {
+  /** Why the DB refused the row; picks the reason phrase. */
+  readonly reason: InsertFailureReason;
+  /** The refused child part; picks the sentence subject. */
+  readonly part?: InsertFailurePart;
+  /** Whether the entity is in the DB; picks "was not loaded" or "was loaded with some data missing". */
+  readonly outcome: InsertFailureOutcome;
+}
+
+/** What an ARC-INSERT-* message, other than a link's, reads from its issue. */
 interface InsertFailureDraft {
-  /** The refused row, when its entity type has an identity type. */
+  /** The entity, when it is in the DB and its type has an identity type. */
   readonly impactedEntity?: RenderedEntityRef;
-  /** The refusal reason, the refused child part (if a child row), and naming params. */
-  readonly params: {
-    /** Why the DB refused the row; picks the reason phrase. */
-    readonly reason: InsertFailureReason;
-    /** The refused child part; picks the sentence subject. */
-    readonly part?: InsertFailurePart;
-    /** The row's name from the file, when no reference names it. */
+  /** The refusal, and the file values that name the entity when there is no reference. */
+  readonly params: InsertFailureDraftParams & {
+    /** The entity's name from the file, when no reference names it. */
     readonly name?: string;
-    /** The row's natural ID from the file, shown next to `name`. */
+    /** The entity's natural ID from the file, when no reference names it. */
     readonly naturalId?: number;
   };
 }
 
 /**
- * Names a refused row: its reference when there is one, else its name (and
- * natural ID) from the file, else only its type, e.g. `A driver module`.
+ * Names the entity of an ARC-INSERT-* issue: its reference when there is
+ * one, else its name and natural ID from the file, else only its type,
+ * e.g. `A driver module`.
  */
 function refusedRowSubject(
   issue: InsertFailureDraft,
@@ -129,10 +140,9 @@ function refusedRowSubject(
 ): string {
   if (issue.impactedEntity) return issue.impactedEntity.displayName;
   const {name, naturalId} = issue.params;
-  if (name === undefined) return `A ${noun}`;
-  return naturalId === undefined
-    ? `${label} '${name}'`
-    : `${label} '${name}' (${BinaryUtils.toHexString(naturalId)})`;
+  const hex = naturalId === undefined ? undefined : hexId(naturalId);
+  if (name === undefined) return hex ? `${label} ${hex}` : `A ${noun}`;
+  return hex ? `${label} '${name}' (${hex})` : `${label} '${name}'`;
 }
 
 /** The sentence subject for each refused child part, e.g. "its CKV data". */
@@ -168,6 +178,8 @@ const PART_SUBJECTS: Readonly<Record<InsertFailurePart, string>> = {
   [INSERT_FAILURE_PART.SUBGRAPH]: 'its subgraph list',
   [INSERT_FAILURE_PART.SUBGRAPH_CONNECTION]: 'its subgraph connection',
   [INSERT_FAILURE_PART.CATEGORY]: 'its category',
+  [INSERT_FAILURE_PART.SUBSYSTEM_DATA_LINK]: 'its subsystem data link',
+  [INSERT_FAILURE_PART.SUBSYSTEM_CONTROL_LINK]: 'its subsystem control link',
 };
 
 /** The reason phrase for each `InsertFailureReason`. */
@@ -197,19 +209,50 @@ function insertFailureMessage(
   noun: string,
 ): (issue: InsertFailureDraft) => string {
   const label = noun.charAt(0).toUpperCase() + noun.slice(1);
-  return issue => {
-    const entity = refusedRowSubject(issue, label, noun);
-    const subject = issue.params.part ? PART_SUBJECTS[issue.params.part] : 'it';
-    return `${entity} was not loaded: ${subject} ${insertReasonPhrase(issue.params.reason)}.`;
-  };
+  return issue =>
+    `${refusedRowSubject(issue, label, noun)} ${insertFailureTail(issue.params)}`;
+}
+
+/**
+ * The part of an ARC-INSERT-* message after the entity, e.g. `was not
+ * loaded: it has a duplicate entry.` or `was loaded with some data
+ * missing: its CKV data has a duplicate entry.`
+ */
+function insertFailureTail(params: InsertFailureDraftParams): string {
+  const loaded =
+    params.outcome === INSERT_FAILURE_OUTCOME.NOT_LOADED
+      ? 'was not loaded'
+      : 'was loaded with some data missing';
+  const subject = params.part ? PART_SUBJECTS[params.part] : 'it';
+  return `${loaded}: ${subject} ${insertReasonPhrase(params.reason)}.`;
 }
 
 /** The RESOLVE fix-option template of an ARC-INSERT-* code. */
-function resolveInsertFailure(noun: string): {readonly RESOLVE: () => string} {
+function resolveInsertFailure(noun: string): {
+  readonly RESOLVE: (option: {
+    readonly params: {readonly outcome: InsertFailureOutcome};
+  }) => string;
+} {
   return {
-    RESOLVE: () =>
-      `Accept that this ${noun} is not loaded and remove the issue.`,
+    RESOLVE: ({params}) =>
+      params.outcome === INSERT_FAILURE_OUTCOME.NOT_LOADED
+        ? `Accept that this ${noun} is not loaded and remove the issue.`
+        : `Accept that this ${noun} is missing some data and remove the issue.`,
   };
+}
+
+/**
+ * Names one end of a link of an ARC-INSERT-* issue: its port when it is
+ * confirmed stored, else its file IDs, else `an unknown port`.
+ */
+function insertFailureLinkEnd(
+  port: RenderedEntityRef | undefined,
+  instanceId: number | undefined,
+  portId: number | undefined,
+): string {
+  if (port) return port.displayName;
+  if (instanceId === undefined) return 'an unknown port';
+  return `port ${fileId(portId)} of instance ${hexId(instanceId)}`;
 }
 
 /** A file ID in hex, e.g. `0x00001001`. */
@@ -731,9 +774,32 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: insertFailureMessage('subsystem'),
   [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]:
     insertFailureMessage('driver module'),
-  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: insertFailureMessage('data link'),
-  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]:
-    insertFailureMessage('control link'),
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: ({relatedEntities, params}) => {
+    const source = insertFailureLinkEnd(
+      relatedEntities.sourcePort,
+      params.sourceInstanceId,
+      params.sourcePortId,
+    );
+    const destination = insertFailureLinkEnd(
+      relatedEntities.destinationPort,
+      params.destinationInstanceId,
+      params.destinationPortId,
+    );
+    return `Data link from ${source} to ${destination} ${insertFailureTail(params)}`;
+  },
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]: ({relatedEntities, params}) => {
+    const peer1 = insertFailureLinkEnd(
+      relatedEntities.peer1Port,
+      params.peer1InstanceId,
+      params.peer1PortId,
+    );
+    const peer2 = insertFailureLinkEnd(
+      relatedEntities.peer2Port,
+      params.peer2InstanceId,
+      params.peer2PortId,
+    );
+    return `Control link between ${peer1} and ${peer2} ${insertFailureTail(params)}`;
+  },
   [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: insertFailureMessage('use case'),
 };
 

@@ -57,6 +57,10 @@ export class DriverPropertyDefinitionInserter {
       };
     });
 
-    return groupRawFailures(rawFailures);
+    // Every row here is the aggregate's own row.
+    return groupRawFailures(
+      rawFailures,
+      new Set(rawFailures.map(f => f.systemId)),
+    );
   }
 }

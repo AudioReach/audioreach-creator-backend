@@ -27,11 +27,17 @@ export type InsertRowFailure = {
   readonly dbText: string;
 };
 
-/** An aggregate that was not loaded because the DB refused one or more of its rows. */
+/** An aggregate of which the DB refused one or more rows. */
 export type BulkInsertError = {
   /** The systemId the builder gave the aggregate. */
   readonly systemId: number;
-  /** Every refused row of the aggregate, in insert order. Never empty. */
+  /**
+   * True when the aggregate's own rows were stored and only child rows were
+   * refused, so the entity is in the DB with some data missing. False when
+   * an own row was refused, so the entity is not in the DB.
+   */
+  readonly parentSaved: boolean;
+  /** Every refused row of the aggregate, own-row failures first. Never empty. */
   readonly failures: readonly InsertRowFailure[];
 };
 

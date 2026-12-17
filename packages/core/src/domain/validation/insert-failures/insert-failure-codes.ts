@@ -51,3 +51,13 @@ export type InsertedEntityType = keyof typeof INSERT_FAILURE;
 
 /** One ARC-INSERT-* code. */
 export type InsertFailureCode = (typeof INSERT_FAILURE)[InsertedEntityType];
+
+/** An inserted entity type other than a link; links are named by their ends. */
+export type InsertedRowEntityType = Exclude<
+  InsertedEntityType,
+  typeof ENTITY_TYPE.DataLink | typeof ENTITY_TYPE.ControlLink
+>;
+
+/** The ARC-INSERT-* code of an entity type other than a link. */
+export type RowInsertFailureCode =
+  (typeof INSERT_FAILURE)[InsertedRowEntityType];

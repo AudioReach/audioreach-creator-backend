@@ -94,7 +94,7 @@ export class SubgraphInserter implements BulkInserter<Subgraph> {
       ...sgkvValStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(allRawFailures, subgraphStep.failedEntityIds);
   }
 
   // ─── Subgraph ─────────────────────────────────────────────────────────────────

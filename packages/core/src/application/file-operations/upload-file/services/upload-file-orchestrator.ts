@@ -34,16 +34,24 @@ import {type LegacyIssue} from '../../../../shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {IssueFact} from '../../../../domain/issues/issue-fact.js';
 import {
+  controlLinkInsertFailureFact,
+  dataLinkInsertFailureFact,
   insertFailureFact,
+  type InsertFailure,
   type InsertFailureNaming,
 } from '../../../../domain/validation/insert-failures/insert-failure-fact.js';
+import {INSERT_FAILURE_OUTCOME} from '../../../../domain/validation/insert-failures/insert-failure-reason.js';
 import {
   InsertFailureNamer,
   containerRow,
   namedRow,
   paramsRow,
 } from '../../../../domain/validation/insert-failures/insert-failure-namer.js';
-import type {InsertedEntityType} from '../../../../domain/validation/insert-failures/insert-failure-codes.js';
+import type {
+  InsertedEntityType,
+  InsertedRowEntityType,
+  InsertFailureCode,
+} from '../../../../domain/validation/insert-failures/insert-failure-codes.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
 import {HeaderChunk} from '../../shared/acdb-chunks/header-chunk.js';
 import {PARSED_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
@@ -573,33 +581,60 @@ export class UploadFileOrchestrator {
   }
 
   /**
-   * Adds one ARC-INSERT-* fact to `uploadIssueFacts` for each row the DB
-   * refused. The refused row is found by its systemId in `batch`,
-   * the rows just inserted, and named by `nameOf`. Upload does not stop; the
-   * rest of the file is inserted. One `upload.insert_row.refused` log line is
-   * written per refused aggregate. It holds the issue's message (which names
-   * the row), the builder's systemId in hex, and the `part`, `reason` and
-   * `dbText` of every failure.
+   * Adds one ARC-INSERT-* fact to `uploadIssueFacts` for each aggregate of
+   * which the DB refused a row, for an entity type other than a link. The
+   * entity is found by its systemId in `batch`, the rows just inserted, and
+   * named by `nameOf`.
    */
   private collectInsertionErrors<T extends {readonly systemId: number}>(
     insertResult: BulkInsertResult,
-    entityType: InsertedEntityType,
+    entityType: InsertedRowEntityType,
     batch: readonly T[],
     nameOf: (row: T) => InsertFailureNaming,
+  ): void {
+    this.collectInsertFailureFacts(
+      insertResult,
+      entityType,
+      batch,
+      (failure, row) =>
+        insertFailureFact(entityType, failure, row ? nameOf(row) : {}),
+    );
+  }
+
+  /**
+   * Adds one ARC-INSERT-* fact, made by `factOf`, to `uploadIssueFacts` for
+   * each aggregate of which the DB refused a row. `reason` and `part` come
+   * from the first failure; the inserter lists own-row failures first. The
+   * entity is found by its systemId in `batch`; `factOf` gets `undefined`
+   * when it is not there. Upload does not stop; the rest of the file is
+   * inserted. One `upload.insert_row.refused` log line is written per
+   * aggregate. It holds the issue's message (which names the entity), the
+   * builder's systemId in hex, and the `part`, `reason` and `dbText` of
+   * every failure.
+   */
+  private collectInsertFailureFacts<T extends {readonly systemId: number}>(
+    insertResult: BulkInsertResult,
+    entityType: InsertedEntityType,
+    batch: readonly T[],
+    factOf: (
+      failure: InsertFailure,
+      row: T | undefined,
+    ) => IssueFact<InsertFailureCode>,
   ): void {
     if (insertResult.ok) return;
 
     const bySystemId = new Map(batch.map(row => [row.systemId, row]));
     for (const err of insertResult.errors) {
-      const row = bySystemId.get(err.systemId);
       const {reason, part} = err.failures[0];
-      const fact = insertFailureFact(
-        entityType,
-        err.systemId,
+      const failure: InsertFailure = {
+        systemId: err.systemId,
         reason,
-        part,
-        row ? nameOf(row) : {},
-      );
+        ...(part !== undefined && {part}),
+        outcome: err.parentSaved
+          ? INSERT_FAILURE_OUTCOME.MISSING_DATA
+          : INSERT_FAILURE_OUTCOME.NOT_LOADED,
+      };
+      const fact = factOf(failure, bySystemId.get(err.systemId));
       this.uploadIssueFacts.push(fact);
       // The issue's own message names the row, so a developer
       // who has the issue can find this line by the same name.
@@ -1431,6 +1466,11 @@ export class UploadFileOrchestrator {
         this.builtSpfModules,
         module => this.insertFailureNamer.spfModule(module),
       );
+      // Links are inserted later; their ends on these modules are named
+      // as stored only when the module and its ports were stored.
+      if (!insertResult.ok) {
+        this.insertFailureNamer.addRefusedNodes(insertResult.errors);
+      }
 
       // Log based on actual insertion result
       if (insertResult.ok) {
@@ -1614,6 +1654,11 @@ export class UploadFileOrchestrator {
       subsystems,
       subsystem => namedRow(ENTITY_TYPE.Subsystem, subsystem),
     );
+    // Links are inserted later; their ends on these subsystems are named
+    // as stored only when the subsystem and its ports were stored.
+    if (!insertResult.ok) {
+      this.insertFailureNamer.addRefusedNodes(insertResult.errors);
+    }
     if (insertResult.ok) {
       this.logger?.logInfo({
         eventName: 'subsystems_persisted',
@@ -1648,11 +1693,24 @@ export class UploadFileOrchestrator {
     this.logMemorySnapshot(
       this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_DATA_LINK_INSERT),
     );
-    this.collectInsertionErrors(
+    this.collectInsertFailureFacts(
       insertResult,
       ENTITY_TYPE.DataLink,
       dataLinks,
-      link => this.insertFailureNamer.dataLink(link),
+      (failure, link) =>
+        dataLinkInsertFailureFact(
+          failure,
+          link
+            ? this.insertFailureNamer.dataLink(link)
+            : {
+                reference: {
+                  entityType: ENTITY_TYPE.DataLink,
+                  systemId: failure.systemId,
+                },
+                source: {},
+                destination: {},
+              },
+        ),
     );
     if (insertResult.ok) {
       this.logger?.logInfo({
@@ -1689,11 +1747,24 @@ export class UploadFileOrchestrator {
       this.logMemorySnapshot(
         this.profiler?.snapshot(MEMORY_SNAPSHOTS.AFTER_CONTROL_LINK_INSERT),
       );
-      this.collectInsertionErrors(
+      this.collectInsertFailureFacts(
         insertResult,
         ENTITY_TYPE.ControlLink,
         controlLinks,
-        link => this.insertFailureNamer.controlLink(link),
+        (failure, link) =>
+          controlLinkInsertFailureFact(
+            failure,
+            link
+              ? this.insertFailureNamer.controlLink(link)
+              : {
+                  reference: {
+                    entityType: ENTITY_TYPE.ControlLink,
+                    systemId: failure.systemId,
+                  },
+                  peer1: {},
+                  peer2: {},
+                },
+          ),
       );
       if (insertResult.ok) {
         this.logger?.logInfo({

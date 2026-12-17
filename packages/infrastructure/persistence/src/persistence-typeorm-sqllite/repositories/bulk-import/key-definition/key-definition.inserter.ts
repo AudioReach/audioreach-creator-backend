@@ -41,7 +41,7 @@ export class KeyDefinitionInserter {
       ...valuesStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertKeyDefinitions(

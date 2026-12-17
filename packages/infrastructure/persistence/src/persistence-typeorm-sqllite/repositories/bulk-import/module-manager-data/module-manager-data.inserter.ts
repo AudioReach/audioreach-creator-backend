@@ -26,7 +26,7 @@ export class ModuleManagerDataInserter {
 
     const step = await this.insertModuleManagerData(items);
 
-    return groupRawFailures(step.rawFailures);
+    return groupRawFailures(step.rawFailures, step.failedEntityIds);
   }
 
   private async insertModuleManagerData(

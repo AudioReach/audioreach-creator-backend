@@ -9,7 +9,7 @@ import type {
   ControlLink,
   SubsystemControlLink,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -40,7 +40,10 @@ export class ControlLinkInserter {
 
     const sclStep = await this.insertSubsystemControlLinks(activeItems);
 
-    return groupRawFailures([...rootStep.rawFailures, ...sclStep.rawFailures]);
+    return groupRawFailures(
+      [...rootStep.rawFailures, ...sclStep.rawFailures],
+      rootStep.failedEntityIds,
+    );
   }
 
   private async insertControlLinks(items: ControlLink[]): Promise<StepResult> {
@@ -113,6 +116,7 @@ export class ControlLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: scl.controlLinkSystemId!,
+        part: INSERT_FAILURE_PART.SUBSYSTEM_CONTROL_LINK,
         failedRowJson: `(peerNodeA=${BinaryUtils.toHexString(scl.peerNodeASystemId)}, peerNodeB=${BinaryUtils.toHexString(scl.peerNodeBSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

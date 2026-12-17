@@ -43,7 +43,7 @@ export class ContainerInserter implements BulkInserter<Container> {
       ...propertyDataStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(allRawFailures, containerStep.failedEntityIds);
   }
 
   // ─── Container ───────────────────────────────────────────────────────────────

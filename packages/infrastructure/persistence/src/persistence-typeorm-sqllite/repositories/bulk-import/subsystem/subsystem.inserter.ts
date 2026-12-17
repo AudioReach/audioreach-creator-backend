@@ -65,15 +65,20 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       subsystemsStep.failedEntityIds,
     );
 
+    // The subsystem's own rows (node, subsystem) come first, so that the
+    // first failure of a refused subsystem is its own row.
     const allRawFailures: RawFailure[] = [
       ...nodeStep.rawFailures,
+      ...subsystemsStep.rawFailures,
       ...dataPortsStep.rawFailures,
       ...controlPortsStep.rawFailures,
-      ...subsystemsStep.rawFailures,
       ...filteredKeysStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(
+      allRawFailures,
+      new Set([...nodeStep.failedEntityIds, ...subsystemsStep.failedEntityIds]),
+    );
   }
 
   // ─── Node ────────────────────────────────────────────────────────────────────

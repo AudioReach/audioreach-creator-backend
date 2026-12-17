@@ -10,9 +10,19 @@ import type {BulkInsertResult, InsertRowFailure} from '@arc/core';
 
 /**
  * Groups the raw failures of every insert step by aggregate, keeping each
- * refused row as an `InsertRowFailure` in insert order.
+ * refused row as an `InsertRowFailure` in the order of `rawFailures`.
+ *
+ * @param rawFailures       Every failure of the inserter. Own-row failures
+ *                          must come before child-row failures, so that the
+ *                          first failure of a refused aggregate is its own row.
+ * @param refusedParentIds  The systemIds of the aggregates whose own rows were
+ *                          refused, from the inserter's own-row steps. Every
+ *                          other aggregate gets `parentSaved: true`.
  */
-export function groupRawFailures(rawFailures: RawFailure[]): BulkInsertResult {
+export function groupRawFailures(
+  rawFailures: readonly RawFailure[],
+  refusedParentIds: ReadonlySet<number>,
+): BulkInsertResult {
   if (rawFailures.length === 0) return okBulkInsert();
 
   const byAggregate = new Map<number, InsertRowFailure[]>();
@@ -28,6 +38,7 @@ export function groupRawFailures(rawFailures: RawFailure[]): BulkInsertResult {
 
   const errors = [...byAggregate.entries()].map(([systemId, failures]) => ({
     systemId,
+    parentSaved: !refusedParentIds.has(systemId),
     failures,
   }));
 

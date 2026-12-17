@@ -49,7 +49,7 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
       ...paramsResult.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertDriverModuleDefinitions(

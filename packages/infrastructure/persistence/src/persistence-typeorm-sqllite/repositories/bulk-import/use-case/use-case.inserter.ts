@@ -61,7 +61,7 @@ export class UseCaseInserter {
       ...categoryStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertUseCaseRows(items: UseCase[]): Promise<StepResult> {

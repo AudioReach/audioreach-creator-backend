@@ -4,7 +4,8 @@
  */
 
 /**
- * Why the DB refused a row, and which child part of the aggregate it was.
+ * Why the DB refused a row, which child part of the aggregate it was, and
+ * whether the entity is in the DB.
  * Kept in the domain because the ARC-INSERT-* issue context reads
  * them; the bulk-import port re-exports them for the inserters.
  */
@@ -22,6 +23,20 @@ export const INSERT_FAILURE_REASON = {
 } as const;
 export type InsertFailureReason =
   (typeof INSERT_FAILURE_REASON)[keyof typeof INSERT_FAILURE_REASON];
+
+/**
+ * What a refused row means for its entity. Set from
+ * `BulkInsertError.parentSaved`; a word because issue params hold only
+ * strings and numbers.
+ */
+export const INSERT_FAILURE_OUTCOME = {
+  /** The entity's own row was refused; the entity is not in the DB. */
+  NOT_LOADED: 'NOT_LOADED',
+  /** The entity is in the DB; only some of its child rows were refused. */
+  MISSING_DATA: 'MISSING_DATA',
+} as const;
+export type InsertFailureOutcome =
+  (typeof INSERT_FAILURE_OUTCOME)[keyof typeof INSERT_FAILURE_OUTCOME];
 
 /**
  * The child part of an aggregate whose row was refused. One value per child
@@ -94,6 +109,11 @@ export const INSERT_FAILURE_PART = {
   SUBGRAPH_CONNECTION: 'SUBGRAPH_CONNECTION',
   /** A category of a use case. */
   CATEGORY: 'CATEGORY',
+  // Links
+  /** A subsystem data link of a data link. */
+  SUBSYSTEM_DATA_LINK: 'SUBSYSTEM_DATA_LINK',
+  /** A subsystem control link of a control link. */
+  SUBSYSTEM_CONTROL_LINK: 'SUBSYSTEM_CONTROL_LINK',
 } as const;
 export type InsertFailurePart =
   (typeof INSERT_FAILURE_PART)[keyof typeof INSERT_FAILURE_PART];

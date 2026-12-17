@@ -536,6 +536,7 @@ describe('UploadFileOrchestrator', () => {
           errors: [
             {
               systemId: 100,
+              parentSaved: false,
               failures: [{reason: 'DUPLICATE', dbText: '', part: undefined}],
             },
           ],
@@ -543,14 +544,69 @@ describe('UploadFileOrchestrator', () => {
 
         await buildAndInsertSpfModuleDefinitions(mockBulkRepo);
 
-        // Verify insertion error was surfaced as a DATA_LOSS issue fact
+        // The definition's own row was refused, so it is not in the DB: no
+        // reference, and it is named by its file values.
         expect(mockBulkRepo.insertSpfModuleDefinitions).toHaveBeenCalled();
+        const uploadIssueFacts = (orchestrator as any)
+          .uploadIssueFacts as unknown[];
+        expect(uploadIssueFacts).toHaveLength(1);
+        expect(uploadIssueFacts[0]).not.toHaveProperty('impactedEntity');
+        expect(uploadIssueFacts[0]).toMatchObject({
+          code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION,
+          category: 'DATA_LOSS',
+          params: {
+            reason: 'DUPLICATE',
+            outcome: 'NOT_LOADED',
+            uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION}:0x00000064`,
+            name: 'Test Module',
+            naturalId: 100,
+          },
+        });
+      });
+
+      it('names a stored definition with a refused child row by its reference', async () => {
+        const mockModuleDef = {
+          systemId: 100,
+          naturalId: 100,
+          fileSystemId: 1,
+          name: 'Test Module',
+          displayName: 'Test Module',
+          description: '',
+          parameters: [],
+          dataPortGroups: [],
+          stackSize: 0,
+          staticControlPorts: [],
+          dynamicIntents: [],
+          processorSystemId: 1,
+          containerTypesSystemIds: [],
+        };
+        jest
+          .spyOn(mockBuilderService, 'buildSpfModuleDefinitions')
+          .mockResolvedValue({entities: [mockModuleDef as any], issues: []});
+        mockBulkRepo.insertSpfModuleDefinitions.mockResolvedValue({
+          ok: false,
+          errors: [
+            {
+              systemId: 100,
+              parentSaved: true,
+              failures: [
+                {
+                  reason: 'DUPLICATE',
+                  dbText: '',
+                  part: 'PARAMETER_DEFINITION',
+                },
+              ],
+            },
+          ],
+        });
+
+        await buildAndInsertSpfModuleDefinitions(mockBulkRepo);
+
         const uploadIssueFacts = (orchestrator as any)
           .uploadIssueFacts as unknown[];
         expect(uploadIssueFacts).toHaveLength(1);
         expect(uploadIssueFacts[0]).toMatchObject({
           code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION,
-          category: 'DATA_LOSS',
           impactedEntity: {
             entityType: 'SpfModuleDefinition',
             systemId: 100,
@@ -558,9 +614,13 @@ describe('UploadFileOrchestrator', () => {
           },
           params: {
             reason: 'DUPLICATE',
-            uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION}:0x00000064`,
+            part: 'PARAMETER_DEFINITION',
+            outcome: 'MISSING_DATA',
           },
         });
+        expect(
+          (uploadIssueFacts[0] as {params: object}).params,
+        ).not.toHaveProperty('name');
       });
 
       it('names the refused row in the upload.insert_row.refused log line', async () => {
@@ -594,6 +654,7 @@ describe('UploadFileOrchestrator', () => {
           errors: [
             {
               systemId: 100,
+              parentSaved: false,
               failures: [
                 {
                   reason: 'DUPLICATE',
@@ -824,6 +885,83 @@ describe('UploadFileOrchestrator', () => {
         intents,
         1,
       );
+    });
+  });
+
+  describe('naming refused links', () => {
+    const MODULE = {
+      systemId: 0x50,
+      naturalId: 0x4001,
+      alias: 'Decoder',
+      definitionSystemId: 0x70,
+      dataPorts: [{systemId: 0x51, naturalId: 1, name: 'out'}],
+      controlPorts: [],
+    };
+    const STORED_MODULE = {
+      ...MODULE,
+      systemId: 0x60,
+      naturalId: 0x4002,
+      alias: 'Mixer',
+      dataPorts: [{systemId: 0x61, naturalId: 2, name: 'in'}],
+    };
+    const LINK = {
+      systemId: 0x90,
+      sourcePortSystemId: 0x51,
+      destinationPortSystemId: 0x61,
+    };
+
+    beforeEach(() => {
+      (orchestrator as any).builtSpfModules = [MODULE, STORED_MODULE];
+      mockBulkRepo = {
+        ...mockBulkRepo,
+        // The DB refuses the first module's own row; the second is stored.
+        insertSpfModules: jest.fn().mockResolvedValue({
+          ok: false,
+          errors: [
+            {
+              systemId: 0x50,
+              parentSaved: false,
+              failures: [{reason: 'INVALID_VALUE', dbText: 'x'}],
+            },
+          ],
+        }),
+        insertDataLinks: jest.fn().mockResolvedValue({
+          ok: false,
+          errors: [
+            {
+              systemId: 0x90,
+              parentSaved: false,
+              failures: [{reason: 'MISSING_REFERENCE', dbText: 'y'}],
+            },
+          ],
+        }),
+      } as unknown as jest.Mocked<BulkImportRepository>;
+    });
+
+    it('names an end on a refused module by its file IDs and a stored end by its port', async () => {
+      await (orchestrator as any).insertSpfModules(mockBulkRepo);
+      await (orchestrator as any).insertDataLinks(mockBulkRepo, [LINK]);
+
+      const facts = (orchestrator as any).uploadIssueFacts as Array<{
+        code: string;
+      }>;
+      const linkFact = facts.find(
+        fact => fact.code === ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
+      );
+      expect(linkFact).not.toHaveProperty('impactedEntity');
+      expect(linkFact).toMatchObject({
+        relatedEntities: {
+          destinationPort: {entityType: 'DataPort', systemId: 0x61},
+        },
+        params: {
+          outcome: 'NOT_LOADED',
+          sourceInstanceId: 0x4001,
+          sourcePortId: 1,
+        },
+      });
+      expect(
+        (linkFact as {relatedEntities: object}).relatedEntities,
+      ).not.toHaveProperty('sourcePort');
     });
   });
 });

@@ -11,6 +11,7 @@ import type {
 } from '../identity/entity-identity.js';
 import type {ISSUE_CODE} from '../../shared/issues/operational-codes.js';
 import type {
+  InsertFailureOutcome,
   InsertFailurePart,
   InsertFailureReason,
 } from '../validation/insert-failures/insert-failure-reason.js';
@@ -130,27 +131,95 @@ type ContainerPropertyIssue = CodeContext<{
   property: EntityRef<'ContainerPropertyDefinition'>;
 }>;
 
+/** The params every ARC-INSERT-* issue has. */
+type InsertFailureParams = {
+  /** Why the DB refused the row. The client can tell kinds of refusal apart without reading the text. */
+  reason: InsertFailureReason;
+  /** The child part refused, when a child row was refused rather than the aggregate's own row. */
+  part?: InsertFailurePart;
+  /** Whether the entity is in the DB: `NOT_LOADED` (not in the DB) or `MISSING_DATA` (in the DB, some child rows missing). */
+  outcome: InsertFailureOutcome;
+  /** Links the stored issue to its RESOLVE fix. */
+  uploadIssueKey: string;
+};
+
+/** The RESOLVE fix of an ARC-INSERT-* issue; its text depends on the outcome. */
+type InsertFailureResolve = {
+  RESOLVE: Context<
+    NoContext,
+    {
+      /** The issue's outcome; picks "is not loaded" or "is missing some data". */
+      outcome: InsertFailureOutcome;
+    }
+  >;
+};
+
 /**
- * A row the DB refused during upload. Category `DATA_LOSS`,
- * severity `FATAL`. `impactedEntity`: the refused row, with its identity,
- * when its entity type has an identity type; otherwise it is left out and
- * the row is named through `name` / `naturalId`.
+ * A row the DB refused during upload, for every entity type except links.
+ * Category `DATA_LOSS`, severity `FATAL`. `impactedEntity`: the entity,
+ * only when it is in the DB (`outcome` is `MISSING_DATA`) and its type has
+ * an identity type; otherwise it is left out and the entity is named
+ * through `name` / `naturalId`.
  */
 type InsertFailureIssue = CodeContext<
   NoContext,
-  {
-    /** Why the DB refused the row. The client can tell kinds of refusal apart without reading the text. */
-    reason: InsertFailureReason;
-    /** The child part refused, when a child row was refused rather than the aggregate's own row. */
-    part?: InsertFailurePart;
-    /** Links the stored issue to its RESOLVE fix. */
-    uploadIssueKey: string;
-    /** The row's name from the file; only for a type without an identity type. */
+  InsertFailureParams & {
+    /** The entity's name from the file; set when there is no `impactedEntity`. */
     name?: string;
-    /** The row's natural ID from the file; only for a type without an identity type. */
+    /** The entity's natural ID from the file; set when there is no `impactedEntity`. */
     naturalId?: number;
   },
-  {RESOLVE: Context}
+  InsertFailureResolve
+>;
+
+/**
+ * A data link row the DB refused during upload. The link is named by its
+ * two ends, each one way only: by its port reference when the end is
+ * confirmed stored; else by its file IDs; else not at all (an unknown
+ * port). `impactedEntity`: the link, only when it is in the DB.
+ */
+type DataLinkInsertFailureIssue = CodeContext<
+  {
+    /** The source port, named with its module or subsystem; set when the source end is confirmed stored. */
+    sourcePort?: DataPortRef;
+    /** The destination port, named with its module or subsystem; set when the destination end is confirmed stored. */
+    destinationPort?: DataPortRef;
+  },
+  InsertFailureParams & {
+    /** Source module or subsystem instance ID from the file; set when `sourcePort` is not set and the end is known. */
+    sourceInstanceId?: number;
+    /** Source port ID from the file; set with `sourceInstanceId`. */
+    sourcePortId?: number;
+    /** Destination module or subsystem instance ID from the file; set when `destinationPort` is not set and the end is known. */
+    destinationInstanceId?: number;
+    /** Destination port ID from the file; set with `destinationInstanceId`. */
+    destinationPortId?: number;
+  },
+  InsertFailureResolve
+>;
+
+/**
+ * A control link row the DB refused during upload; named by its two peers
+ * the same way as a data link by its ends.
+ */
+type ControlLinkInsertFailureIssue = CodeContext<
+  {
+    /** Peer 1's control port, named with its module or subsystem; set when peer 1 is confirmed stored. */
+    peer1Port?: ControlPortRef;
+    /** Peer 2's control port, named with its module or subsystem; set when peer 2 is confirmed stored. */
+    peer2Port?: ControlPortRef;
+  },
+  InsertFailureParams & {
+    /** Peer 1 module or subsystem instance ID from the file; set when `peer1Port` is not set and the peer is known. */
+    peer1InstanceId?: number;
+    /** Peer 1 control port ID from the file; set with `peer1InstanceId`. */
+    peer1PortId?: number;
+    /** Peer 2 module or subsystem instance ID from the file; set when `peer2Port` is not set and the peer is known. */
+    peer2InstanceId?: number;
+    /** Peer 2 control port ID from the file; set with `peer2InstanceId`. */
+    peer2PortId?: number;
+  },
+  InsertFailureResolve
 >;
 
 /**
@@ -577,9 +646,9 @@ export interface IssueContextMap {
   /** The DB refused a driver module. */
   [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]: InsertFailureIssue;
   /** The DB refused a data link. */
-  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: InsertFailureIssue;
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]: DataLinkInsertFailureIssue;
   /** The DB refused a control link. */
-  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]: InsertFailureIssue;
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]: ControlLinkInsertFailureIssue;
   /** The DB refused a use case. */
   [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: InsertFailureIssue;
 }

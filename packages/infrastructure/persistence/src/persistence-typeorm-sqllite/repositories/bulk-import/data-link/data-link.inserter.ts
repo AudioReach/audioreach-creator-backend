@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {BulkInsertResult, DataLink, SubsystemDataLink} from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -36,7 +36,10 @@ export class DataLinkInserter {
 
     const slsStep = await this.insertSubsystemDataLinks(activeItems);
 
-    return groupRawFailures([...rootStep.rawFailures, ...slsStep.rawFailures]);
+    return groupRawFailures(
+      [...rootStep.rawFailures, ...slsStep.rawFailures],
+      rootStep.failedEntityIds,
+    );
   }
 
   private async insertDataLinks(items: DataLink[]): Promise<StepResult> {
@@ -108,6 +111,7 @@ export class DataLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: sls.dataLinkSystemId!,
+        part: INSERT_FAILURE_PART.SUBSYSTEM_DATA_LINK,
         failedRowJson: `(sourcePort=${BinaryUtils.toHexString(sls.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(sls.destinationPortSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

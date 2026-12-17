@@ -130,11 +130,13 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       tkvStep.failedEntityIds,
     );
 
+    // The module's own rows (node, spf_module) come first, so that the first
+    // failure of a refused module is its own row.
     const allRawFailures: RawFailure[] = [
       ...nodeStep.rawFailures,
+      ...spfModulesStep.rawFailures,
       ...dataPortsStep.rawFailures,
       ...controlPortsStep.rawFailures,
-      ...spfModulesStep.rawFailures,
       ...intentsStep.rawFailures,
       ...tagIdMapsStep.rawFailures,
       ...ckvStep.rawFailures,
@@ -143,7 +145,10 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       ...tkvParamStep.rawFailures,
     ];
 
-    return groupRawFailures(allRawFailures);
+    return groupRawFailures(
+      allRawFailures,
+      new Set([...nodeStep.failedEntityIds, ...spfModulesStep.failedEntityIds]),
+    );
   }
 
   // ─── Node ────────────────────────────────────────────────────────────────────

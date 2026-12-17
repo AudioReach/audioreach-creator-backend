@@ -9,6 +9,7 @@ import {
   SubsystemDataLink,
   DATA_LINK_TYPE,
   PORT_IO_TYPE,
+  INSERT_FAILURE_PART,
 } from '@arc/core';
 import {
   setupIntegrationTest,
@@ -281,6 +282,8 @@ describe('DataLinkInserter', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].parentSaved).toBe(false);
+    expect(result.errors[0].failures[0].part).toBeUndefined();
 
     const rows = await dataSource.query(
       `SELECT * FROM data_links WHERE system_id = 1003`,
@@ -380,6 +383,28 @@ describe('DataLinkInserter', () => {
     expect(slsRows[0].data_link_system_id).toBe(1006);
     expect(slsRows[1].system_id).toBe(2002);
     expect(slsRows[1].data_link_system_id).toBe(1006);
+  });
+
+  it('reports the SLS part and keeps the parent DataLink when an SLS row fails', async () => {
+    const link = buildDataLink(1008, SRC_PORT_ID, DST_PORT_ID, [
+      buildSls(2004, NODE_A_ID, SUBSYSTEM_NODE_ID, SRC_PORT_ID, 9999, 1008),
+    ]);
+
+    const result = await inserter.insert([link]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({
+      systemId: 1008,
+      parentSaved: true,
+      failures: [{part: INSERT_FAILURE_PART.SUBSYSTEM_DATA_LINK}],
+    });
+
+    const linkRows = await dataSource.query(
+      `SELECT * FROM data_links WHERE system_id = 1008`,
+    );
+    expect(linkRows).toHaveLength(1);
   });
 
   it('skips SLS children when parent DataLink fails', async () => {

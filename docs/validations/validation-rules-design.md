@@ -682,6 +682,7 @@ All validation issues use the **issue fact** format that routing issues already 
 **Naming entities during upload.** Upload issues are rendered before anything can be read back from the DB, so each fact carries every name it needs:
 - an entity that is in the DB is a reference, with `identity` filled in from the in-memory entity;
 - an entity that is not in the DB is not a reference, because it has no systemId the client could use. This is an entity that was never created (for example, a module whose definition is missing) or one whose row the DB refused (§5.9.6). It is named through `params`, using the file's own values (natural IDs, names), and the fact may have no `impactedEntity`.
+- an entity whose own row was stored but one of whose child rows the DB refused (for example a module whose CKV data row was refused) is in the DB, so it is a reference (§5.9.6).
 
 **Tests:**
 - Rule and builder tests check the facts: code, severity, entity references (with `identity` where filled in), `params`, and fix-option `kind` and payload. They do not check message text.
@@ -854,7 +855,11 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
 
 #### 5.9.6 Type 3: DB refuses a row
 
-**Where it is found.** In the upload's insert step. The upload inserts an entity as one *aggregate*: the entity's own row plus its child rows (for example a module's node row, its data ports, control ports and CKV data). When the DB refuses any of these rows, the whole aggregate is not loaded, and the inserter reports it. The insert step (`collectInsertionErrors` in `upload-file-orchestrator.ts`) creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
+**Where it is found.** In the upload's insert step. The upload inserts an entity as one *aggregate*: the entity's own rows plus its child rows. For example, a module's own rows are its node row and its `spf_module` row; its child rows are its data ports, control ports, CKVs, CKV data and so on. The inserter writes the rows in steps, and the DB can refuse a row in any step. There are two cases:
+- **Own row refused.** The entity is not in the DB. Steps that need the refused row are skipped.
+- **Child row refused.** The entity's own rows are stored, so the entity is in the DB, but some of its data is missing. The inserter never removes an own row because a child row was refused. (Some inserters also remove the child row that owns the refused row, for example the CKV whose CKV data was refused, so that no half-stored CKV is left; the entity itself stays.)
+
+The inserter reports each aggregate that had a refused row, and says which case it is. The insert step (`collectInsertionErrors` in `upload-file-orchestrator.ts`) creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
 
 **What the user must not see.** The DB's error text names tables and columns and uses SQL wording (for example `UNIQUE constraint failed: spf_modules.instance_id`). An audio engineer cannot act on it, so the message never contains it. The message also never contains the builder's systemId (§5.8). Instead, the inserter sorts each refusal into a reason, and the message gives that reason in plain words.
 
@@ -870,8 +875,10 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
 
   The driver puts its own code in front of the text, for example `SQLITE_CONSTRAINT: UNIQUE constraint failed: spf_modules.instance_id`. `classifyDbError` removes that prefix before it checks how the text starts.
 
-- Each insert step of an inserter knows which part it inserts. The step for the aggregate's own row reports no part. Each child step reports its `INSERT_FAILURE_PART` value. This replaces the free-text `entityLabel` of `RawFailure`.
-- `groupRawFailures` groups the failures by aggregate, as today, but keeps them as a list instead of joining them into text.
+- Each insert step of an inserter knows which part it inserts. A step for the aggregate's own rows reports no part. Each child step reports its `INSERT_FAILURE_PART` value, including the steps for a data link's subsystem data links (`SUBSYSTEM_DATA_LINK`) and a control link's subsystem control links (`SUBSYSTEM_CONTROL_LINK`). This replaces the free-text `entityLabel` of `RawFailure`.
+- Whether the own rows were stored is reported explicitly, not worked out from a missing `part`. Each inserter passes `groupRawFailures` the systemIds of the aggregates whose own-row steps failed (for a module: its node step and its `spf_module` step; for a subsystem: its node step and its subsystem step; for every other inserter: its first step).
+- `groupRawFailures(rawFailures, refusedParentIds)` groups the failures by aggregate and keeps them as a list instead of joining them into text. It sets `parentSaved` to `false` for an aggregate in `refusedParentIds`, else `true`.
+- An inserter lists the failures of its own-row steps before the failures of its child steps. So when an own row was refused, the first failure of the aggregate is an own-row failure.
 
 Persistence, core application code and domain code all use these types. Domain code may not import the application layer, so `INSERT_FAILURE_REASON` and `INSERT_FAILURE_PART` are defined in the domain file `domain/validation/insert-failures/insert-failure-reason.ts`, and the port file `bulk-insert-result-types.ts` re-exports them. `InsertRowFailure` and `BulkInsertError` are defined in the port file. The types become:
 
@@ -916,28 +923,35 @@ export type InsertRowFailure = {
   readonly dbText: string;
 };
 
-/** An aggregate that was not loaded because the DB refused one or more of its rows. */
+/** An aggregate of which the DB refused one or more rows. */
 export type BulkInsertError = {
   /** The systemId the builder gave the aggregate. */
   readonly systemId: number;
-  /** Every refused row of the aggregate, in insert order. Never empty. */
+  /** True when the aggregate's own rows were stored and only child rows were refused. */
+  readonly parentSaved: boolean;
+  /** Every refused row of the aggregate, own-row failures first. Never empty. */
   readonly failures: readonly InsertRowFailure[];
 };
 ```
 
 The old `message` and `details` text fields are removed.
 
-**Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. They all share one context row type:
-- `params: {reason, part?, uploadIssueKey}`, plus the naming `params` below:
+**Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. All codes except the two link codes share one context row type; the link codes add the ends of the link (below):
+- `params: {reason, part?, outcome, uploadIssueKey}`, plus the naming `params` below:
   - `reason`: an `InsertFailureReason`, so the client can tell the kinds of refusal apart without reading the text;
   - `part`: an `InsertFailurePart`, present only when a child row was refused. It is a plain value, not an entity reference, because the child row was never stored;
+  - `outcome`: an `InsertFailureOutcome`, from `BulkInsertError.parentSaved`. `NOT_LOADED` when the entity is not in the DB; `MISSING_DATA` when the entity is in the DB and only some of its child rows were refused. It is a word, not a boolean, because `params` hold only strings and numbers. `INSERT_FAILURE_OUTCOME` is defined in `insert-failure-reason.ts`, next to `INSERT_FAILURE_REASON`;
 - one fix kind, `RESOLVE`;
 - category `DATA_LOSS`, severity `FATAL`.
 
-There is one issue per aggregate, because the key is per aggregate (below). When several rows of one aggregate were refused, `reason` and `part` come from the **first** failure in `failures`. The log lists all of them. If the user fixes the first problem and another remains, the next upload reports it.
+There is one issue per aggregate, because the key is per aggregate (below). When several rows of one aggregate were refused, `reason` and `part` come from the **first** failure in `failures`. Because own-row failures are listed first, this is the own-row failure whenever the entity is not in the DB. The log lists all of them. If the user fixes the first problem and another remains, the next upload reports it.
 
-**Message.** One template pattern covers all codes: "`<entity>` was not loaded: `<subject>` `<reason phrase>`."
-- `<subject>` is "it" when there is no `part`, or a phrase per part, for example "its data port", "its control port", "its CKV data".
+**Message.** One template pattern per case covers all codes:
+- `outcome` is `NOT_LOADED`: "`<entity>` was not loaded: `<subject>` `<reason phrase>`."
+- `outcome` is `MISSING_DATA`: "`<entity>` was loaded with some data missing: `<subject>` `<reason phrase>`."
+
+In both:
+- `<subject>` is "it" when there is no `part`, or a phrase per part, for example "its data port", "its control port", "its CKV data", "its subsystem data link".
 - `<reason phrase>` is one phrase per reason:
 
   | `reason` | Phrase |
@@ -949,23 +963,42 @@ There is one issue per aggregate, because the key is per aggregate (below). When
 
 Examples:
 - the module's own row was refused: "Module 'Decoder' (0x00000001) was not loaded: it has a duplicate entry.";
-- one of its CKV data rows was refused: "Module 'Decoder' (0x00000001) was not loaded: its CKV data has a duplicate entry."
+- one of its CKV data rows was refused: "Module 'Decoder' (0x00000001) was loaded with some data missing: its CKV data has a duplicate entry."
 
-`0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
+`0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue." for `NOT_LOADED`, and "Accept that this … is missing some data and remove the issue." for `MISSING_DATA`.
 
 **Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `upload.insert_row.refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `upload.insert_row.refused` line holds the detail.
 
-**How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below and in the log, and is never shown in the message.
+**How it names things.** The insert step finds the entity by its builder systemId in the batch it just inserted, and names it from the in-memory entity, as §5.8 "Naming entities during upload" says. Nothing is read from the DB. Whether the entity is a reference depends only on `outcome`:
+- `NOT_LOADED`: the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The entity is named through `params` with the file's own values, `name` and `naturalId` (for a module: its alias, else its definition's name, and its instance ID; for a use case: its alias only, since its GKV values can only be named by references). When the file gives no value, the message uses neutral wording, for example "A use case was not loaded: …".
+- `MISSING_DATA`: the entity is in the DB, so it is `impactedEntity`, with `identity` filled in from the in-memory entity. A type that has no identity type (for example a driver module) is still named through `params`, as in the first case. If the identity cannot be built (for example a module whose definition is not in the upload), the reference has no `identity` and the renderer writes its systemId fallback; the systemId is then a stored row's ID.
+
+`insertFailureFact()` makes this choice in one place: the naming step returns both the reference (when the type has an identity type) and the file values, and the fact keeps the one that matches `outcome`. The builder's systemId of an entity that is not in the DB is used only in the key below and in the log, and is never shown in the message.
+
+**Naming a link.** A data link or control link is named by its two ends, never by its own systemId, so the message is the same whether the link was stored or not: "Data link from `<source>` to `<destination>` was not loaded: …" and "Control link between `<peer 1>` and `<peer 2>` was not loaded: …" (or "was loaded with some data missing: …"). Each end is named one way only:
+- **The end is confirmed stored:** a port reference in `relatedEntities`, named with its module or subsystem, for example "Module 'Mixer' / out". The roles are `sourcePort` and `destinationPort` for a data link, `peer1Port` and `peer2Port` for a control link.
+- **The end is not confirmed:** its file IDs in `params`, `sourceInstanceId` and `sourcePortId` (and the same for `destination`, `peer1` and `peer2`), the same names as ARC-LINK-002 and ARC-LINK-004 use. The message shows "port 0x00000002 of instance 0x00000001".
+- **The end is not known at all** (its port is not in the upload): "an unknown port".
+
+An end is confirmed when its module or subsystem had no refused own row and no refused port of the link's kind (data or control). An inserter failure does not say which port was refused, so one refused data port makes every data port of that module unconfirmed. The insert step tells the naming step about each refused module and subsystem as soon as their insert returns; links are inserted after them. When `outcome` is `MISSING_DATA`, the link is also `impactedEntity`, with its two ends as `identity` when both are known.
 
 **Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
 
-**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. The row cannot be inserted.
+**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded, or that it is missing some data. The refused row cannot be inserted.
 
 **Tests:**
-- Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text.
-- Persistence integration: a module with a duplicate CKV data row gives one `BulkInsertError` with `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}` and the DB text in `dbText`; a refused module node row gives a failure with no `part`.
-- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason`, `params.part` from the first failure, its key and `RESOLVE` fix, and no DB text in `params`. One `upload.insert_row.refused` log line is written with the DB text of every failure.
-- Core unit (templates): the message with a `part` and without one, and each reason phrase.
+- Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text. `groupRawFailures` sets `parentSaved` from `refusedParentIds`.
+- Persistence integration:
+  - a module with a duplicate CKV data row gives one `BulkInsertError` with `parentSaved: true` and `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}`, with the DB text in `dbText`;
+  - a refused module node row gives `parentSaved: false` and a failure with no `part`;
+  - a module with a refused control port and a refused `spf_module` row gives `parentSaved: false`, and `failures[0]` is the `spf_module` failure (no `part`); the same for a subsystem;
+  - a refused subsystem data link row gives `parentSaved: true` and `part: SUBSYSTEM_DATA_LINK`; the same for a subsystem control link.
+- Core unit (fact and naming):
+  - `NOT_LOADED`: no `impactedEntity`; the file values in `params`; neutral wording when there are none;
+  - `MISSING_DATA`: `impactedEntity` with `identity`;
+  - a link: confirmed ends as port references, other ends as file IDs, no reference to a link that was not stored, and no systemId in the message.
+- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason` and `params.part` from the first failure, `params.outcome`, its key and `RESOLVE` fix, and no DB text in `params`. One `upload.insert_row.refused` log line is written with the DB text of every failure.
+- Core unit (templates): both message patterns and both `RESOLVE` texts, the message with a `part` and without one, each reason phrase, and each way of naming a link end.
 
 #### 5.9.7 Fixing upload issues
 

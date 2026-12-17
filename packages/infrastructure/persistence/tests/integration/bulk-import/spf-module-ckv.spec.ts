@@ -126,12 +126,16 @@ async function createFkDependencies(manager: EntityManager): Promise<void> {
 function buildModule(
   moduleSystemId: number,
   ckvs: {id: number; values: number[]}[],
-  options: {parentSystemId?: number; controlPorts?: ControlPort[]} = {},
+  options: {
+    parentSystemId?: number;
+    controlPorts?: ControlPort[];
+    definitionSystemId?: number;
+  } = {},
 ): SpfModule {
   const module = new SpfModule({
     systemId: moduleSystemId,
     naturalId: moduleSystemId * 10,
-    definitionSystemId: DEFINITION_ID,
+    definitionSystemId: options.definitionSystemId ?? DEFINITION_ID,
     containerSystemId: CONTAINER_ID,
     subgraphSystemId: SUBGRAPH_ID,
     fileSystemId: FILE_ID,
@@ -334,6 +338,58 @@ describe('SpfModuleInserter — CKV insertion', () => {
     ).toHaveLength(valueDefSystemIds.length);
   });
 
+  it('reports the refused spf_module row first when a control port was refused too', async () => {
+    const port = (naturalId: number): ControlPort =>
+      new ControlPort({
+        systemId: 1101,
+        naturalId,
+        isStatic: false,
+        nodeSystemId: 1010,
+        intentSystemIds: [],
+      });
+    // The second port reuses the first one's systemId, so the DB refuses
+    // it; the definition does not exist, so the DB refuses the module row.
+    const module = buildModule(1010, [], {
+      controlPorts: [port(1), port(2)],
+      definitionSystemId: 9999,
+    });
+
+    const result = await inserter.insert([module]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].parentSaved).toBe(false);
+    expect(result.errors[0].failures).toHaveLength(2);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      reason: INSERT_FAILURE_REASON.MISSING_REFERENCE,
+    });
+    expect(result.errors[0].failures[0].part).toBeUndefined();
+    expect(result.errors[0].failures[1]).toMatchObject({
+      part: INSERT_FAILURE_PART.CONTROL_PORT,
+      reason: INSERT_FAILURE_REASON.DUPLICATE,
+    });
+  });
+
+  it('reports a refused module node row with no part and parentSaved false', async () => {
+    // A node with the same systemId is already stored, so the DB refuses
+    // the module's node row.
+    await manager.insert('Node', {
+      systemId: 1011,
+      type: 'module',
+      fileSystemId: FILE_ID,
+      version: 1,
+    });
+    const module = buildModule(1011, []);
+
+    const result = await inserter.insert([module]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.errors[0].parentSaved).toBe(false);
+    expect(result.errors[0].failures[0].part).toBeUndefined();
+  });
+
   it('rolls back ckv row and reports failure when a value FK does not exist', async () => {
     const NON_EXISTENT_VALUE_ID = 9999;
     const module = buildModule(1002, [
@@ -346,6 +402,8 @@ describe('SpfModuleInserter — CKV insertion', () => {
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0].systemId).toBe(1002);
+    // Only a child row was refused: the module itself is stored.
+    expect(result.errors[0].parentSaved).toBe(true);
     expect(result.errors[0].failures[0]).toMatchObject({
       part: INSERT_FAILURE_PART.CKV_DATA,
       reason: INSERT_FAILURE_REASON.MISSING_REFERENCE,

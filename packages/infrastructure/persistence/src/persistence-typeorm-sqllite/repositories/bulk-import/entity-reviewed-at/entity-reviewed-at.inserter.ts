@@ -34,6 +34,7 @@ export class EntityReviewedAtInserter {
         const msg = error instanceof Error ? error.message : String(error);
         errors.push({
           systemId: item.entitySystemId,
+          parentSaved: false,
           failures: [{reason: classifyDbError(msg), dbText: msg}],
         });
       }

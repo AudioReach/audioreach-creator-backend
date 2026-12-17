@@ -21,6 +21,7 @@ import {
 import {insertFailureFact} from '../../../../../src/domain/validation/insert-failures/insert-failure-fact.js';
 import {ENTITY_TYPE} from '../../../../../src/shared/entity-type.js';
 import {INSERT_FAILURE_REASON} from '../../../../../src/application/ports/persistence/repositories/bulk-import/bulk-insert-result-types.js';
+import {INSERT_FAILURE_OUTCOME} from '../../../../../src/domain/validation/insert-failures/insert-failure-reason.js';
 
 const FILE_SYSTEM_ID = 7;
 
@@ -167,9 +168,11 @@ describe('UploadFileHandler — stored upload issues', () => {
     mockUpload([
       insertFailureFact(
         ENTITY_TYPE.ProcessorDefinition,
-        0x4001,
-        INSERT_FAILURE_REASON.DUPLICATE,
-        undefined,
+        {
+          systemId: 0x4001,
+          reason: INSERT_FAILURE_REASON.DUPLICATE,
+          outcome: INSERT_FAILURE_OUTCOME.NOT_LOADED,
+        },
         {name: 'ADSP', naturalId: 2},
       ),
     ]);
@@ -191,6 +194,7 @@ describe('UploadFileHandler — stored upload issues', () => {
         "Processor 'ADSP' (0x00000002) was not loaded: it has a duplicate entry.",
       params: {
         reason: INSERT_FAILURE_REASON.DUPLICATE,
+        outcome: INSERT_FAILURE_OUTCOME.NOT_LOADED,
         uploadIssueKey: `${ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION}:0x00004001`,
       },
     });

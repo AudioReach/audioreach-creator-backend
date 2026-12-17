@@ -55,6 +55,7 @@ export class ContainerTypeInserter implements BulkInserter<ContainerType> {
     return errBulkInsert(
       rawFailures.map(f => ({
         systemId: f.systemId,
+        parentSaved: false,
         failures: [{reason: classifyDbError(f.dbError), dbText: f.dbError}],
       })),
     );
