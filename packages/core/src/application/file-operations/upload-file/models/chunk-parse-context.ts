@@ -8,6 +8,7 @@ import type {
   AcdbRawChunkType,
   ParsedChunkType,
 } from '../../shared/constants/chunk-types.js';
+import type {ValidationIssue} from '../../../../domain/validation/issue.js';
 
 /**
  * Context provided to chunks during parsing
@@ -24,4 +25,10 @@ export interface ChunkParseContext {
    * Used for chunk dependencies that need access to parsed chunk objects.
    */
   parsedChunks?: Map<ParsedChunkType, BaseChunk>;
+
+  /**
+   * Where a parser reports data it parsed but the DB cannot hold (DATA_LOSS).
+   * Shared by every parser of one file; collected on ParsedAcdb.
+   */
+  dataLossIssues?: ValidationIssue[];
 }

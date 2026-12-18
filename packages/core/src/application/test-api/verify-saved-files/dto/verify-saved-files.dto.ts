@@ -49,11 +49,39 @@ export const FileDifferenceSchema = z
   })
   .meta({id: 'FileDifference'});
 
+/**
+ * A difference a test expects. With `count`, the expectation must match
+ * exactly that many differences; without it, at least one.
+ */
+export const ExpectedDifferenceSchema = FileDifferenceSchema.extend({
+  count: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'Exact number of differences this expectation must match. Without it, any number of at least one.',
+    ),
+}).meta({id: 'ExpectedDifference'});
+
 /** The differences a test expects, grouped by file. */
 export const ExpectedDifferencesSchema = z.object({
-  acdb: z.array(FileDifferenceSchema).optional(),
-  awsp: z.array(FileDifferenceSchema).optional(),
+  acdb: z.array(ExpectedDifferenceSchema).optional(),
+  awsp: z.array(ExpectedDifferenceSchema).optional(),
 });
+
+/** How many differences one expectation matched. */
+export const ExpectationMatchCountSchema = z
+  .object({
+    expectation: ExpectedDifferenceSchema.describe(
+      'The expectation, unchanged',
+    ),
+    matchedCount: z
+      .number()
+      .int()
+      .describe('Differences this expectation matched'),
+  })
+  .meta({id: 'ExpectationMatchCount'});
 
 /** Differences that share a domain, kind and path shape. */
 export const DifferencePatternSchema = z
@@ -91,8 +119,15 @@ export const FileVerificationSchema = z
       .array(FileDifferenceSchema)
       .describe('Differences that match no expectation'),
     unmatchedExpectations: z
-      .array(FileDifferenceSchema)
-      .describe('Expectations, echoed unchanged, that matched no difference'),
+      .array(ExpectedDifferenceSchema)
+      .describe(
+        'Expectations, echoed unchanged, that matched no difference, or not exactly `count` differences',
+      ),
+    expectationMatches: z
+      .array(ExpectationMatchCountSchema)
+      .describe(
+        'Every expectation with the number of differences it matched, so a broad pattern cannot hide what it absorbed',
+      ),
     unsupportedDomainNotes: z
       .array(z.string())
       .describe('Known gaps that do not affect `passed`'),
@@ -109,7 +144,9 @@ export const SavedFilesVerificationSchema = z.object({
 export type FileDifferenceValue = z.infer<typeof FileDifferenceValueSchema>;
 export type FileDifferenceKind = z.infer<typeof FileDifferenceKindSchema>;
 export type FileDifference = z.infer<typeof FileDifferenceSchema>;
+export type ExpectedDifference = z.infer<typeof ExpectedDifferenceSchema>;
 export type ExpectedDifferences = z.infer<typeof ExpectedDifferencesSchema>;
+export type ExpectationMatchCount = z.infer<typeof ExpectationMatchCountSchema>;
 export type DifferencePattern = z.infer<typeof DifferencePatternSchema>;
 export type FileVerification = z.infer<typeof FileVerificationSchema>;
 export type SavedFilesVerification = z.infer<

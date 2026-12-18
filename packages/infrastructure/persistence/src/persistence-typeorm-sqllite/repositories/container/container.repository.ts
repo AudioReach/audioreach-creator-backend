@@ -262,7 +262,7 @@ export class TypeOrmContainerRepository
     naturalId: number;
     name: string;
     description?: string;
-    maxSize: number;
+    maxSize?: number | null;
     propertyType: PropertyDefinition['type'];
     elementsStructure: string;
   }): PropertyDefinition {
@@ -272,7 +272,7 @@ export class TypeOrmContainerRepository
       naturalId: definition.naturalId,
       name: definition.name ?? '',
       description: definition.description ?? undefined,
-      maxSize: definition.maxSize,
+      maxSize: definition.maxSize ?? undefined,
       type: definition.propertyType,
       elementsStructure: definition.elementsStructure ?? '',
     });

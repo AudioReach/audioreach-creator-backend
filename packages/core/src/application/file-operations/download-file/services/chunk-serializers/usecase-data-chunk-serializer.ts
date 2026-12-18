@@ -24,7 +24,6 @@ import {
   MODULE_PROP_ID_CTRL_HEAP_ID,
   MODULE_PROP_ID_CTRL_LINK_INTENTS,
   CONTAINER_PROP_ID_PARENT_CONTAINER,
-  HEAP_ID_DEFAULT,
   ID_DONT_CARE_DUMMY,
 } from '../../../../../domain/entities/definitions/spf-ids.js';
 import {PARAM_ID_SUB_GRAPH_CONFIG} from '../../../../../domain/entities/definitions/subgraph/subgraph-ids.js';
@@ -972,7 +971,7 @@ export class UsecaseDataChunkSerializer {
       peer2InstanceNaturalId: number;
       peer2PortNaturalId: number;
       isInterGraph: boolean;
-      heapId?: number;
+      heapId: number;
       intentIds: number[];
     }[],
   ): Uint8Array {
@@ -995,8 +994,8 @@ export class UsecaseDataChunkSerializer {
         payload: Uint8Array;
       }> = [];
 
-      // Add heap ID property (always include, use default if not present)
-      const heapId = link.heapId ?? HEAP_ID_DEFAULT;
+      // Heap ID property, always written as stored
+      const heapId = link.heapId;
       const heapIdPayload = new Uint8Array(BinaryUtils.SIZEOF_UINT32);
       const heapIdView = new DataView(
         heapIdPayload.buffer,
@@ -1177,7 +1176,7 @@ export class UsecaseDataChunkSerializer {
         peer2InstanceNaturalId: number;
         peer2PortNaturalId: number;
         isInterGraph: boolean;
-        heapId?: number;
+        heapId: number;
         intentIds: number[];
       }[];
       voiceTags: readonly {
@@ -1315,7 +1314,7 @@ export class UsecaseDataChunkSerializer {
         peer2InstanceNaturalId: number;
         peer2PortNaturalId: number;
         isInterGraph: boolean;
-        heapId?: number;
+        heapId: number;
         intentIds: number[];
       }[];
       voiceTags: readonly {

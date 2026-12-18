@@ -191,13 +191,9 @@ export class CalibrationDataBuilder {
       calDataObj.offsetVoiceCkvLookupTable,
     );
     if (!ckvLutTbl) {
-      this.logger?.logWarn({
-        eventName: 'missing_ckv_lut_table',
-        description: `CKV LUT table not found for offset ${calDataObj.offsetVoiceCkvLookupTable}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
+      throw new Error(
+        `CKV LUT table not found for offset ${calDataObj.offsetVoiceCkvLookupTable}`,
+      );
     }
 
     // Get cached DEF entry
@@ -205,28 +201,13 @@ export class CalibrationDataBuilder {
       calDataObj.offsetVoiceCalDefinitionTable,
     );
     if (!defEntry) {
-      this.logger?.logWarn({
-        eventName: 'missing_def_entry',
-        description: `DEF entry not found for offset ${calDataObj.offsetVoiceCalDefinitionTable}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
+      throw new Error(
+        `DEF entry not found for offset ${calDataObj.offsetVoiceCalDefinitionTable}`,
+      );
     }
 
-    // Get cached DOT entry
-    const dotEntry = voiceCalChunk.getCalDataOffsetEntry(
-      calDataObj.offsetVoiceCalDefinitionTable,
-    );
-    if (!dotEntry) {
-      this.logger?.logWarn({
-        eventName: 'missing_dot_entry',
-        description: `DOT entry not found for offset ${calDataObj.offsetVoiceCalDefinitionTable}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
-    }
+    // Datapool offsets are per object. Objects can share a DEF entry, so the
+    // DEF offset cannot key them.
 
     // Resolve value system IDs from CKV LUT entries
     const valueSystemIds = this.resolveValueSystemIdsFromCKVLUT(
@@ -235,22 +216,12 @@ export class CalibrationDataBuilder {
       foreignKeyMapper,
     );
 
-    if (keyIds.length > 0 && valueSystemIds.length === 0) {
-      this.logger?.logWarn({
-        eventName: 'value_resolution_failed',
-        description: 'Failed to resolve value system IDs for voice calibration',
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
-    }
-
     const keyVectorInput: KeyVectorInput = {valueSystemIds};
 
     const moduleParamPayloads = this.extractModuleParameterPayloads(
       {
         pairs: defEntry.moduleInstanceParamPairs,
-        offsets: dotEntry.offsetsInGlobalDataPool,
+        offsets: calDataObj.offsetsInGlobalDataPool,
       },
       parsedAcdb,
     );
@@ -285,13 +256,9 @@ export class CalibrationDataBuilder {
       ckvDataTbl.offsetVoiceCalKeyTable,
     );
     if (!calKeyTbl) {
-      this.logger?.logWarn({
-        eventName: 'missing_cal_key_table',
-        description: `Calibration key table not found for offset ${ckvDataTbl.offsetVoiceCalKeyTable}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return {keyVectorInputs, kvDataWithModules};
+      throw new Error(
+        `Calibration key table not found for offset ${ckvDataTbl.offsetVoiceCalKeyTable}`,
+      );
     }
 
     // Extract key IDs from calibration key table
@@ -314,12 +281,10 @@ export class CalibrationDataBuilder {
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : 'Unknown error';
-        this.logger?.logWarn({
-          eventName: 'cal_data_obj_processing_failed',
-          description: `Failed to process calibration data object: ${errorMessage}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
+        throw new Error(
+          `Failed to process calibration data object: ${errorMessage}`,
+          {cause: error},
+        );
       }
     }
 
@@ -355,12 +320,10 @@ export class CalibrationDataBuilder {
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : 'Unknown error';
-        this.logger?.logWarn({
-          eventName: 'voice_ckv_data_tbl_processing_failed',
-          description: `Failed to process voice CKV data table: ${errorMessage}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
+        throw new Error(
+          `Failed to process voice CKV data table: ${errorMessage}`,
+          {cause: error},
+        );
       }
     }
 
@@ -395,12 +358,10 @@ export class CalibrationDataBuilder {
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : 'Unknown error';
-        this.logger?.logWarn({
-          eventName: 'voice_calibration_processing_failed',
-          description: `Failed to process voice calibration for subgraph ${sgCalTbl.subgraphId}: ${errorMessage}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
+        throw new Error(
+          `Failed to process voice calibration for subgraph ${sgCalTbl.subgraphId}: ${errorMessage}`,
+          {cause: error},
+        );
       }
     }
 
@@ -408,26 +369,25 @@ export class CalibrationDataBuilder {
   }
 
   /**
-   * Resolve value system IDs from CKV LUT table entries
+   * Resolve the key vector of a voice SPF cal data object. It builds one key
+   * vector, so its CKV LUT must hold exactly one entry.
    */
   private resolveValueSystemIdsFromCKVLUT(
     ckvLutTbl: VoiceCkvLookupTable,
     keyIds: number[],
     foreignKeyMapper: ForeignKeyMapper,
   ): number[] {
-    const valueSystemIds: number[] = [];
-
-    // Process each CKV LUT entry
-    for (const ckvEntry of ckvLutTbl.voiceCkvLookupEntries) {
-      // Resolve key-value pairs to value system IDs
-      const entryValueSystemIds = this.resolveKeyValuePairs(
-        keyIds,
-        ckvEntry.voiceCalKeyValues,
-        foreignKeyMapper,
+    const entries = ckvLutTbl.voiceCkvLookupEntries;
+    if (entries.length !== 1) {
+      throw new Error(
+        `Voice CKV LUT has ${entries.length} entries; a voice SPF cal data object needs exactly 1`,
       );
-      valueSystemIds.push(...entryValueSystemIds);
     }
-    return valueSystemIds;
+    return this.resolveKeyValuePairs(
+      keyIds,
+      entries[0].voiceCalKeyValues,
+      foreignKeyMapper,
+    );
   }
 
   /**
@@ -445,23 +405,13 @@ export class CalibrationDataBuilder {
       PARSED_CHUNK_TYPES.DATAPOOL,
     );
     if (!datapoolChunk) {
-      this.logger?.logWarn({
-        eventName: 'missing_datapool_chunk',
-        description: 'Datapool chunk not found for calibration',
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return payloads;
+      throw new Error('Datapool chunk not found for calibration');
     }
 
     if (defAndOffset.pairs.length !== defAndOffset.offsets.length) {
-      this.logger?.logWarn({
-        eventName: 'count_mismatch',
-        description: `DEF and DOT entry count mismatch: ${defAndOffset.pairs.length} vs ${defAndOffset.offsets.length}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return payloads;
+      throw new Error(
+        `DEF and DOT entry count mismatch: ${defAndOffset.pairs.length} vs ${defAndOffset.offsets.length}`,
+      );
     }
 
     for (let i = 0; i < defAndOffset.pairs.length; i++) {
@@ -514,12 +464,10 @@ export class CalibrationDataBuilder {
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : 'Unknown error';
-        this.logger?.logWarn({
-          eventName: 'audio_calibration_processing_failed',
-          description: `Failed to process audio calibration for subgraph ${sgLutEntry.subgraphId}: ${errorMessage}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
+        throw new Error(
+          `Failed to process audio calibration for subgraph ${sgLutEntry.subgraphId}: ${errorMessage}`,
+          {cause: error},
+        );
       }
     }
 
@@ -550,13 +498,9 @@ export class CalibrationDataBuilder {
         calKeyTableEntry.offsetCalKeyTable,
       );
       if (!keyIds) {
-        this.logger?.logWarn({
-          eventName: 'missing_key_table',
-          description: `Key table not found for offset ${calKeyTableEntry.offsetCalKeyTable}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `Key table not found for offset ${calKeyTableEntry.offsetCalKeyTable}`,
+        );
       }
 
       // Get cached CKV LUT table
@@ -564,13 +508,9 @@ export class CalibrationDataBuilder {
         calKeyTableEntry.offsetCalLookupTable,
       );
       if (!ckvLutTbl) {
-        this.logger?.logWarn({
-          eventName: 'missing_ckv_lut_table',
-          description: `CKV LUT table not found for offset ${calKeyTableEntry.offsetCalLookupTable}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `CKV LUT table not found for offset ${calKeyTableEntry.offsetCalLookupTable}`,
+        );
       }
 
       // Process each CKV LUT entry
@@ -611,22 +551,11 @@ export class CalibrationDataBuilder {
 
     for (const ckvEntry of ckvLookupEntries) {
       // Resolve value system IDs from key IDs and cal key values
-      const valueSystemIds = this.resolveValueSystemIds(
+      const valueSystemIds = this.resolveKeyValuePairs(
         keyIds,
         ckvEntry.calKeyValues,
         foreignKeyMapper,
       );
-
-      if (keyIds.length > 0 && valueSystemIds.length === 0) {
-        this.logger?.logWarn({
-          eventName: 'value_resolution_failed',
-          description:
-            'Failed to resolve value system IDs for audio calibration',
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
-      }
 
       const keyVectorInput: KeyVectorInput = {valueSystemIds};
       keyVectorInputs.push(keyVectorInput);
@@ -640,13 +569,9 @@ export class CalibrationDataBuilder {
       );
 
       if (!defEntry || !dotEntry) {
-        this.logger?.logWarn({
-          eventName: 'missing_def_or_dot_entry',
-          description: `Missing DEF or DOT entry for offsets: DEF=${ckvEntry.offsetCalDefinition}, DOT=${ckvEntry.offsetCalDataOffset}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `Missing DEF or DOT entry for offsets: DEF=${ckvEntry.offsetCalDefinition}, DOT=${ckvEntry.offsetCalDataOffset}`,
+        );
       }
 
       const moduleParamPayloads = this.extractModuleParameterPayloads(
@@ -696,13 +621,7 @@ export class CalibrationDataBuilder {
     );
 
     if (!datapoolChunk) {
-      this.logger?.logWarn({
-        eventName: 'vcpm_missing_datapool',
-        description: 'Datapool chunk not found — skipping VCPM data attachment',
-        component: 'CalibrationDataBuilder',
-        tag: 'vcpm-building',
-      });
-      return;
+      throw new Error('Datapool chunk not found');
     }
 
     const vcpmDefinitionSystemId =
@@ -711,13 +630,9 @@ export class CalibrationDataBuilder {
       );
 
     if (vcpmDefinitionSystemId === undefined) {
-      this.logger?.logWarn({
-        eventName: 'vcpm_definition_not_found',
-        description: `VCPM module definition not found for voiceModuleInstanceNaturalId=${voiceCalChunk.voiceModuleInstanceId} — skipping VCPM data attachment`,
-        component: 'CalibrationDataBuilder',
-        tag: 'vcpm-building',
-      });
-      return;
+      throw new Error(
+        `VCPM module definition not found for voiceModuleInstanceNaturalId=${voiceCalChunk.voiceModuleInstanceId}`,
+      );
     }
 
     const subgraphByNaturalId = new Map(subgraphs.map(s => [s.naturalId, s]));
@@ -725,13 +640,9 @@ export class CalibrationDataBuilder {
     for (const sgCalTbl of voiceCalChunk.subgraphCalTables) {
       const subgraph = subgraphByNaturalId.get(sgCalTbl.subgraphId);
       if (!subgraph) {
-        this.logger?.logWarn({
-          eventName: 'vcpm_subgraph_not_found',
-          description: `Subgraph not found for subgraphNaturalId=${sgCalTbl.subgraphId} — skipping VCPM data for this subgraph`,
-          component: 'CalibrationDataBuilder',
-          tag: 'vcpm-building',
-        });
-        continue;
+        throw new Error(
+          `Subgraph not found for subgraphNaturalId=${sgCalTbl.subgraphId}`,
+        );
       }
 
       try {
@@ -746,12 +657,10 @@ export class CalibrationDataBuilder {
         );
         subgraph.setVcpmDataInstance(vcpmInstance);
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'vcpm_instance_build_failed',
-          description: `Failed to build VCPM instance for subgraphNaturalId=${sgCalTbl.subgraphId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'vcpm-building',
-        });
+        throw new Error(
+          `Failed to build VCPM instance for subgraphNaturalId=${sgCalTbl.subgraphId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
 
@@ -780,15 +689,17 @@ export class CalibrationDataBuilder {
       vcpmModuleDefinitionSystemId: vcpmDefinitionSystemId,
     });
 
-    const masterKeyTbl = voiceCalChunk.getMasterKeyTable(
-      sgCalTbl.offsetVoiceMasterKeyTable,
-    );
-    const masterKeyIds = masterKeyTbl?.keyInfos.map(k => k.voiceKeyId) ?? [];
+    const sgLabel = `VCPM SG 0x${sgCalTbl.subgraphId.toString(16)}`;
+    if (!voiceCalChunk.getMasterKeyTable(sgCalTbl.offsetVoiceMasterKeyTable)) {
+      throw new Error(
+        `${sgLabel}: no master key table at offset 0x${sgCalTbl.offsetVoiceMasterKeyTable.toString(16)}`,
+      );
+    }
 
     for (const ckvDataTbl of sgCalTbl.voiceCkvDataTables) {
       await this.processVcpmCkvDataTable(
         ckvDataTbl,
-        masterKeyIds,
+        sgLabel,
         voiceCalChunk,
         datapoolChunk,
         vcpmInstance,
@@ -803,7 +714,7 @@ export class CalibrationDataBuilder {
 
   private async processVcpmCkvDataTable(
     ckvDataTbl: VoiceCkvDataTable,
-    masterKeyIds: number[],
+    sgLabel: string,
     voiceCalChunk: VoiceCalibrationChunk,
     datapoolChunk: DatapoolChunk,
     vcpmInstance: VcpmInstance,
@@ -815,14 +726,19 @@ export class CalibrationDataBuilder {
       ckvDataTbl.offsetVoiceCalKeyTable,
     );
     if (!calKeyTbl) {
-      return;
+      throw new Error(
+        `${sgLabel}: no cal key table at offset 0x${ckvDataTbl.offsetVoiceCalKeyTable.toString(16)}`,
+      );
     }
+
+    // CKV LUT values pair with this table's cal keys, not the SG master keys.
+    const calKeyIds = calKeyTbl.voiceKeyIds;
 
     for (const calDataObj of ckvDataTbl.calDataObjects) {
       try {
         await this.processVcpmCalDataObject(
           calDataObj,
-          masterKeyIds,
+          calKeyIds,
           voiceCalChunk,
           datapoolChunk,
           vcpmInstance,
@@ -831,19 +747,17 @@ export class CalibrationDataBuilder {
           fileSystemId,
         );
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'vcpm_cal_data_obj_failed',
-          description: `Failed to process VCPM cal data object: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'vcpm-building',
-        });
+        throw new Error(
+          `Failed to process VCPM cal data object: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
   }
 
   private async processVcpmCalDataObject(
     calDataObj: VoiceCalDataObject,
-    masterKeyIds: number[],
+    calKeyIds: number[],
     voiceCalChunk: VoiceCalibrationChunk,
     datapoolChunk: DatapoolChunk,
     vcpmInstance: VcpmInstance,
@@ -857,19 +771,25 @@ export class CalibrationDataBuilder {
     const defEntry = voiceCalChunk.getCalDefinitionEntry(
       calDataObj.offsetVoiceCalDefinitionTable,
     );
-    const dotEntry = voiceCalChunk.getCalDataOffsetEntry(
-      calDataObj.offsetVoiceCalDefinitionTable,
-    );
+    // Datapool offsets are per object (objects can share a DEF entry).
+    const dotEntry = {
+      offsetsInGlobalDataPool: calDataObj.offsetsInGlobalDataPool,
+    };
 
-    if (!ckvLutTbl || !defEntry || !dotEntry) {
-      return;
+    const objLabel = `cal data object (LUT 0x${calDataObj.offsetVoiceCkvLookupTable.toString(16)}, DEF 0x${calDataObj.offsetVoiceCalDefinitionTable.toString(16)})`;
+    if (!ckvLutTbl || !defEntry) {
+      throw new Error(
+        `${objLabel}: missing ${[!ckvLutTbl && 'CKV LUT', !defEntry && 'DEF entry'].filter(Boolean).join(', ')}`,
+      );
     }
 
     if (
       defEntry.moduleInstanceParamPairs.length !==
       dotEntry.offsetsInGlobalDataPool.length
     ) {
-      return;
+      throw new Error(
+        `${objLabel}: DEF has ${defEntry.moduleInstanceParamPairs.length} module/param pairs but DOT has ${dotEntry.offsetsInGlobalDataPool.length} offsets`,
+      );
     }
 
     // Resolve parameter payloads once — shared by all CKV entries for this CalDataObj
@@ -885,20 +805,16 @@ export class CalibrationDataBuilder {
 
     // One KvData per CKV LUT entry (each entry has its own key-value combination)
     for (const ckvEntry of ckvLutTbl.voiceCkvLookupEntries) {
-      const valueDefinitionSystemIds: number[] = [];
-      for (
-        let i = 0;
-        i < Math.min(masterKeyIds.length, ckvEntry.voiceCalKeyValues.length);
-        i++
-      ) {
-        const valueSystemId = foreignKeyMapper.getValueSystemId(
-          asNaturalId(masterKeyIds[i]),
-          asNaturalId(ckvEntry.voiceCalKeyValues[i]),
+      if (ckvEntry.voiceCalKeyValues.length !== calKeyIds.length) {
+        throw new Error(
+          `${objLabel}: CKV LUT entry has ${ckvEntry.voiceCalKeyValues.length} values but the cal key table has ${calKeyIds.length} keys`,
         );
-        if (valueSystemId !== undefined) {
-          valueDefinitionSystemIds.push(valueSystemId);
-        }
       }
+      const valueDefinitionSystemIds = this.resolveKeyValuePairs(
+        calKeyIds,
+        ckvEntry.voiceCalKeyValues,
+        foreignKeyMapper,
+      );
 
       const kvDataSystemId = await this.idGenerator.getNextId(fileSystemId);
       const kvData = new KvData({
@@ -947,18 +863,16 @@ export class CalibrationDataBuilder {
       );
 
       if (paramSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'vcpm_param_not_found',
-          description: `VCPM param definition not found for paramId=${paramId}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'vcpm-building',
-        });
-        continue;
+        throw new Error(
+          `VCPM param definition not found for paramId=${paramId}`,
+        );
       }
 
       const payload = datapoolChunk.getDataAtOffset(dataOffset);
       if (!payload) {
-        continue;
+        throw new Error(
+          `VCPM paramId=0x${paramId.toString(16)}: no datapool entry at offset 0x${dataOffset.toString(16)}`,
+        );
       }
 
       results.push({paramSystemId, payload});
@@ -977,90 +891,38 @@ export class CalibrationDataBuilder {
   ): Uint8Array | null {
     const data = datapoolChunk.getDataAtOffset(dataOffset);
     if (!data) {
-      this.logger?.logWarn({
-        eventName: 'datapool_offset_not_found',
-        description: `No data found at datapool offset ${dataOffset}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
+      throw new Error(`No data found at datapool offset ${dataOffset}`);
     }
     return data;
   }
 
   /**
-   * Resolve key IDs and value IDs to value system IDs using foreign key mapper
-   */
-  private resolveValueSystemIds(
-    keyIds: number[],
-    valueIds: number[],
-    foreignKeyMapper: ForeignKeyMapper,
-  ): number[] {
-    // If no value IDs provided, resolve keys to their default values
-    if (valueIds.length === 0) {
-      return this.resolveDefaultValueSystemIds(keyIds, foreignKeyMapper);
-    }
-
-    // Resolve each key-value pair
-    return this.resolveKeyValuePairs(keyIds, valueIds, foreignKeyMapper);
-  }
-
-  /**
-   * Resolve default value system IDs when no value IDs are provided
-   */
-  private resolveDefaultValueSystemIds(
-    keyIds: number[],
-    foreignKeyMapper: ForeignKeyMapper,
-  ): number[] {
-    const valueSystemIds: number[] = [];
-    for (const keyId of keyIds) {
-      const keySystemId = foreignKeyMapper.getKeySystemId(asNaturalId(keyId));
-      if (!keySystemId) {
-        continue;
-      }
-
-      // Get first value for this key (placeholder logic)
-      const valueMappings = foreignKeyMapper.getValueMappingsForKey(
-        asNaturalId(keyId),
-      );
-      if (valueMappings && valueMappings.size > 0) {
-        const firstValueSystemId = [...valueMappings.values()][0];
-        valueSystemIds.push(firstValueSystemId);
-      }
-    }
-
-    return valueSystemIds;
-  }
-
-  /**
-   * Resolve key-value pairs to value system IDs
+   * Resolve key IDs and value IDs to value system IDs. Keys and values pair
+   * by index, so the lists must be the same length and every pair must exist.
    */
   private resolveKeyValuePairs(
     keyIds: number[],
     valueIds: number[],
     foreignKeyMapper: ForeignKeyMapper,
   ): number[] {
-    const valueSystemIds: number[] = [];
-
-    for (let i = 0; i < Math.min(keyIds.length, valueIds.length); i++) {
-      const valueSystemId = foreignKeyMapper.getValueSystemId(
-        asNaturalId(keyIds[i]),
-        asNaturalId(valueIds[i]),
+    if (keyIds.length !== valueIds.length) {
+      throw new Error(
+        `Key vector has ${keyIds.length} keys [${keyIds.map(k => '0x' + k.toString(16)).join(', ')}] but ${valueIds.length} values [${valueIds.map(v => '0x' + v.toString(16)).join(', ')}]`,
       );
-
-      if (valueSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'value_resolution_failed',
-          description: `Failed to resolve value system ID for keyId=${keyIds[i]}, valueId=${valueIds[i]}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-      } else {
-        valueSystemIds.push(valueSystemId);
-      }
     }
 
-    return valueSystemIds;
+    return keyIds.map((keyId, i) => {
+      const valueSystemId = foreignKeyMapper.getValueSystemId(
+        asNaturalId(keyId),
+        asNaturalId(valueIds[i]),
+      );
+      if (valueSystemId === undefined) {
+        throw new Error(
+          `Key 0x${keyId.toString(16)} has no value 0x${valueIds[i].toString(16)} in the workspace key definitions`,
+        );
+      }
+      return valueSystemId;
+    });
   }
 
   /**
@@ -1124,13 +986,9 @@ export class CalibrationDataBuilder {
       asNaturalId(moduleInstanceId),
     );
     if (!moduleSystemId) {
-      this.logger?.logWarn({
-        eventName: 'module_resolution_failed',
-        description: `Failed to resolve module system ID for instance ${moduleInstanceId}`,
-        component: 'CalibrationDataBuilder',
-        tag: 'calibration-building',
-      });
-      return null;
+      throw new Error(
+        `Failed to resolve module system ID for instance ${moduleInstanceId}`,
+      );
     }
 
     // Create KvData entity (systemId will be assigned later)
@@ -1169,13 +1027,9 @@ export class CalibrationDataBuilder {
         );
 
       if (!moduleDefinitionSystemId) {
-        this.logger?.logWarn({
-          eventName: 'module_definition_resolution_failed',
-          description: `Failed to resolve module definition system ID for instance ${moduleInstanceId} (systemId: ${moduleSystemId})`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `Failed to resolve module definition system ID for instance ${moduleInstanceId} (systemId: ${moduleSystemId})`,
+        );
       }
 
       const parameterSystemId = foreignKeyMapper.getParamDefinitionSystemId(
@@ -1184,13 +1038,9 @@ export class CalibrationDataBuilder {
       );
 
       if (parameterSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'parameter_resolution_failed',
-          description: `Failed to resolve parameter system ID for param ${payload.parameterId} in module definition ${moduleDefinitionSystemId}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `Failed to resolve parameter system ID for param ${payload.parameterId} in module definition ${moduleDefinitionSystemId}`,
+        );
       }
 
       const moduleParamData = new ModuleParameterData(
@@ -1224,27 +1074,27 @@ export class CalibrationDataBuilder {
         ? payloadByUuid.get(persistence.payloadId)
         : undefined;
       if (persistence.payloadId && !payload) {
-        this.logger?.logError({
-          eventName: 'ckv_payload_not_found',
-          description: `payloadId ${persistence.payloadId} not found in payloadMap for module 0x${instanceId.toString(16)}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
-        continue;
+        throw new Error(
+          `payloadId ${persistence.payloadId} not found in payloadMap for module 0x${instanceId.toString(16)}`,
+        );
       }
 
       let targetValueSystemIds: number[];
       if (persistence.calKeyValue) {
         const pairs = parseKeyValueString(persistence.calKeyValue);
         targetValueSystemIds = pairs
-          .map(({keyId, valueId}) =>
-            foreignKeyMapper.getValueSystemId(
+          .map(({keyId, valueId}) => {
+            const id = foreignKeyMapper.getValueSystemId(
               asNaturalId(keyId),
               asNaturalId(valueId),
-            ),
-          )
-          .filter(id => id !== undefined)
-          .map(id => id as number)
+            );
+            if (id === undefined) {
+              throw new Error(
+                `Module 0x${instanceId.toString(16)} cal view persistence calKeyValue=${persistence.calKeyValue}: key 0x${keyId.toString(16)} has no value 0x${valueId.toString(16)}`,
+              );
+            }
+            return id;
+          })
           .sort((a, b) => a - b);
       } else {
         targetValueSystemIds = [];
@@ -1256,16 +1106,12 @@ export class CalibrationDataBuilder {
         return sorted.every((v, i) => v === targetValueSystemIds[i]);
       });
 
-      if (match) {
-        match.uiPersistence = payload ?? null;
-      } else {
-        this.logger?.logError({
-          eventName: 'ckv_match_not_found',
-          description: `No matching CKV for module 0x${instanceId.toString(16)} payloadId=${persistence.payloadId} calKeyValue=${persistence.calKeyValue ?? '(zero-CKV)'}`,
-          component: 'CalibrationDataBuilder',
-          tag: 'calibration-building',
-        });
+      if (!match) {
+        throw new Error(
+          `No CKV of module 0x${instanceId.toString(16)} matches its cal view persistence payloadId=${persistence.payloadId} calKeyValue=${persistence.calKeyValue ?? '(zero-CKV)'}`,
+        );
       }
+      match.uiPersistence = payload ?? null;
     }
   }
 }

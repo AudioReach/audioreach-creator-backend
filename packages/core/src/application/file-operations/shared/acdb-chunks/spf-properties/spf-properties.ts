@@ -22,6 +22,29 @@ import {
 import {PARAM_ID_SUB_GRAPH_CONFIG} from '../../../../../domain/entities/definitions/subgraph/subgraph-ids.js';
 
 /**
+ * An APM parameter of a subgraph's SPF data that the typed fields do not
+ * keep, so upload cannot store it: an unknown parameter ID, or a repeat of a
+ * known one (only the last occurrence is kept).
+ */
+export interface SpfDroppedParameter {
+  moduleId: number;
+  paramId: number;
+  size: number;
+  reason: 'unknown' | 'repeated';
+}
+
+/** Typed fields decoded by one APM parameter. */
+interface ParsedSpfProperty {
+  subgraphConfig?: SubgraphConfigProperty;
+  containerConfig?: ContainerConfigProperty;
+  moduleList?: ModuleListProperty;
+  moduleProperties?: ModulePortProperty;
+  dataLinks?: DataLinksProperty;
+  controlLinks?: ControlLinksProperty;
+  vcpmConfig?: VcpmConfigProperty;
+}
+
+/**
  * Main SPF Properties class that parses and contains all subgraph property data.
  */
 export class SpfProperties {
@@ -46,7 +69,11 @@ export class SpfProperties {
   /** VCPM configuration properties */
   readonly vcpmConfig?: VcpmConfigProperty;
 
+  /** APM parameters the typed fields above do not keep, in file order. */
+  readonly droppedParameters: readonly SpfDroppedParameter[];
+
   private constructor(
+    droppedParameters: readonly SpfDroppedParameter[],
     subgraphConfig?: SubgraphConfigProperty,
     containerConfig?: ContainerConfigProperty,
     moduleList?: ModuleListProperty,
@@ -62,6 +89,7 @@ export class SpfProperties {
     this.dataLinks = dataLinks;
     this.controlLinks = controlLinks;
     this.vcpmConfig = vcpmConfig;
+    this.droppedParameters = droppedParameters;
   }
 
   /**
@@ -75,13 +103,10 @@ export class SpfProperties {
     );
     let pos = 0;
 
-    let subgraphConfig: SubgraphConfigProperty | undefined;
-    let containerConfig: ContainerConfigProperty | undefined;
-    let moduleList: ModuleListProperty | undefined;
-    let moduleProperties: ModulePortProperty | undefined;
-    let dataLinks: DataLinksProperty | undefined;
-    let controlLinks: ControlLinksProperty | undefined;
-    let vcpmConfig: VcpmConfigProperty | undefined;
+    // Typed fields; a repeated parameter ID overwrites the earlier one.
+    const typed: ParsedSpfProperty = {};
+    const droppedParameters: SpfDroppedParameter[] = [];
+    const seenParamIds = new Set<number>();
 
     // Parse each property section
     while (pos < payload.length) {
@@ -89,30 +114,44 @@ export class SpfProperties {
         view,
         payload,
         pos,
-        moduleList,
+        typed.moduleList,
       );
 
-      // Update the appropriate property based on the result
-      if (result.subgraphConfig) subgraphConfig = result.subgraphConfig;
-      if (result.containerConfig) containerConfig = result.containerConfig;
-      if (result.moduleList) moduleList = result.moduleList;
-      if (result.moduleProperties) moduleProperties = result.moduleProperties;
-      if (result.dataLinks) dataLinks = result.dataLinks;
-      if (result.controlLinks) controlLinks = result.controlLinks;
-      if (result.vcpmConfig) vcpmConfig = result.vcpmConfig;
+      Object.assign(typed, result.property);
+      const dropped = SpfProperties.droppedReason(result, seenParamIds);
+      if (dropped) droppedParameters.push(dropped);
+      seenParamIds.add(result.paramId);
 
       pos = result.newPos;
     }
 
     return new SpfProperties(
-      subgraphConfig,
-      containerConfig,
-      moduleList,
-      moduleProperties,
-      dataLinks,
-      controlLinks,
-      vcpmConfig,
+      droppedParameters,
+      typed.subgraphConfig,
+      typed.containerConfig,
+      typed.moduleList,
+      typed.moduleProperties,
+      typed.dataLinks,
+      typed.controlLinks,
+      typed.vcpmConfig,
     );
+  }
+
+  /**
+   * Why a parameter is not kept by the typed fields, if it isn't: its ID has
+   * no typed field, or an earlier parameter already used it (the last one
+   * wins).
+   */
+  private static droppedReason(
+    param: {known: boolean; moduleId: number; paramId: number; size: number},
+    seenParamIds: ReadonlySet<number>,
+  ): SpfDroppedParameter | undefined {
+    const {moduleId, paramId, size} = param;
+    if (!param.known) return {moduleId, paramId, size, reason: 'unknown'};
+    if (seenParamIds.has(paramId)) {
+      return {moduleId, paramId, size, reason: 'repeated'};
+    }
+    return undefined;
   }
 
   /**
@@ -124,13 +163,11 @@ export class SpfProperties {
     startPos: number,
     moduleList: ModuleListProperty | undefined,
   ): {
-    subgraphConfig?: SubgraphConfigProperty;
-    containerConfig?: ContainerConfigProperty;
-    moduleList?: ModuleListProperty;
-    moduleProperties?: ModulePortProperty;
-    dataLinks?: DataLinksProperty;
-    controlLinks?: ControlLinksProperty;
-    vcpmConfig?: VcpmConfigProperty;
+    property: ParsedSpfProperty | undefined;
+    known: boolean;
+    moduleId: number;
+    paramId: number;
+    size: number;
     newPos: number;
   } {
     let pos = startPos;
@@ -142,6 +179,7 @@ export class SpfProperties {
       payload.length,
       'APM module ID',
     );
+    const moduleId = BinaryUtils.readUint32(view, pos);
     pos += BinaryUtils.SIZEOF_UINT32;
 
     // Read APM parameter ID
@@ -186,7 +224,14 @@ export class SpfProperties {
     const paddingSize = SpfProperties.getPaddingSize(payloadSize);
     pos += paddingSize;
 
-    return {...parsedProperty, newPos: pos};
+    return {
+      property: parsedProperty,
+      known: parsedProperty !== undefined,
+      moduleId,
+      paramId: apmParamId,
+      size: payloadSize,
+      newPos: pos,
+    };
   }
 
   /**
@@ -206,22 +251,15 @@ export class SpfProperties {
   }
 
   /**
-   * Parse property data based on parameter ID
+   * Parse property data based on parameter ID. Returns undefined for a
+   * parameter ID with no typed field.
    */
   private static parseByParameterId(
     apmParamId: number,
     payloadData: Uint8Array,
     payloadSize: number,
     moduleList: ModuleListProperty | undefined,
-  ): {
-    subgraphConfig?: SubgraphConfigProperty;
-    containerConfig?: ContainerConfigProperty;
-    moduleList?: ModuleListProperty;
-    moduleProperties?: ModulePortProperty;
-    dataLinks?: DataLinksProperty;
-    controlLinks?: ControlLinksProperty;
-    vcpmConfig?: VcpmConfigProperty;
-  } {
+  ): ParsedSpfProperty | undefined {
     switch (apmParamId) {
       case PARAM_ID_SUB_GRAPH_CONFIG:
         return {
@@ -279,8 +317,7 @@ export class SpfProperties {
         return {vcpmConfig: VcpmConfigProperty.fromPayload(payloadData)};
 
       default:
-        console.warn(`Unknown SPF parameter ID: 0x${apmParamId.toString(16)}`);
-        return {};
+        return undefined;
     }
   }
 

@@ -15,7 +15,7 @@ import type {StaticIntentDefinitionRow} from './static-intent-definition.schema.
 export interface StaticControlPortDefinitionBase {
   systemId: number;
   naturalId: number;
-  portName: string;
+  portName?: string | null;
   moduleDefinitionSystemId: number;
 }
 

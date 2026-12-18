@@ -313,6 +313,46 @@ describe('TypeOrmBulkReadRepository - readTagDefinitions', () => {
     expect(result[0].supportedKeys[0].enumValue).toBe('TAG_ENUM_VAL');
   });
 
+  it('should keep the tag definition key order, not key id order', async () => {
+    // Links are inserted in AWSP order: key 200 first, then key 100.
+    const keyHigh = await keyRepository.save({
+      systemId: nextId++,
+      fileSystemId: testFileSystemId,
+      naturalId: 200,
+      name: 'KeyHigh',
+      isCalibrationKey: true,
+    });
+    const keyLow = await keyRepository.save({
+      systemId: nextId++,
+      fileSystemId: testFileSystemId,
+      naturalId: 100,
+      name: 'KeyLow',
+      isCalibrationKey: true,
+    });
+    const tag = await tagRepository.save({
+      systemId: nextId++,
+      fileSystemId: testFileSystemId,
+      naturalId: 500,
+      name: 'TagOrdered',
+      isVoice: false,
+    });
+    for (const key of [keyHigh, keyLow]) {
+      await tagKeyLinkRepository.save({
+        systemId: nextId++,
+        tagDefinitionSystemId: tag.systemId,
+        keyReferenceSystemId: key.systemId,
+      });
+    }
+
+    const definitions = await repository.readTagDefinitions(testFileSystemId);
+    const tagKeys = await repository.readTagKeys(testFileSystemId);
+
+    expect(definitions[0].supportedKeys.map(k => k.keyNaturalId)).toEqual([
+      200, 100,
+    ]);
+    expect(tagKeys).toEqual([{tagNaturalId: 500, keyIds: [200, 100]}]);
+  });
+
   it('should return all optional tag fields', async () => {
     await tagRepository.save({
       systemId: nextId++,

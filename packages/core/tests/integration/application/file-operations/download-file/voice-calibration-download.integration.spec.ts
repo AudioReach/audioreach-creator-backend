@@ -4,6 +4,7 @@
  */
 
 import {describe, it, expect} from '@jest/globals';
+import {makeFileHeader} from '../../../../helpers/index.js';
 import {AcdbFileSerializer} from '../../../../../src/application/file-operations/download-file/services/acdb-file-serializer.js';
 import type {DownloadEntities} from '../../../../../src/application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
 import {
@@ -46,7 +47,9 @@ describe('Voice Calibration Download Integration', () => {
     // Arrange: subgraphData includes scenario property so the serializer can
     // identify subgraph 100 as voice via isVoiceSubgraph().
     const entities: DownloadEntities = {
+      fileHeader: makeFileHeader(),
       headerMetadata: {
+        headerVersion: 1,
         version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
         codecInfos: [],
         modifiedDate: Date.now(),
@@ -87,12 +90,12 @@ describe('Voice Calibration Download Integration', () => {
                     {
                       naturalId: 400,
                       payload: new Uint8Array([0xde, 0xad]),
-                      pidType: 'SharedPersistent',
+                      pidType: 'SHARED',
                     },
                     {
                       naturalId: 401,
                       payload: new Uint8Array([0xbe, 0xef]),
-                      pidType: 'SharedPersistent',
+                      pidType: 'SHARED',
                     },
                   ],
                 },
@@ -119,7 +122,9 @@ describe('Voice Calibration Download Integration', () => {
 
   it('should include vcpm calibration data merged into voice calibration output', async () => {
     const entities: DownloadEntities = {
+      fileHeader: makeFileHeader(),
       headerMetadata: {
+        headerVersion: 1,
         version: {major: 2, minor: 3, revision: 4, cplInfo: 5},
         codecInfos: [],
         modifiedDate: Date.now(),

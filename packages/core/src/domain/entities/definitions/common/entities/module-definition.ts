@@ -15,7 +15,7 @@ export interface ModuleDefinitionInit {
   systemId: number;
   naturalId: number;
   name: string;
-  displayName: string;
+  displayName?: string;
   description?: string;
   groupName?: string;
   replacedBy?: number;
@@ -29,7 +29,7 @@ export abstract class ModuleDefinition {
   readonly naturalId: number;
   fileSystemId: number;
   name: string;
-  displayName: string;
+  displayName?: string;
   description?: string;
   groupName?: string;
   replacedBy?: number;

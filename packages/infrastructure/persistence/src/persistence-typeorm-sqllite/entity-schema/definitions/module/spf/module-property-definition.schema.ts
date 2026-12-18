@@ -16,7 +16,7 @@ export interface ModulePropertyRow extends EntityBaseRow {
   naturalId: number;
   name: string;
   description?: string;
-  maxSize: number;
+  maxSize?: number | null;
   propertyCategoryTpe: string;
   propertyStructure: string; // JSON
 
@@ -53,6 +53,7 @@ export const ModulePropertyDefinitionSchema =
       maxSize: {
         type: 'integer',
         name: 'max_size',
+        nullable: true,
       },
       propertyCategoryTpe: {
         type: 'varchar',

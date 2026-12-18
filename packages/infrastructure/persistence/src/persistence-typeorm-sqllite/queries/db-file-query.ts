@@ -6,7 +6,7 @@
 import type {DataSource} from 'typeorm';
 import type {
   ProjectHeaderMetadata,
-  ACDBVersionInfo,
+  FileHeaderDownloadModel,
   CodecInfo,
 } from '@arc/core';
 
@@ -24,6 +24,14 @@ interface ArcDbFileHeaderRow {
   oemInfo: string;
 }
 
+interface ArcDbFileEnvelopeRow {
+  acdbFileType: number | null;
+  awspVersionMajor: number | null;
+  awspVersionMinor: number | null;
+  awspAcdbFilePath: string | null;
+  awspEacFilePath: string | null;
+}
+
 /**
  * Query object for file-related database operations.
  * Encapsulates queries against the ArcDbFile table.
@@ -32,12 +40,12 @@ export class DbFileQuery {
   constructor(private readonly dataSource: DataSource) {}
 
   /**
-   * Read ACDB project file properties metadata from the files table.
-   * Returns file properties information persisted during upload.
+   * Read ACDB project file properties metadata from the files table, exactly as
+   * the upload persisted them.
    *
    * @param fileSystemId - The file system ID to query
    * @returns ProjectHeaderMetadata object with version, codecs, OEM info, etc.
-   * @throws Error if file not found
+   * @throws Error if file not found or codecInfos is not valid JSON
    */
   async readFileProperties(
     fileSystemId: number,
@@ -62,26 +70,62 @@ export class DbFileQuery {
       throw new Error(`File not found: ${fileSystemId}`);
     }
 
-    // Parse codecInfos from JSON string
-    const codecInfos: CodecInfo[] =
-      file.codecInfos && file.codecInfos !== '[]'
-        ? (JSON.parse(file.codecInfos) as CodecInfo[])
-        : [];
+    let codecInfos: CodecInfo[];
+    try {
+      codecInfos = JSON.parse(file.codecInfos) as CodecInfo[];
+    } catch (error) {
+      throw new Error(
+        `File ${fileSystemId}: stored codecInfos is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
-    // Build version with defaults for missing/zero values
-    const version: ACDBVersionInfo = {
-      major: file.acdbVersionMajor || 1,
-      minor: file.acdbVersionMinor || 0,
-      revision: file.acdbVersionRevision || 0,
-      cplInfo: file.acdbVersionCplInfo || 0,
-    };
-
-    // Return header metadata with defaults for missing/zero values
     return {
-      version,
+      headerVersion: file.headerVersion,
+      version: {
+        major: file.acdbVersionMajor,
+        minor: file.acdbVersionMinor,
+        revision: file.acdbVersionRevision,
+        cplInfo: file.acdbVersionCplInfo,
+      },
       codecInfos,
-      modifiedDate: file.modifiedDate || Date.now(),
-      oemInfo: file.oemInfo || 'AudioReach Creator',
+      modifiedDate: file.modifiedDate,
+      oemInfo: file.oemInfo,
+    };
+  }
+
+  /**
+   * Read the ACDB fileType and the AWSP envelope header stored on upload.
+   * @throws Error if the file is not found or a field was never stored
+   */
+  async readFileHeader(fileSystemId: number): Promise<FileHeaderDownloadModel> {
+    const file = (await this.dataSource.getRepository('ArcDbFile').findOne({
+      where: {systemId: fileSystemId},
+      select: [
+        'acdbFileType',
+        'awspVersionMajor',
+        'awspVersionMinor',
+        'awspAcdbFilePath',
+        'awspEacFilePath',
+      ],
+    })) as ArcDbFileEnvelopeRow | null;
+
+    if (!file) {
+      throw new Error(`File not found: ${fileSystemId}`);
+    }
+    const required = <T>(value: T | null, what: string): T => {
+      if (value === null) {
+        throw new Error(`Save: file ${fileSystemId} has no stored ${what}.`);
+      }
+      return value;
+    };
+    return {
+      acdbFileType: required(file.acdbFileType, 'ACDB fileType'),
+      awspVersion: {
+        major: required(file.awspVersionMajor, 'AWSP version major'),
+        minor: required(file.awspVersionMinor, 'AWSP version minor'),
+      },
+      awspAcdbFilePath: required(file.awspAcdbFilePath, 'AWSP acdbFilePath'),
+      awspEacFilePath: required(file.awspEacFilePath, 'AWSP eacFilePath'),
     };
   }
 }

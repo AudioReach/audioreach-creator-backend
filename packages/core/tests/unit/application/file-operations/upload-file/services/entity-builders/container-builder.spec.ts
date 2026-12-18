@@ -10,9 +10,6 @@ import type {AcdbContainerProperties} from '../../../../../../../src/application
 import type {Logger} from '../../../../../../../src/shared/types/logger.interface.js';
 import type {IdGenerationPort} from '../../../../../../../src/application/ports/id-generation/id-generation.port.js';
 import type {ForeignKeyMapper} from '../../../../../../../src/application/file-operations/upload-file/services/foreign-key-mapper.js';
-import {IssueSeverity} from '../../../../../../../src/shared/issues/index.js';
-import {ENTITY_TYPE} from '../../../../../../../src/shared/entity-type.js';
-import {ERROR_CODES} from '../../../../../../../src/shared/errors/error-codes.js';
 import {
   createMockLogger,
   createMockIdGenerator,
@@ -289,8 +286,7 @@ describe('ContainerBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should collect issues when container conversion fails', async () => {
-        // Spy on the private convertAcdbContainer method to simulate failure
+      it('should fail the build when container conversion fails', async () => {
         const convertSpy = jest
           .spyOn(builder as any, 'convertAcdbContainer')
           .mockImplementation(() => {
@@ -298,147 +294,20 @@ describe('ContainerBuilder', () => {
           });
 
         const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 1,
-            properties: new Map(),
-          },
+          {containerId: 1, properties: new Map()},
+          {containerId: 2, properties: new Map()},
         ];
 
-        const result = await builder.buildContainers(
-          properties,
-          TEST_FILE_SYSTEM_ID,
-        );
+        await expect(
+          builder.buildContainers(properties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toThrow('Invalid container data');
+        expect(convertSpy).toHaveBeenCalledTimes(1);
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
 
         convertSpy.mockRestore();
-
-        expect(result.entities).toHaveLength(0);
-        expect(result.issues).toHaveLength(1);
-        expect(result.issues[0].severity).toBe(IssueSeverity.Error);
-        expect(result.issues[0].impactedEntity?.entityType).toBe(
-          ENTITY_TYPE.Container,
-        );
       });
 
-      it('should log warning when conversion fails', async () => {
-        // Spy on the private convertAcdbContainer method to simulate failure
-        const convertSpy = jest
-          .spyOn(builder as any, 'convertAcdbContainer')
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          });
-
-        const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 1,
-            properties: new Map(),
-          },
-        ];
-
-        await builder.buildContainers(properties, TEST_FILE_SYSTEM_ID);
-
-        convertSpy.mockRestore();
-
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'container_conversion_failed',
-            description: expect.stringContaining(
-              'Failed to convert container property',
-            ),
-            component: 'ContainerBuilder',
-          }),
-        );
-      });
-
-      it('should continue processing after a conversion failure', async () => {
-        let callCount = 0;
-        const originalConvert = (builder as any).convertAcdbContainer.bind(
-          builder,
-        );
-        const convertSpy = jest
-          .spyOn(builder as any, 'convertAcdbContainer')
-          .mockImplementation((...args: unknown[]) => {
-            callCount++;
-            if (callCount === 2) {
-              throw new Error('Second container fails');
-            }
-            return originalConvert(...args);
-          });
-
-        const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 1,
-            properties: new Map(),
-          },
-          {
-            containerId: 2,
-            properties: new Map(),
-          },
-          {
-            containerId: 3,
-            properties: new Map(),
-          },
-        ];
-
-        const result = await builder.buildContainers(
-          properties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        convertSpy.mockRestore();
-
-        expect(result.entities).toHaveLength(2);
-        expect(result.issues).toHaveLength(1);
-      });
-
-      it('should include containerId in error issue', async () => {
-        const convertSpy = jest
-          .spyOn(builder as any, 'convertAcdbContainer')
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          });
-
-        const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 42,
-            properties: new Map(),
-          },
-        ];
-
-        const result = await builder.buildContainers(
-          properties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        convertSpy.mockRestore();
-
-        expect(result.issues[0].impactedEntity?.systemId).toBe(42);
-      });
-
-      it('should use correct error code in issues', async () => {
-        const convertSpy = jest
-          .spyOn(builder as any, 'convertAcdbContainer')
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          });
-
-        const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 1,
-            properties: new Map(),
-          },
-        ];
-
-        const result = await builder.buildContainers(
-          properties,
-          TEST_FILE_SYSTEM_ID,
-        );
-
-        convertSpy.mockRestore();
-
-        expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
-      });
-
-      it('should handle unknown error types', async () => {
+      it('should propagate non-Error throw values', async () => {
         const convertSpy = jest
           .spyOn(builder as any, 'convertAcdbContainer')
           .mockImplementation(() => {
@@ -446,21 +315,14 @@ describe('ContainerBuilder', () => {
           });
 
         const properties: AcdbContainerProperties[] = [
-          {
-            containerId: 1,
-            properties: new Map(),
-          },
+          {containerId: 1, properties: new Map()},
         ];
 
-        const result = await builder.buildContainers(
-          properties,
-          TEST_FILE_SYSTEM_ID,
-        );
+        await expect(
+          builder.buildContainers(properties, TEST_FILE_SYSTEM_ID),
+        ).rejects.toBe('String error');
 
         convertSpy.mockRestore();
-
-        expect(result.issues).toHaveLength(1);
-        expect(result.issues[0].message).toBe('Unknown error');
       });
     });
 
@@ -483,7 +345,7 @@ describe('ContainerBuilder', () => {
           expect.objectContaining({
             eventName: 'container_building_complete',
             description: expect.stringContaining(
-              'Successfully built 2 containers with system IDs assigned, 0 failed',
+              'Successfully built 2 containers with system IDs assigned, 0 issues',
             ),
             component: 'ContainerBuilder',
             tag: 'container-building',

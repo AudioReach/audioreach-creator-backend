@@ -13,9 +13,6 @@ import type {
 import type {Logger} from '../../../../../../../src/shared/types/logger.interface.js';
 import type {IdGenerationPort} from '../../../../../../../src/application/ports/id-generation/id-generation.port.js';
 import type {ForeignKeyMapper} from '../../../../../../../src/application/file-operations/upload-file/services/foreign-key-mapper.js';
-import {IssueSeverity} from '../../../../../../../src/shared/issues/index.js';
-import {ENTITY_TYPE} from '../../../../../../../src/shared/entity-type.js';
-import {ERROR_CODES} from '../../../../../../../src/shared/errors/error-codes.js';
 import {
   createMockLogger,
   createMockIdGenerator,
@@ -50,6 +47,10 @@ describe('SpfModuleBuilder', () => {
   ]);
   const defaultActiveControlPortInfo = {
     activePortIdsPerModule: new Map<number, Set<number>>(),
+  };
+  const defaultActiveDataPortInfo = {
+    inputPortIdsPerModule: new Map<number, Set<number>>(),
+    outputPortIdsPerModule: new Map<number, Set<number>>(),
   };
   const defaultParsedAcdb: any = {
     getChunk: jest.fn().mockReturnValue(null),
@@ -162,6 +163,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -199,6 +201,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -244,6 +247,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -275,6 +279,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -309,6 +314,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -355,6 +361,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -396,6 +403,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -414,6 +422,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -431,6 +440,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -456,6 +466,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -464,8 +475,7 @@ describe('SpfModuleBuilder', () => {
     });
 
     describe('Error Handling', () => {
-      it('should collect issues when module conversion fails', async () => {
-        // Mock foreign key mapper to throw error
+      it('should fail the build when a module mapping lookup fails', async () => {
         mockForeignKeyMapper.getSubgraphSystemId = jest
           .fn()
           .mockImplementation(() => {
@@ -484,34 +494,61 @@ describe('SpfModuleBuilder', () => {
             ],
           },
         ];
+        const modulePropertyConfigs = [createModulePropertyConfig(101)];
 
-        const result = await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          [],
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
+        await expect(
+          builder.buildSpfModules(
+            spfModuleInfos,
+            TEST_FILE_SYSTEM_ID,
+            TEST_PORT_STRATEGY,
+            modulePropertyConfigs,
+            defaultSpfModuleDefinitions,
+            defaultAwspTagDefinitions,
+            defaultContainerProcessorMap,
+            defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
+            defaultParsedAcdb,
+          ),
+        ).rejects.toThrow(
+          'SPF module instance 0x65: Subgraph mapping not found',
         );
+        expect(mockIdGenerator.getNextId).not.toHaveBeenCalled();
+      });
 
-        expect(result.entities).toHaveLength(0);
-        expect(result.issues).toHaveLength(1);
-        expect(result.issues[0].severity).toBe(IssueSeverity.Error);
-        expect(result.issues[0].impactedEntity?.entityType).toBe(
-          ENTITY_TYPE.SpfModule,
+      it('should fail the build when the module property config is missing', async () => {
+        const spfModuleInfos: SpfModuleInfo[] = [
+          {
+            subgraphId: 1,
+            containerId: 2,
+            spfModules: [
+              {
+                instanceId: 42,
+                moduleId: 1001,
+              },
+            ],
+          },
+        ];
+        const modulePropertyConfigs: any[] = [];
+
+        await expect(
+          builder.buildSpfModules(
+            spfModuleInfos,
+            TEST_FILE_SYSTEM_ID,
+            TEST_PORT_STRATEGY,
+            modulePropertyConfigs,
+            defaultSpfModuleDefinitions,
+            defaultAwspTagDefinitions,
+            defaultContainerProcessorMap,
+            defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
+            defaultParsedAcdb,
+          ),
+        ).rejects.toThrow(
+          'SPF module instance 0x2a: Module property config not found for instance ID: 42',
         );
       });
 
-      it('should log warning when conversion fails', async () => {
-        mockForeignKeyMapper.getSubgraphSystemId = jest
-          .fn()
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          }) as any;
-
+      it('should fail the build when the module definition is missing', async () => {
         const spfModuleInfos: SpfModuleInfo[] = [
           {
             subgraphId: 1,
@@ -519,43 +556,39 @@ describe('SpfModuleBuilder', () => {
             spfModules: [
               {
                 instanceId: 101,
-                moduleId: 1001,
+                moduleId: 9999,
               },
             ],
           },
         ];
+        const modulePropertyConfigs = [createModulePropertyConfig(101)];
 
-        await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          [],
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
-        );
-
-        expect(mockLogger.logWarn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            eventName: 'spf_module_conversion_failed',
-            description: expect.stringContaining(
-              'Failed to convert module instance',
-            ),
-            component: 'SpfModuleBuilder',
-          }),
+        await expect(
+          builder.buildSpfModules(
+            spfModuleInfos,
+            TEST_FILE_SYSTEM_ID,
+            TEST_PORT_STRATEGY,
+            modulePropertyConfigs,
+            defaultSpfModuleDefinitions,
+            defaultAwspTagDefinitions,
+            defaultContainerProcessorMap,
+            defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
+            defaultParsedAcdb,
+          ),
+        ).rejects.toThrow(
+          'SPF module instance 0x65: Module definition not found for ID: 9999',
         );
       });
 
-      it('should continue processing after a conversion failure', async () => {
+      it('should stop at the first failing module instance', async () => {
         let callCount = 0;
         mockForeignKeyMapper.getSubgraphSystemId = jest
           .fn()
           .mockImplementation(() => {
             callCount++;
-            if (callCount === 1) {
-              throw new Error('First module fails');
+            if (callCount === 2) {
+              throw new Error('Second module fails');
             }
             return 100;
           }) as any;
@@ -576,99 +609,29 @@ describe('SpfModuleBuilder', () => {
             ],
           },
         ];
-
         const modulePropertyConfigs = [
           createModulePropertyConfig(101),
           createModulePropertyConfig(102),
         ];
 
-        const result = await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          modulePropertyConfigs,
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
-        );
-
-        expect(result.entities).toHaveLength(1);
-        expect(result.issues).toHaveLength(1);
+        await expect(
+          builder.buildSpfModules(
+            spfModuleInfos,
+            TEST_FILE_SYSTEM_ID,
+            TEST_PORT_STRATEGY,
+            modulePropertyConfigs,
+            defaultSpfModuleDefinitions,
+            defaultAwspTagDefinitions,
+            defaultContainerProcessorMap,
+            defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
+            defaultParsedAcdb,
+          ),
+        ).rejects.toThrow('SPF module instance 0x66: Second module fails');
+        expect(mockForeignKeyMapper.addSpfModuleMapping).not.toHaveBeenCalled();
       });
 
-      it('should include instanceId in error issue', async () => {
-        mockForeignKeyMapper.getSubgraphSystemId = jest
-          .fn()
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          }) as any;
-
-        const spfModuleInfos: SpfModuleInfo[] = [
-          {
-            subgraphId: 1,
-            containerId: 2,
-            spfModules: [
-              {
-                instanceId: 42,
-                moduleId: 1001,
-              },
-            ],
-          },
-        ];
-
-        const result = await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          [],
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
-        );
-
-        expect(result.issues[0].impactedEntity?.systemId).toBe(42);
-      });
-
-      it('should use correct error code in issues', async () => {
-        mockForeignKeyMapper.getSubgraphSystemId = jest
-          .fn()
-          .mockImplementation(() => {
-            throw new Error('Test error');
-          }) as any;
-
-        const spfModuleInfos: SpfModuleInfo[] = [
-          {
-            subgraphId: 1,
-            containerId: 2,
-            spfModules: [
-              {
-                instanceId: 101,
-                moduleId: 1001,
-              },
-            ],
-          },
-        ];
-
-        const result = await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          [],
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
-        );
-
-        expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
-      });
-
-      it('should handle unknown error types', async () => {
+      it('should include non-Error throw values in the message', async () => {
         mockForeignKeyMapper.getSubgraphSystemId = jest
           .fn()
           .mockImplementation(() => {
@@ -687,23 +650,22 @@ describe('SpfModuleBuilder', () => {
             ],
           },
         ];
+        const modulePropertyConfigs = [createModulePropertyConfig(101)];
 
-        const result = await builder.buildSpfModules(
-          spfModuleInfos,
-          TEST_FILE_SYSTEM_ID,
-          TEST_PORT_STRATEGY,
-          [],
-          defaultSpfModuleDefinitions,
-          defaultAwspTagDefinitions,
-          defaultContainerProcessorMap,
-          defaultActiveControlPortInfo,
-          defaultParsedAcdb,
-        );
-
-        expect(result.issues).toHaveLength(1);
-        expect(result.issues[0].message).toContain(
-          'Module property config not found',
-        );
+        await expect(
+          builder.buildSpfModules(
+            spfModuleInfos,
+            TEST_FILE_SYSTEM_ID,
+            TEST_PORT_STRATEGY,
+            modulePropertyConfigs,
+            defaultSpfModuleDefinitions,
+            defaultAwspTagDefinitions,
+            defaultContainerProcessorMap,
+            defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
+            defaultParsedAcdb,
+          ),
+        ).rejects.toThrow('SPF module instance 0x65: String error');
       });
     });
 
@@ -740,6 +702,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -779,11 +742,12 @@ describe('SpfModuleBuilder', () => {
             spfModuleInfos,
             TEST_FILE_SYSTEM_ID,
             TEST_PORT_STRATEGY,
-            [],
+            [createModulePropertyConfig(101)],
             defaultSpfModuleDefinitions,
             defaultAwspTagDefinitions,
             defaultContainerProcessorMap,
             defaultActiveControlPortInfo,
+            defaultActiveDataPortInfo,
             defaultParsedAcdb,
           ),
         ).resolves.not.toThrow();
@@ -809,11 +773,12 @@ describe('SpfModuleBuilder', () => {
           spfModuleInfos,
           TEST_FILE_SYSTEM_ID,
           TEST_PORT_STRATEGY,
-          [],
+          [createModulePropertyConfig(101)],
           defaultSpfModuleDefinitions,
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -848,6 +813,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -893,6 +859,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -934,6 +901,7 @@ describe('SpfModuleBuilder', () => {
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 
@@ -964,11 +932,12 @@ describe('SpfModuleBuilder', () => {
           spfModuleInfos,
           TEST_FILE_SYSTEM_ID,
           TEST_PORT_STRATEGY,
-          [],
+          [createModulePropertyConfig(101), createModulePropertyConfig(102)],
           defaultSpfModuleDefinitions,
           defaultAwspTagDefinitions,
           defaultContainerProcessorMap,
           defaultActiveControlPortInfo,
+          defaultActiveDataPortInfo,
           defaultParsedAcdb,
         );
 

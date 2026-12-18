@@ -259,6 +259,7 @@ describe('TypeOrmBulkReadRepository - readSpfModuleDefinitions', () => {
       pidType: 'None',
       isPersistent: false,
       isReadOnly: true,
+      elementsStructure: JSON.stringify([]),
     });
 
     const result = await repository.readSpfModuleDefinitions(fileSystemId);
@@ -678,6 +679,7 @@ describe('TypeOrmBulkReadRepository - readSpfPropertyDefinitions', () => {
       naturalId: 1001,
       name: 'SgProp',
       maxSize: 4,
+      elementsStructure: JSON.stringify([{type: 'uint32'}]),
       isVoice: false,
       propertyType: 'SPF',
     });
@@ -687,6 +689,7 @@ describe('TypeOrmBulkReadRepository - readSpfPropertyDefinitions', () => {
       naturalId: 2001,
       name: 'ContProp',
       maxSize: 4,
+      elementsStructure: JSON.stringify([{type: 'uint32'}]),
       propertyType: 'SPF',
     });
 
@@ -705,6 +708,7 @@ describe('TypeOrmBulkReadRepository - readSpfPropertyDefinitions', () => {
       naturalId: 1001,
       name: 'GlobalProp',
       maxSize: 4,
+      elementsStructure: JSON.stringify([{type: 'uint32'}]),
       isVoice: false,
       propertyType: 'SPF',
     });

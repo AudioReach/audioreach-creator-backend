@@ -59,28 +59,18 @@ export class TagDataBuilder {
 
     // Validate AWSP tag definitions are provided
     if (!awspTagDefinitions || awspTagDefinitions.length === 0) {
-      this.logger?.logWarn({
-        eventName: 'missing_awsp_tag_definitions',
-        description:
-          'No AWSP tag definitions provided - cannot resolve tag key values',
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return new Map();
+      throw new Error(
+        'The ACDB has tag data but the AWSP has no tag definitions to resolve its key values',
+      );
     }
 
     const datapoolChunk = parsedAcdb.getChunk<DatapoolChunk>(
       PARSED_CHUNK_TYPES.DATAPOOL,
     );
     if (!datapoolChunk) {
-      this.logger?.logWarn({
-        eventName: 'missing_datapool_chunk',
-        description:
-          'Datapool chunk not found - cannot extract tag data payloads',
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return new Map();
+      throw new Error(
+        'Datapool chunk not found; cannot read tag data payloads',
+      );
     }
 
     const tagDataByModule = new Map<number, TagData[]>();
@@ -105,12 +95,10 @@ export class TagDataBuilder {
           tagDataByModule.set(moduleSystemId, existing);
         }
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'tag_data_processing_failed',
-          description: `Failed to process tag data for subgraph ${tagIndexEntry.subgraphId}, tag ${tagIndexEntry.tagId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
+        throw new Error(
+          `Failed to process tag data for subgraph ${tagIndexEntry.subgraphId}, tag ${tagIndexEntry.tagId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
 
@@ -143,16 +131,14 @@ export class TagDataBuilder {
       tagIndexEntry.tagId,
       foreignKeyMapper,
     );
-    if (!tagDefinitionSystemId) {
-      return new Map();
-    }
-
     // Get tag LUT data table
     const tagLutTable = tagDataChunk.getTagLutDataTable(
       tagIndexEntry.offsetTagDataTable,
     );
     if (!tagLutTable) {
-      return new Map();
+      throw new Error(
+        `No tag LUT table at offset 0x${tagIndexEntry.offsetTagDataTable.toString(16)}`,
+      );
     }
 
     // Process each tag key vector entry
@@ -175,22 +161,19 @@ export class TagDataBuilder {
   }
 
   /**
-   * Resolve tag definition system ID with logging
+   * Resolve tag definition system ID. A tag missing from the AWSP fails.
    */
   private resolveTagDefinitionSystemId(
     tagId: number,
     foreignKeyMapper: ForeignKeyMapper,
-  ): number | undefined {
+  ): number {
     const tagDefinitionSystemId = foreignKeyMapper.getTagDefinitionSystemId(
       asNaturalId(tagId),
     );
-    if (!tagDefinitionSystemId) {
-      this.logger?.logWarn({
-        eventName: 'tag_definition_resolution_failed',
-        description: `Tag definition system ID not found for tag ${tagId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
+    if (tagDefinitionSystemId === undefined) {
+      throw new Error(
+        `Tag 0x${tagId.toString(16)} is not in the AWSP tag definitions`,
+      );
     }
     return tagDefinitionSystemId;
   }
@@ -251,13 +234,9 @@ export class TagDataBuilder {
     tagDefinition: AwspTagDefinition,
   ): number[] {
     if (!tagDefinition || !tagDefinition.keys) {
-      this.logger?.logWarn({
-        eventName: 'tag_definition_not_found',
-        description: `Tag definition not found or has no supported keys for tagId ${tagId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return [];
+      throw new Error(
+        `Tag definition not found or has no supported keys for tagId ${tagId}`,
+      );
     }
 
     const valueSystemIds: number[] = [];
@@ -267,13 +246,7 @@ export class TagDataBuilder {
       const supportedKey = tagDefinition.keys[i];
 
       if (!supportedKey) {
-        this.logger?.logWarn({
-          eventName: 'supported_key_missing',
-          description: `No supported key at position ${i} for tag ${tagId}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
-        continue;
+        throw new Error(`No supported key at position ${i} for tag ${tagId}`);
       }
 
       // Resolve value system ID using key natural ID and value natural ID
@@ -283,13 +256,9 @@ export class TagDataBuilder {
       );
 
       if (valueSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'value_resolution_failed',
-          description: `Value system ID not found for value ${valueNaturalId} in key ${supportedKey.id} for tag ${tagId}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
-        continue;
+        throw new Error(
+          `Value system ID not found for value ${valueNaturalId} in key ${supportedKey.id} for tag ${tagId}`,
+        );
       }
 
       valueSystemIds.push(valueSystemId);
@@ -318,13 +287,9 @@ export class TagDataBuilder {
       asNaturalId(moduleInstanceId),
     );
     if (!moduleSystemId) {
-      this.logger?.logWarn({
-        eventName: 'module_resolution_failed',
-        description: `Module system ID not found for instance ${moduleInstanceId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return;
+      throw new Error(
+        `Module system ID not found for instance ${moduleInstanceId}`,
+      );
     }
 
     // 2. Resolve module definition system ID from instance ID
@@ -332,13 +297,9 @@ export class TagDataBuilder {
       asNaturalId(moduleInstanceId),
     );
     if (!moduleDefinitionSystemId) {
-      this.logger?.logWarn({
-        eventName: 'module_definition_resolution_failed',
-        description: `Module definition system ID not found for instance ${moduleInstanceId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return;
+      throw new Error(
+        `Module definition system ID not found for instance ${moduleInstanceId}`,
+      );
     }
 
     // 3. Generate system ID for KvData (one per module+keyVector combination)
@@ -360,24 +321,14 @@ export class TagDataBuilder {
         asNaturalId(paramId),
       );
       if (parameterSystemId === undefined) {
-        this.logger?.logWarn({
-          eventName: 'parameter_resolution_failed',
-          description: `Parameter system ID not found for module ${moduleInstanceId}, param ${paramId}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
-        continue;
+        throw new Error(
+          `Parameter system ID not found for module ${moduleInstanceId}, param ${paramId}`,
+        );
       }
 
       const payloadData = datapoolChunk.getDataAtOffset(dataOffset);
       if (!payloadData) {
-        this.logger?.logWarn({
-          eventName: 'datapool_offset_not_found',
-          description: `No data found at datapool offset ${dataOffset}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
-        continue;
+        throw new Error(`No data found at datapool offset ${dataOffset}`);
       }
 
       kvData.addParameterPayload(
@@ -386,13 +337,9 @@ export class TagDataBuilder {
     }
 
     if (kvData.parameterPayloads.length === 0) {
-      this.logger?.logWarn({
-        eventName: 'no_valid_payloads',
-        description: `No valid parameter payloads for module instance ${moduleInstanceId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return;
+      throw new Error(
+        `No valid parameter payloads for module instance ${moduleInstanceId}`,
+      );
     }
 
     // 6. Get or create TagData for this module-tag combination
@@ -431,13 +378,23 @@ export class TagDataBuilder {
       tagKeyVectorEntry.offsetTagDataDOT,
     );
 
-    if (!tagDataDefEntry || !tagDataDotEntry) {
-      return;
+    const tkvLabel = `Tag key vector [${tagKeyVectorEntry.tagKeyValues.join(', ')}]`;
+    if (!tagDataDefEntry) {
+      const offset = tagKeyVectorEntry.offsetTagDataDEF.toString(16);
+      throw new Error(`${tkvLabel}: missing DEF entry at 0x${offset}`);
+    }
+    if (!tagDataDotEntry) {
+      const offset = tagKeyVectorEntry.offsetTagDataDOT.toString(16);
+      throw new Error(`${tkvLabel}: missing DOT entry at 0x${offset}`);
     }
 
-    // Validate counts match
-    if (!this.validateEntryCountsMatch(tagDataDefEntry, tagDataDotEntry)) {
-      return;
+    if (
+      tagDataDefEntry.taggedIdEntries.length !==
+      tagDataDotEntry.taggedDataOffsets.length
+    ) {
+      throw new Error(
+        `Tag DEF and DOT entry count mismatch: ${tagDataDefEntry.taggedIdEntries.length} vs ${tagDataDotEntry.taggedDataOffsets.length}`,
+      );
     }
 
     // Find the AWSP tag definition by natural tagId
@@ -446,13 +403,9 @@ export class TagDataBuilder {
     );
 
     if (!tagDefinition || !tagDefinition.keys) {
-      this.logger?.logWarn({
-        eventName: 'tag_definition_not_found',
-        description: `Tag definition not found or has no supported keys for tagId ${tagIndexEntry.tagId}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return;
+      throw new Error(
+        `Tag definition not found or has no supported keys for tagId ${tagIndexEntry.tagId}`,
+      );
     }
 
     // Resolve value system IDs from tag key values
@@ -491,36 +444,12 @@ export class TagDataBuilder {
           instanceToDefinitionMap,
         );
       } catch (error) {
-        this.logger?.logError({
-          eventName: 'process_module_tag_data_failed',
-          description: `Failed to process tag data for module instance ${moduleInstanceId}, tagId ${tagIndexEntry.tagId}, valueSystemIds [${valueSystemIds.join(', ')}], tagKeyValues [${tagKeyVectorEntry.tagKeyValues.join(', ')}]: ${error instanceof Error ? error.message : String(error)}`,
-          component: 'TagDataBuilder',
-          tag: 'tag-data-building',
-        });
+        throw new Error(
+          `Failed to process tag data for module instance ${moduleInstanceId}, tagId ${tagIndexEntry.tagId}, valueSystemIds [${valueSystemIds.join(', ')}], tagKeyValues [${tagKeyVectorEntry.tagKeyValues.join(', ')}]: ${error instanceof Error ? error.message : String(error)}`,
+          {cause: error},
+        );
       }
     }
-  }
-
-  /**
-   * Validate that DEF and DOT entry counts match
-   */
-  private validateEntryCountsMatch(
-    tagDataDefEntry: {taggedIdEntries: Array<unknown>},
-    tagDataDotEntry: {taggedDataOffsets: Array<unknown>},
-  ): boolean {
-    if (
-      tagDataDefEntry.taggedIdEntries.length !==
-      tagDataDotEntry.taggedDataOffsets.length
-    ) {
-      this.logger?.logWarn({
-        eventName: 'count_mismatch',
-        description: `Tag DEF and DOT entry count mismatch: ${tagDataDefEntry.taggedIdEntries.length} vs ${tagDataDotEntry.taggedDataOffsets.length}`,
-        component: 'TagDataBuilder',
-        tag: 'tag-data-building',
-      });
-      return false;
-    }
-    return true;
   }
 
   /**
@@ -555,12 +484,10 @@ export class TagDataBuilder {
           tagDataByModule,
         );
       } catch (error) {
-        this.logger?.logWarn({
-          eventName: 'tagged_module_processing_failed',
-          description: `Failed to process tagged module entry for subgraph ${entry.subgraphId}, tag ${entry.tagId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          component: 'TagDataBuilder',
-          tag: 'tagged-module-building',
-        });
+        throw new Error(
+          `Failed to process tagged module entry for subgraph ${entry.subgraphId}, tag ${entry.tagId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          {cause: error},
+        );
       }
     }
 
@@ -583,18 +510,18 @@ export class TagDataBuilder {
     );
 
     if (!tagDefinitionSystemId) {
-      this.logger?.logWarn({
-        eventName: 'tag_definition_resolution_failed',
-        description: `Tag definition system ID not found for tag ${entry.tagId}`,
-        component: 'TagDataBuilder',
-        tag: 'tagged-module-building',
-      });
-      return;
+      throw new Error(
+        `Tag definition system ID not found for tag ${entry.tagId}`,
+      );
     }
 
     // Get module-instance pairs
     const defEntry = chunk.getTaggedModuleDef(entry.offsetTaggedModuleDef);
-    if (!defEntry) return;
+    if (!defEntry) {
+      throw new Error(
+        `No tagged module DEF at offset 0x${entry.offsetTaggedModuleDef.toString(16)}`,
+      );
+    }
 
     // Process each module-instance pair
     for (const pair of defEntry.moduleInstancePairs) {
@@ -604,13 +531,9 @@ export class TagDataBuilder {
       );
 
       if (!moduleSystemId) {
-        this.logger?.logWarn({
-          eventName: 'module_resolution_failed',
-          description: `Module system ID not found for instance ${pair.instanceId}`,
-          component: 'TagDataBuilder',
-          tag: 'tagged-module-building',
-        });
-        continue;
+        throw new Error(
+          `Module system ID not found for instance ${pair.instanceId}`,
+        );
       }
 
       // Generate system ID for TagData

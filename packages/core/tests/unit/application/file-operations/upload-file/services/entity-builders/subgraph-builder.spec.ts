@@ -72,14 +72,14 @@ describe('SubgraphBuilder', () => {
         expect(result.entities[0].systemId).toBeGreaterThan(0);
         expect(result.entities[0].fileSystemId).toBe(TEST_FILE_SYSTEM_ID);
         expect(result.entities[0].naturalId).toBe(1);
-        expect(result.entities[0].name).toBe('Subgraph_1');
+        expect(result.entities[0].name).toBeUndefined();
         expect(result.entities[0].isImported).toBe(false);
 
         // Verify second subgraph
         expect(result.entities[1].systemId).toBeGreaterThan(0);
         expect(result.entities[1].fileSystemId).toBe(TEST_FILE_SYSTEM_ID);
         expect(result.entities[1].naturalId).toBe(2);
-        expect(result.entities[1].name).toBe('Subgraph_2');
+        expect(result.entities[1].name).toBeUndefined();
 
         // Verify ID generation was called
         expect(mockIdGenerator.getNextId).toHaveBeenCalledTimes(2);
@@ -215,7 +215,7 @@ describe('SubgraphBuilder', () => {
         expect(result.entities[2].naturalId).toBe(10);
       });
 
-      it('should use naming convention Subgraph_{id}', async () => {
+      it('should leave the name undefined when ui-metadata has none', async () => {
         const properties: AcdbSubgraphProperties[] = [
           {
             subgraphId: 123,
@@ -228,7 +228,7 @@ describe('SubgraphBuilder', () => {
           TEST_FILE_SYSTEM_ID,
         );
 
-        expect(result.entities[0].name).toBe('Subgraph_123');
+        expect(result.entities[0].name).toBeUndefined();
       });
 
       it('should set isImported to false by default', async () => {
@@ -297,12 +297,38 @@ describe('SubgraphBuilder', () => {
           },
         ];
 
+        mockForeignKeyMapper.getSubgraphPropertyDefinitionSystemId.mockImplementation(
+          naturalId => asSystemId(1000 + Number(naturalId)),
+        );
+
         const result = await builder.buildSubgraphs(
           properties,
           TEST_FILE_SYSTEM_ID,
         );
 
         expect(result.entities).toHaveLength(1);
+        expect(result.issues).toEqual([]);
+        expect(result.entities[0].properties).toHaveLength(2);
+      });
+
+      it('should report an issue when a property is not in the AWSP definitions', async () => {
+        const propertiesMap = new Map<number, Uint8Array>();
+        propertiesMap.set(0x11, new Uint8Array([100]));
+
+        mockForeignKeyMapper.getSubgraphPropertyDefinitionSystemId.mockReturnValue(
+          undefined,
+        );
+
+        const result = await builder.buildSubgraphs(
+          [{subgraphId: 1, properties: propertiesMap}],
+          TEST_FILE_SYSTEM_ID,
+        );
+
+        expect(result.entities).toHaveLength(0);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].message).toBe(
+          'Subgraph 0x1: property 0x11 is not in the AWSP subgraph property definitions',
+        );
       });
 
       it('should handle large number of subgraph properties', async () => {
@@ -797,7 +823,7 @@ describe('SubgraphBuilder', () => {
       expect(result.entities[0].name).toBe('Speaker');
     });
 
-    it('should fall back to Subgraph_N when name absent in ui-metadata', async () => {
+    it('should leave the name undefined when absent in ui-metadata', async () => {
       const uiMetadata = {
         version: {major: 1, minor: 0},
         payloadMap: [],
@@ -815,10 +841,10 @@ describe('SubgraphBuilder', () => {
         TEST_FILE_SYSTEM_ID,
         uiMetadata as any,
       );
-      expect(result.entities[0].name).toBe('Subgraph_1');
+      expect(result.entities[0].name).toBeUndefined();
     });
 
-    it('should fall back to Subgraph_N when subgraph not in ui-metadata', async () => {
+    it('should leave the name undefined when subgraph not in ui-metadata', async () => {
       const uiMetadata = {
         version: {major: 1, minor: 0},
         payloadMap: [],
@@ -836,7 +862,7 @@ describe('SubgraphBuilder', () => {
         TEST_FILE_SYSTEM_ID,
         uiMetadata as any,
       );
-      expect(result.entities[0].name).toBe('Subgraph_99');
+      expect(result.entities[0].name).toBeUndefined();
     });
 
     it('should build SGKVs from supportedKeyValues', async () => {
@@ -870,7 +896,7 @@ describe('SubgraphBuilder', () => {
       ]);
     });
 
-    it('should skip unresolved SGKV entries and log warn', async () => {
+    it('should report an issue for an unresolved SGKV entry', async () => {
       mockForeignKeyMapper.getValueSystemId.mockReturnValue(undefined);
       const uiMetadata = {
         version: {major: 1, minor: 0},
@@ -891,8 +917,11 @@ describe('SubgraphBuilder', () => {
         TEST_FILE_SYSTEM_ID,
         uiMetadata as any,
       );
-      expect(result.entities[0].sgkvs).toHaveLength(0);
-      expect(mockLogger.logWarn).toHaveBeenCalled();
+      expect(result.entities).toHaveLength(0);
+      expect(result.issues).toHaveLength(1);
+      expect(result.issues[0].message).toBe(
+        'Subgraph S supported key value "[0xA2: 0xA3]": key 0xa2 has no value 0xa3',
+      );
     });
   });
 });

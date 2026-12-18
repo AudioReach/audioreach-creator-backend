@@ -5,6 +5,7 @@
 
 import type {BaseChunk} from '../../shared/acdb-chunks/base-chunk.js';
 import type {ParsedChunkType} from '../../shared/constants/chunk-types.js';
+import type {ValidationIssue} from '../../../../domain/validation/issue.js';
 
 /**
  * Container for all parsed chunks from an ACDB file
@@ -13,6 +14,9 @@ export class ParsedAcdb {
   private chunks = new Map<ParsedChunkType, BaseChunk>();
 
   public fileType: number = 0;
+
+  /** DATA_LOSS issues the chunk parsers reported while parsing. */
+  readonly dataLossIssues: ValidationIssue[] = [];
 
   /**
    * Add a parsed chunk to the collection

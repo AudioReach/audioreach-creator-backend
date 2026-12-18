@@ -27,6 +27,13 @@ export interface FileHeaderData {
   codecInfos: string;
   modifiedDate: number;
   oemInfo: string;
+  /** ACDB file header fileType (the uint32 after the 'ACDB' magic). */
+  fileType: number;
+  /** AWSP envelope header, carried so save writes back what the source had. */
+  awspVersionMajor: number;
+  awspVersionMinor: number;
+  awspAcdbFilePath: string;
+  awspEacFilePath: string;
 }
 
 export interface ProjectRepository {

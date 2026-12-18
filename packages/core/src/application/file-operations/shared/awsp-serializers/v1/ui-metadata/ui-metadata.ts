@@ -39,7 +39,7 @@ export class UiUsecase extends BaseDefinition {
   aliasName?: string;
   categoryName?: string;
   type!: AwspUsecaseType;
-  orderedKeys!: Array<{id: number}>;
+  orderedKeys?: Array<{id: number}>;
   reviewedAt?: string;
 
   static fromJSON(data: unknown): UiUsecase {
@@ -102,7 +102,7 @@ export class UiSubsystem extends BaseDefinition {
 export class UiSubgraph extends BaseDefinition {
   id!: number;
   name?: string;
-  supportedKeyValues!: Array<{keyValue: string}>;
+  supportedKeyValues?: Array<{keyValue: string}>;
   reviewedAt?: string;
 
   static fromJSON(data: unknown): UiSubgraph {
