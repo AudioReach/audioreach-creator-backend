@@ -34,6 +34,10 @@ import {
   type ModuleAttributeRow,
 } from '../../../entity-schema/definitions/module/spf/module-attribute.schema.js';
 import {
+  ModuleParameterAttributeSchema,
+  type ModuleParameterAttributeRow,
+} from '../../../entity-schema/definitions/module/spf/module-paramater-attribute.schema.js';
+import {
   DataPortGroupSchema,
   type DataPortGroupRow,
 } from '../../../entity-schema/definitions/module/spf/data-group-definition.schema.js';
@@ -107,6 +111,10 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
     const failedGroupIds = dataGroupResult.stepResult.failedEntityIds;
     const failedPortIds = staticPortResult.stepResult.failedEntityIds;
 
+    const paramAttrsResult = await this.insertParamAttributes(
+      activeItems,
+      paramsResult.failedEntityIds,
+    );
     const dataPortDefsResult = await this.insertDataPortDefinitions(
       activeItems,
       failedGroupIds,
@@ -122,6 +130,7 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
       ...rootStep.rawFailures,
       ...paramsResult.rawFailures,
       ...attrsResult.rawFailures,
+      ...paramAttrsResult.rawFailures,
       ...dataGroupResult.stepResult.rawFailures,
       ...staticPortResult.stepResult.rawFailures,
       ...dynamicIntentResult.rawFailures,
@@ -292,6 +301,66 @@ export class SpfModuleDefinitionInserter implements BulkInserter<SpfModuleDefini
         systemId: ctx.mod.systemId,
         entityLabel: 'ModuleAttribute',
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, attrName='${ctx.attrName}') Row: ${JSON.stringify(row)}`,
+        dbError: error.message,
+      };
+    });
+
+    return {
+      rawFailures,
+      failedEntityIds: new Set(failedEntities.map(e => e.systemId)),
+    };
+  }
+
+  /**
+   * Inserts parameter flag attributes (module_parameter_attributes). Runs
+   * after insertParams because of the parameter foreign key; params that
+   * failed to insert are skipped (their failure is already reported).
+   */
+  private async insertParamAttributes(
+    items: SpfModuleDefinition[],
+    failedParamIds: Set<number>,
+  ): Promise<StepResult> {
+    const contextBySystemId = new Map<
+      number,
+      {mod: SpfModuleDefinition; paramNaturalId: number; attrName: string}
+    >();
+    const rows: InsertRow<ModuleParameterAttributeRow>[] = [];
+
+    for (const mod of items) {
+      for (const param of mod.parameters) {
+        if (failedParamIds.has(param.systemId)) continue;
+        for (const [name, value] of param.flagAttributes) {
+          const systemId = await this.idGeneration.getNextId(mod.fileSystemId);
+          rows.push({
+            systemId,
+            name,
+            value: String(value),
+            moduleParameterDefinitionSystemId: param.systemId,
+          });
+          contextBySystemId.set(systemId, {
+            mod,
+            paramNaturalId: param.naturalId,
+            attrName: name,
+          });
+        }
+      }
+    }
+
+    if (rows.length === 0) return emptyStepResult();
+
+    const {failedEntities} = await BatchInserter.insert(
+      this.manager,
+      ModuleParameterAttributeSchema,
+      rows,
+    );
+
+    const rawFailures: RawFailure[] = failedEntities.map(error => {
+      const ctx = contextBySystemId.get(error.systemId)!;
+      const row = rows.find(r => r.systemId === error.systemId)!;
+      return {
+        systemId: ctx.mod.systemId,
+        entityLabel: 'ModuleParameterAttribute',
+        failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, paramId=${BinaryUtils.toHexString(ctx.paramNaturalId)}, attrName='${ctx.attrName}') Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
     });

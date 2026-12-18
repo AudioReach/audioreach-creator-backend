@@ -272,6 +272,7 @@ describe('AwspDefinitionsMapper', () => {
             elementsStructure: JSON.stringify(elements),
             isReadOnly: false,
             toolPolicies: JSON.stringify(['CALIBRATION']),
+            flagAttributes: [],
           },
         ],
         portGroups: [],
@@ -289,6 +290,59 @@ describe('AwspDefinitionsMapper', () => {
       expect(result.parameters![0].elements).toEqual(elements);
       expect(result.parameters![0].toolPolicies).toEqual(['Calibration']);
       expect(result.parameters![0].isReadOnly).toBeUndefined();
+    });
+
+    describe('parameter flag attributes', () => {
+      const modelWithFlags = (
+        flagAttributes: {name: string; value: string}[],
+      ): SpfModuleDefinitionDownloadModel => ({
+        naturalId: 0x210,
+        name: 'ModWithFlags',
+        stackSize: 0,
+        params: [
+          {
+            paramNaturalId: 2,
+            name: 'P2',
+            pidType: 'SHARED',
+            elementsStructure: '[]',
+            isReadOnly: false,
+            flagAttributes,
+          },
+        ],
+        portGroups: [],
+        staticControlPorts: [],
+        dynamicIntents: [],
+        supportedProcessorIds: [],
+        supportedContainerTypes: [],
+      });
+
+      it('maps stored flag attributes to boolean parameter fields', () => {
+        const [result] = mapper.toAwspSpfModuleDefinitions([
+          modelWithFlags([
+            {name: 'isOffloaded', value: 'true'},
+            {name: 'isHwAccel', value: 'false'},
+          ]),
+        ]);
+
+        expect(result.parameters![0].isOffloaded).toBe(true);
+        expect(result.parameters![0].isHwAccel).toBe(false);
+      });
+
+      it('rejects an unknown flag attribute name', () => {
+        expect(() =>
+          mapper.toAwspSpfModuleDefinitions([
+            modelWithFlags([{name: 'isBogus', value: 'true'}]),
+          ]),
+        ).toThrow(/unknown parameter attribute 'isBogus'/);
+      });
+
+      it('rejects a non-boolean flag attribute value', () => {
+        expect(() =>
+          mapper.toAwspSpfModuleDefinitions([
+            modelWithFlags([{name: 'isOffloaded', value: 'yes'}]),
+          ]),
+        ).toThrow(/non-boolean value 'yes'/);
+      });
     });
 
     it('should map input and output port groups', () => {

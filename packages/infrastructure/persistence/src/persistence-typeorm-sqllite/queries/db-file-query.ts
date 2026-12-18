@@ -30,6 +30,8 @@ interface ArcDbFileEnvelopeRow {
   awspVersionMinor: number | null;
   awspAcdbFilePath: string | null;
   awspEacFilePath: string | null;
+  awspDefinitionsMetadata: string | null;
+  acdbPersistentParamIds: string | null;
 }
 
 /**
@@ -106,6 +108,8 @@ export class DbFileQuery {
         'awspVersionMinor',
         'awspAcdbFilePath',
         'awspEacFilePath',
+        'awspDefinitionsMetadata',
+        'acdbPersistentParamIds',
       ],
     })) as ArcDbFileEnvelopeRow | null;
 
@@ -126,6 +130,40 @@ export class DbFileQuery {
       },
       awspAcdbFilePath: required(file.awspAcdbFilePath, 'AWSP acdbFilePath'),
       awspEacFilePath: required(file.awspEacFilePath, 'AWSP eacFilePath'),
+      awspDefinitionsMetadata: parseDefinitionsMetadata(
+        required(file.awspDefinitionsMetadata, 'AWSP definitions metadata'),
+        fileSystemId,
+      ),
+      persistentParamIds: parsePersistentParamIds(
+        required(file.acdbPersistentParamIds, 'PPTC persistent parameter ids'),
+        fileSystemId,
+      ),
     };
   }
+}
+
+function parsePersistentParamIds(json: string, fileSystemId: number): number[] {
+  const value: unknown = JSON.parse(json);
+  if (
+    !Array.isArray(value) ||
+    !value.every(id => Number.isInteger(id) && id >= 0 && id <= 0xff_ff_ff_ff)
+  ) {
+    throw new Error(
+      `Save: file ${fileSystemId} has malformed persistent parameter ids: ${json}`,
+    );
+  }
+  return value as number[];
+}
+
+function parseDefinitionsMetadata(
+  json: string,
+  fileSystemId: number,
+): Record<string, unknown> {
+  const value: unknown = JSON.parse(json);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(
+      `Save: file ${fileSystemId} has malformed AWSP definitions metadata: ${json}`,
+    );
+  }
+  return value as Record<string, unknown>;
 }

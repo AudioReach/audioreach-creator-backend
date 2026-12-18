@@ -308,6 +308,11 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: issue =>
     `The payload of ${name(issue.relatedEntities.property)} on ` +
     `${impacted(issue, 'a container')} does not parse.`,
+
+  [ISSUE_CODE.USECASE_TYPE_NOT_IN_UI_METADATA]: issue =>
+    `${impacted(issue, 'A use case')} has no entry in ui-metadata.json, so ` +
+    `its type was set to ${issue.params.assignedType} from its data links. ` +
+    'Check the type and correct it in the use-case designer.',
 };
 
 /** Description templates of the fix options. */

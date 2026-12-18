@@ -132,6 +132,8 @@ export class TypeOrmProjectRepository implements ProjectRepository {
         awspVersionMinor: headerData.awspVersionMinor,
         awspAcdbFilePath: headerData.awspAcdbFilePath,
         awspEacFilePath: headerData.awspEacFilePath,
+        awspDefinitionsMetadata: headerData.awspDefinitionsMetadata,
+        acdbPersistentParamIds: headerData.persistentParamIds,
       },
     );
   }

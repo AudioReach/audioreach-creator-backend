@@ -71,7 +71,9 @@ export class AwspFileSerializer {
         ? mapper.toVcpmModuleDefinitions(entities.vcpmModuleDefinitions)
         : [];
 
+      // Non-block keys (version, platform, ...) first, as uploaded.
       const definitions = {
+        ...entities.fileHeader.awspDefinitionsMetadata,
         [DEFINITION_BLOCK_NAMES.KEY_DEFINITIONS]: keyDefs.map(k => k.toJSON()),
         [DEFINITION_BLOCK_NAMES.TAG_DEFINITIONS]: tagDefs.map(t => t.toJSON()),
         [DEFINITION_BLOCK_NAMES.SPF_MODULE_DEFINITIONS]: spfModDefs.map(m =>

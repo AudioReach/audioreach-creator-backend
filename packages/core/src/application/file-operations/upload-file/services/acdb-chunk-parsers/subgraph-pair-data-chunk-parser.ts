@@ -16,6 +16,8 @@ import type {
   DataLink,
   ControlLink,
 } from '../../../shared/acdb-chunks/spf-properties/types.js';
+import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
+import {duplicateControlLinkPropertyIssues} from '../control-link-duplicate-property-issues.js';
 import type {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
 import {
   SPF_APM_MODULE_ID,
@@ -27,6 +29,9 @@ import {
   extractIntents,
 } from '../../../shared/acdb-chunks/spf-properties/control-link-property-utils.js';
 
+/** A property id a control link carries more than once. */
+type DuplicateControlLinkProperty = {link: ControlLink; propertyId: number};
+
 /**
  * Parser for subgraph pair data chunks containing SCLU, SCDE, and SCDO data.
  * Creates subgraph pair entries with data and control links.
@@ -34,7 +39,12 @@ import {
 export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDataChunk> {
   readonly chunkType = PARSED_CHUNK_TYPES.SUBGRAPH_PAIR_DATA;
 
+  /** Where this parsing session reports data loss (context.dataLossIssues) */
+  private dataLossIssues: ValidationIssue[] = [];
+
   parse(context: ChunkParseContext): SubgraphPairDataChunk {
+    this.dataLossIssues = context.dataLossIssues ?? [];
+
     // Get SCLU, SCDE, SCDO chunks from context
     const scluData = context.rawChunks?.get(
       ACDB_RAW_CHUNK_TYPES.SUBGRAPH_CONNECTION_LUT,
@@ -125,12 +135,19 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
         lutPos += BinaryUtils.SIZEOF_UINT32;
 
         // Parse connections for this subgraph pair
-        const {dataLinks, controlLinks} = this.parseSubgraphPairConnections(
-          cdefView,
-          cdotView,
-          datapoolChunk,
-          offsetSgConnDef,
-          offsetSgConnDot,
+        const {dataLinks, controlLinks, duplicateProperties} =
+          this.parseSubgraphPairConnections(
+            cdefView,
+            cdotView,
+            datapoolChunk,
+            offsetSgConnDef,
+            offsetSgConnDot,
+          );
+        this.dataLossIssues.push(
+          ...duplicateControlLinkPropertyIssues(
+            `SG pair ${BinaryUtils.toHexString(sgIdSrc)} -> ${BinaryUtils.toHexString(sgIdDst)}`,
+            duplicateProperties,
+          ),
         );
 
         // Create subgraph pair entry
@@ -159,7 +176,11 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
     datapoolChunk: DatapoolChunk,
     offsetSgConnDef: number,
     offsetSgConnDot: number,
-  ): {dataLinks: DataLink[]; controlLinks: ControlLink[]} {
+  ): {
+    dataLinks: DataLink[];
+    controlLinks: ControlLink[];
+    duplicateProperties: DuplicateControlLinkProperty[];
+  } {
     let cdefPos = offsetSgConnDef;
     let cdotPos = offsetSgConnDot;
 
@@ -180,6 +201,7 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
 
     const dataLinks: DataLink[] = [];
     const controlLinks: ControlLink[] = [];
+    const duplicateProperties: DuplicateControlLinkProperty[] = [];
 
     // Process each entry
     for (let k = 0; k < numSgConnectDefEntries; k++) {
@@ -204,15 +226,13 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
         apmModId === SPF_APM_MODULE_ID &&
         apmParamId === PARAM_ID_MODULE_CTRL_LINK
       ) {
-        const parsedControlLinks = this.parseControlLinks(
-          datapoolChunk,
-          dataPoolPos,
-        );
-        controlLinks.push(...parsedControlLinks);
+        const parsed = this.parseControlLinks(datapoolChunk, dataPoolPos);
+        controlLinks.push(...parsed.controlLinks);
+        duplicateProperties.push(...parsed.duplicateProperties);
       }
     }
 
-    return {dataLinks, controlLinks};
+    return {dataLinks, controlLinks, duplicateProperties};
   }
 
   /**
@@ -264,7 +284,10 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
   private parseControlLinks(
     datapoolChunk: DatapoolChunk,
     dataPoolPos: number,
-  ): ControlLink[] {
+  ): {
+    controlLinks: ControlLink[];
+    duplicateProperties: DuplicateControlLinkProperty[];
+  } {
     const data = datapoolChunk.getDataAtOffset(dataPoolPos);
     if (!data) {
       throw new Error(
@@ -275,6 +298,7 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let pos = 0;
     const controlLinks: ControlLink[] = [];
+    const duplicateProperties: DuplicateControlLinkProperty[] = [];
 
     const numConnections = BinaryUtils.readUint32(view, pos);
     pos += BinaryUtils.SIZEOF_UINT32;
@@ -289,26 +313,12 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
       const dstPortId = BinaryUtils.readUint32(view, pos);
       pos += BinaryUtils.SIZEOF_UINT32;
 
-      const numProps = BinaryUtils.readUint32(view, pos);
-      pos += BinaryUtils.SIZEOF_UINT32;
+      const linkLabel = `SG pair control link 0x${srcMid.toString(16)}:${srcPortId} <-> 0x${dstMid.toString(16)}:${dstPortId}`;
+      const {properties, duplicatePropertyIds, newPos} =
+        this.readControlLinkProperties(view, data, pos, dataPoolPos, linkLabel);
+      pos = newPos;
 
-      const properties = new Map<number, Uint8Array>();
-      for (let m = 0; m < numProps; m++) {
-        const propId = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-        const propSize = BinaryUtils.readUint32(view, pos);
-        pos += BinaryUtils.SIZEOF_UINT32;
-
-        if (pos + propSize > data.byteLength) {
-          throw new Error(
-            `SG pair control link 0x${srcMid.toString(16)}:${srcPortId} <-> 0x${dstMid.toString(16)}:${dstPortId}: property 0x${propId.toString(16)} (${propSize} bytes) runs past the datapool entry at offset 0x${dataPoolPos.toString(16)}`,
-          );
-        }
-        properties.set(propId, data.slice(pos, pos + propSize));
-        pos += propSize;
-      }
-
-      // A missing heap or malformed intents property fails the upload.
+      // A missing or malformed heap or intents property fails the upload.
       let heapId: number;
       let intents: number[];
       try {
@@ -316,11 +326,11 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
         intents = extractIntents(properties);
       } catch (error) {
         throw new Error(
-          `SG pair control link 0x${srcMid.toString(16)}:${srcPortId} <-> 0x${dstMid.toString(16)}:${dstPortId}: ${error instanceof Error ? error.message : String(error)}`,
+          `${linkLabel}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
 
-      controlLinks.push({
+      const link: ControlLink = {
         peer1InstanceId: srcMid,
         peer1PortId: srcPortId,
         peer2InstanceId: dstMid,
@@ -328,9 +338,53 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
         isInterGraph: false, // Subgraph pair connections are intra-graph
         heapId,
         intents,
-      });
+      };
+      controlLinks.push(link);
+      for (const propertyId of duplicatePropertyIds) {
+        duplicateProperties.push({link, propertyId});
+      }
     }
 
-    return controlLinks;
+    return {controlLinks, duplicateProperties};
+  }
+
+  /**
+   * Read a control link's property TLVs. A duplicate property id overwrites
+   * the earlier one (last one is kept) and is returned in duplicatePropertyIds.
+   */
+  private readControlLinkProperties(
+    view: DataView,
+    data: Uint8Array,
+    startPos: number,
+    dataPoolPos: number,
+    linkLabel: string,
+  ): {
+    properties: Map<number, Uint8Array>;
+    duplicatePropertyIds: number[];
+    newPos: number;
+  } {
+    let pos = startPos;
+    const numProps = BinaryUtils.readUint32(view, pos);
+    pos += BinaryUtils.SIZEOF_UINT32;
+
+    const properties = new Map<number, Uint8Array>();
+    const duplicatePropertyIds: number[] = [];
+    for (let m = 0; m < numProps; m++) {
+      const propId = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+      const propSize = BinaryUtils.readUint32(view, pos);
+      pos += BinaryUtils.SIZEOF_UINT32;
+
+      if (pos + propSize > data.byteLength) {
+        throw new Error(
+          `${linkLabel}: property 0x${propId.toString(16)} (${propSize} bytes) runs past the datapool entry at offset 0x${dataPoolPos.toString(16)}`,
+        );
+      }
+      if (properties.has(propId)) duplicatePropertyIds.push(propId);
+      properties.set(propId, data.slice(pos, pos + propSize));
+      pos += propSize;
+    }
+
+    return {properties, duplicatePropertyIds, newPos: pos};
   }
 }

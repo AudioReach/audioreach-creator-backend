@@ -19,8 +19,12 @@ export class AwspParamDefinition extends BaseDefinition {
   /** Parameter name (required) */
   name!: string;
 
-  /** Tool policies (required) */
-  toolPolicies!: AwspToolPolicy[];
+  /**
+   * Tool policies. Parsing defaults an absent list to []; on save an empty
+   * stored list is written as absent (an explicit [] in the source is not
+   * preserved).
+   */
+  toolPolicies?: AwspToolPolicy[];
 
   /** PID type (required) */
   pidType!: AwspPidType;

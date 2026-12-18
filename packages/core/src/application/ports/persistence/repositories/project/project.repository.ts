@@ -34,6 +34,13 @@ export interface FileHeaderData {
   awspVersionMinor: number;
   awspAcdbFilePath: string;
   awspEacFilePath: string;
+  /**
+   * AWSP definitions.json top-level keys that are not definition blocks
+   * (version, platform, ...) as a JSON object, carried verbatim.
+   */
+  awspDefinitionsMetadata: string;
+  /** PPTC persistent parameter ids as a JSON number array, in file order. */
+  persistentParamIds: string;
 }
 
 export interface ProjectRepository {

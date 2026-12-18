@@ -31,6 +31,8 @@ export class KvData {
   systemId: number; // Mutable to allow assignment during system ID resolution phase
   readonly valueDefinitionSystemIds: readonly number[];
   uiPersistence: Uint8Array | null;
+  /** ui-metadata payloadMap uuid of uiPersistence, kept from upload for round-trip. */
+  uiPersistencePayloadId?: string;
 
   constructor(init: KvDataInit) {
     this.systemId = init.systemId;

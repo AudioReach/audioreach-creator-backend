@@ -451,6 +451,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
         systemId: ckv.systemId,
         spfModuleSystemId: m.systemId,
         uiPersistence: ckv.uiPersistence,
+        uiPersistencePayloadId: ckv.uiPersistencePayloadId,
       })),
     );
 

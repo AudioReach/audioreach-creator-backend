@@ -20,7 +20,13 @@ import {AwspValueDefinition} from '../../shared/awsp-serializers/v1/definitions/
 import {AwspTagDefinition} from '../../shared/awsp-serializers/v1/definitions/tag-definition/tag-definition.js';
 import {AwspTagKeyDefinition} from '../../shared/awsp-serializers/v1/definitions/tag-definition/tag-key-definition.js';
 import type {SpecialKey} from '../../shared/awsp-serializers/v1/definitions/key-definition/type/special-key-type.js';
+import {
+  PARAM_FLAG_ATTRIBUTE_NAMES,
+  type ParamFlagAttributeName,
+} from '../../../../domain/entities/definitions/common/entities/param-definition.js';
 import {PARAM_TYPE} from '../../../../domain/entities/definitions/common/types/param-type.js';
+import {MAJOR_MODULE_TYPE} from '../../../../domain/entities/definitions/common/types/major-module-type.js';
+import type {MajorModuleType as AwspMajorModuleType} from '../../shared/awsp-serializers/v1/definitions/module-definition/type/major-module-type.js';
 import {SPECIALTY_KEY} from '../../../../domain/entities/definitions/common/types/speciality-type.js';
 import {TOOL_POLICY} from '../../../../domain/entities/definitions/common/types/tool-policy-type.js';
 import {AwspSpfModuleDefinition} from '../../shared/awsp-serializers/v1/definitions/module-definition/spf/spf-module-definition.js';
@@ -128,6 +134,23 @@ export class AwspDefinitionsMapper {
       });
   }
 
+  /**
+   * Upload stores `MAJOR_MODULE_TYPE[awspName]`; write back the AWSP name
+   * (the key), e.g. `END_POINT` -> `EndPoint`.
+   */
+  private static toAwspMajorModuleType(
+    stored: string | undefined,
+  ): AwspMajorModuleType | undefined {
+    if (stored === undefined) return undefined;
+    const entry = Object.entries(MAJOR_MODULE_TYPE).find(
+      ([, value]) => value === stored,
+    );
+    if (!entry) {
+      throw new Error(`Save: unknown stored majorModuleType '${stored}'.`);
+    }
+    return entry[0] as AwspMajorModuleType;
+  }
+
   toAwspSpfModuleDefinitions(
     models: SpfModuleDefinitionDownloadModel[],
   ): AwspSpfModuleDefinition[] {
@@ -141,6 +164,10 @@ export class AwspDefinitionsMapper {
       instance.replacedBy = model.replacedBy ?? undefined;
       instance.builtIn = model.builtIn ?? undefined;
       instance.isOffloadable = model.isOffloadable ?? undefined;
+      instance.hasNeuralNetParam = model.hasNeuralNetParam ?? undefined;
+      instance.majorModuleType = AwspDefinitionsMapper.toAwspMajorModuleType(
+        model.majorModuleType,
+      );
       instance.searchKeys = model.searchKeys ?? undefined;
       instance.stackSize = model.stackSize;
       instance.processors = model.supportedProcessorIds;
@@ -393,13 +420,13 @@ export class AwspDefinitionsMapper {
     param.isHidden = p.isHidden === true ? true : undefined;
     param.deprecated = p.deprecated ?? undefined;
     param.copySrcParamId = p.copySrcParamNaturalId ?? undefined;
-    const rawPolicies = p.toolPolicies
-      ? AwspDefinitionsMapper.parseJson<string[]>(
-          p.toolPolicies,
-          'toolPolicies',
-          `spf param ${p.paramNaturalId}`,
-        )
-      : [];
+    AwspDefinitionsMapper.applySpfParamFlags(param, p);
+    if (!p.toolPolicies) return param;
+    const rawPolicies = AwspDefinitionsMapper.parseJson<string[]>(
+      p.toolPolicies,
+      'toolPolicies',
+      `spf param ${p.paramNaturalId}`,
+    );
     param.toolPolicies = rawPolicies
       .filter((v): v is string => v != null)
       .map(v =>
@@ -414,6 +441,24 @@ export class AwspDefinitionsMapper {
         (v): v is string => v !== undefined,
       ) as AwspParamDefinition['toolPolicies'];
     return param;
+  }
+
+  private static applySpfParamFlags(
+    param: AwspParamDefinition,
+    p: SpfParamDefDownloadModel,
+  ): void {
+    const context = `spf param 0x${p.paramNaturalId.toString(16)}`;
+    for (const {name, value} of p.flagAttributes) {
+      if (!(PARAM_FLAG_ATTRIBUTE_NAMES as readonly string[]).includes(name)) {
+        throw new Error(`${context}: unknown parameter attribute '${name}'`);
+      }
+      if (value !== 'true' && value !== 'false') {
+        throw new Error(
+          `${context}: attribute '${name}' has non-boolean value '${value}'`,
+        );
+      }
+      param[name as ParamFlagAttributeName] = value === 'true';
+    }
   }
 
   private static reverseMap(

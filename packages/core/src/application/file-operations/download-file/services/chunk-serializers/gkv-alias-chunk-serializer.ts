@@ -26,11 +26,28 @@ const ALIAS_SEPARATOR = ' | ';
  *   Datapool payload at each offset:
  *     [uint32 innerStringLength][ASCII bytes: "<aliasId>" or "<aliasId> | <aliasName>"]
  *
- * Usecases are expected to arrive pre-sorted by numKeys → keyIds → valueIds
- * (the order produced by readUsecaseData()).
+ * Entries are written sorted by numKeys, then by the interleaved
+ * (keyId1, value1, keyId2, value2, …) tuple, the order the reference tool uses
+ * for GALS. This differs from the numKeys → keyIds → valueIds order of the GKV
+ * table.
  *
  * Returns an empty Uint8Array when no entries have aliasId defined.
  */
+/** Order by numKeys, then (keyId1, value1, keyId2, value2, …) numerically. */
+function compareInterleavedKeyValues(
+  a: UsecaseDataDownloadModel,
+  b: UsecaseDataDownloadModel,
+): number {
+  if (a.keyIds.length !== b.keyIds.length) {
+    return a.keyIds.length - b.keyIds.length;
+  }
+  for (let i = 0; i < a.keyIds.length; i++) {
+    if (a.keyIds[i] !== b.keyIds[i]) return a.keyIds[i] - b.keyIds[i];
+    if (a.valueIds[i] !== b.valueIds[i]) return a.valueIds[i] - b.valueIds[i];
+  }
+  return 0;
+}
+
 export class GkvAliasChunkSerializer {
   /**
    * Serialize GKV alias data to binary GALS chunk.
@@ -43,7 +60,9 @@ export class GkvAliasChunkSerializer {
     usecaseData: UsecaseDataDownloadModel[],
     datapool: DatapoolChunk,
   ): Uint8Array {
-    const withAlias = usecaseData.filter(uc => uc.aliasId !== undefined);
+    const withAlias = usecaseData
+      .filter(uc => uc.aliasId !== undefined)
+      .sort(compareInterleavedKeyValues);
     if (withAlias.length === 0) return new Uint8Array(0);
 
     const groups = this.groupByNumKeys(withAlias);

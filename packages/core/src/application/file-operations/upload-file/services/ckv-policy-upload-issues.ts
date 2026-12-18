@@ -9,14 +9,13 @@ import type {KeyDefinition} from '../../../../domain/entities/definitions/key-va
 import {findCkvPolicyMismatches} from '../../../../domain/entities/usecase-data/module/ckv-policy.js';
 import type {
   EntityRef,
-  NamedKeyValue,
   NamedNaturalId,
 } from '../../../../domain/identity/entity-identity.js';
 import {buildCkvParamsNotCommonFact} from '../../../../domain/validation/rules/module/ckv-params-common.rule.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {LegacyIssue} from '../../../../shared/issues/index.js';
-import type {Issue} from '../../../issues/issue.js';
 import {IssueRenderer} from '../../../issues/issue-renderer.js';
+import {indexValues, toLegacyIssue} from './upload-issue-rendering.js';
 
 /**
  * Reports every uploaded CKV that lacks parameters of its module's derived
@@ -100,40 +99,6 @@ export function buildCkvPolicyUploadIssues(
   );
 }
 
-/**
- * Project a rendered issue onto the legacy shape. `relatedEntities`, `params`
- * and fix-option `kind` are dropped; the message still names the entities.
- */
-function toLegacyIssue(issue: Issue): LegacyIssue {
-  return {
-    code: issue.code,
-    message: issue.message,
-    severity: issue.severity,
-    ...(issue.category !== undefined ? {category: issue.category} : {}),
-    ...(issue.impactedEntity
-      ? {
-          impactedEntity: {
-            entityType: issue.impactedEntity.entityType,
-            systemId: issue.impactedEntity.systemId,
-            displayName: issue.impactedEntity.displayName,
-          },
-        }
-      : {}),
-    impactedUsecases: (issue.impactedUsecases ?? []).map(ref => ref.systemId),
-    ...(issue.fixOptions && issue.fixOptions.length > 0
-      ? {
-          fixOptions: issue.fixOptions.map(option => ({
-            systemId: option.id,
-            description: option.description,
-            commandType: option.commandType,
-            commandPayload: {...option.commandPayload},
-            requiredClientInputs: [...option.requiredClientInputs],
-          })),
-        }
-      : {}),
-  };
-}
-
 function paramRef(
   systemId: number,
   identity: NamedNaturalId | undefined,
@@ -145,23 +110,6 @@ function paramRef(
         identity,
       }
     : {entityType: ENTITY_TYPE.SpfModuleParameterDefinition, systemId};
-}
-
-/** Value definition systemId → its named key:value pair. */
-function indexValues(
-  keyDefinitions: readonly KeyDefinition[],
-): Map<number, NamedKeyValue> {
-  const result = new Map<number, NamedKeyValue>();
-  for (const key of keyDefinitions) {
-    const keyIdentity = {name: key.name, naturalId: key.naturalId};
-    for (const value of key.values) {
-      result.set(value.systemId, {
-        key: keyIdentity,
-        value: {name: value.name, naturalId: value.naturalId},
-      });
-    }
-  }
-  return result;
 }
 
 function isDefined<T>(value: T | undefined): value is T {

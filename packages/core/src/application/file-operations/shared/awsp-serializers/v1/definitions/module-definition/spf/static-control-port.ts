@@ -32,7 +32,7 @@ export class AwspStaticControlPort extends AwspPort {
    */
   toJSON(): Record<string, unknown> {
     return {
-      id: `0x${this.id.toString(16).toUpperCase()}`,
+      id: `0x${this.id.toString(16).toUpperCase().padStart(8, '0')}`,
       name: this.name,
       intents: this.serializeField(this.intents),
     };

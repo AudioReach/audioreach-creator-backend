@@ -14,6 +14,7 @@ import {SubgraphPair} from '../../../../../../../src/shared/types/subgraph-pair.
 import {DatapoolChunk} from '../../../../../../../src/application/file-operations/shared/acdb-chunks/datapool-chunk.js';
 import {BinaryUtils} from '../../../../../../../src/shared/utilities/binary-utils.js';
 import {SPF_APM_MODULE_ID} from '../../../../../../../src/domain/entities/definitions/spf-ids.js';
+import {SpfProperties} from '../../../../../../../src/application/file-operations/shared/acdb-chunks/spf-properties/index.js';
 import type {
   SubgraphDownloadModel,
   ContainerDownloadModel,
@@ -986,13 +987,53 @@ describe('UsecaseDataChunkSerializer', () => {
           peer2InstanceNaturalId: 101,
           peer2PortNaturalId: 1,
           isInterGraph: false,
-          intentIds: [],
+          intentIds: [100],
         },
       ];
 
       const result = (serializer as any).serializeControlLinks(controlLinks);
 
       expect(result.length).toBeGreaterThan(0);
+    });
+
+    it('fails for a link with no intents', () => {
+      const controlLinks = [
+        {
+          peer1InstanceNaturalId: 100,
+          peer1PortNaturalId: 1,
+          peer2InstanceNaturalId: 101,
+          peer2PortNaturalId: 1,
+          isInterGraph: false,
+          heapId: 2,
+          intentIds: [],
+        },
+      ];
+
+      expect(() =>
+        (serializer as any).serializeControlLinks(controlLinks),
+      ).toThrow('Control link 0x00000064:1 <-> 0x00000065:1 has no intents');
+    });
+
+    it('writes intents that upload parses back', () => {
+      const controlLinks = [
+        {
+          peer1InstanceNaturalId: 100,
+          peer1PortNaturalId: 1,
+          peer2InstanceNaturalId: 101,
+          peer2PortNaturalId: 1,
+          isInterGraph: false,
+          heapId: 2,
+          intentIds: [7],
+        },
+      ];
+
+      const result = (serializer as any).serializeControlLinks(controlLinks);
+      const parsed = SpfProperties.fromPayload(result);
+
+      expect(parsed.controlLinks?.controlLinks[0]).toMatchObject({
+        heapId: 2,
+        intents: [7],
+      });
     });
 
     it('should return empty array for no links', () => {

@@ -170,6 +170,22 @@ export class ChunkMetadataRegistry {
       parsedDependencies: [PARSED_CHUNK_TYPES.DATAPOOL],
       description: 'GKV alias data mapping key-vector to usecase ID and name',
     },
+    {
+      parserType: PARSED_CHUNK_TYPES.PERSISTENT_PARAM_IDS,
+      rawDependencies: [
+        ACDB_RAW_CHUNK_TYPES.PERSISTENT_PIDS,
+        ACDB_RAW_CHUNK_TYPES.GLOBAL_PROPERTIES,
+      ],
+      parsedDependencies: [PARSED_CHUNK_TYPES.DATAPOOL],
+      description:
+        'Persistent parameter ids (PPTC) and the matching global property (GPRO)',
+    },
+    {
+      parserType: PARSED_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO,
+      rawDependencies: [ACDB_RAW_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO],
+      parsedDependencies: [PARSED_CHUNK_TYPES.DATAPOOL],
+      description: 'Hardware-accelerated (instance, param) pairs per subgraph',
+    },
   ];
 
   /**

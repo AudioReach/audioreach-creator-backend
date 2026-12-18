@@ -14,7 +14,10 @@ import {
 } from '../../../../../../../src/application/file-operations/shared/constants/chunk-types.js';
 import type {ValidationIssue} from '../../../../../../../src/domain/validation/issue.js';
 import {
+  MODULE_PROP_ID_CTRL_HEAP_ID,
+  MODULE_PROP_ID_CTRL_LINK_INTENTS,
   PARAM_ID_MODULES_LIST,
+  PARAM_ID_MODULE_CTRL_LINK,
   PARAM_ID_MODULE_DATA_LINK,
 } from '../../../../../../../src/domain/entities/definitions/spf-ids.js';
 import {IssueSeverity} from '../../../../../../../src/shared/issues/index.js';
@@ -165,6 +168,48 @@ describe('SubgraphDataChunkParser data-loss reporting', () => {
       expect(issues).toEqual([]);
       expect(chunk.subgraphData).toHaveLength(1);
       expect(chunk.subgraphData[0].spfProperties.moduleList).toBeDefined();
+    });
+  });
+
+  describe('control link with a duplicate property', () => {
+    /** One control link 0x10:1 <-> 0x20:2: heap 3, no intents, heap 5. */
+    const controlLinks = uint32s(
+      1,
+      0x10,
+      1,
+      0x20,
+      2,
+      3,
+      MODULE_PROP_ID_CTRL_HEAP_ID,
+      4,
+      3,
+      MODULE_PROP_ID_CTRL_LINK_INTENTS,
+      4,
+      0,
+      MODULE_PROP_ID_CTRL_HEAP_ID,
+      4,
+      5,
+    );
+
+    it('keeps the last occurrence and reports a WARNING', () => {
+      const {chunk, issues} = parseChunk(
+        sgBlock(
+          subgraph(
+            0x400,
+            apmParam(PARAM_ID_MODULES_LIST, EMPTY_MODULE_LIST),
+            apmParam(PARAM_ID_MODULE_CTRL_LINK, controlLinks),
+          ),
+        ),
+      );
+
+      expect(issues).toHaveLength(1);
+      expect(issues[0].code).toBe('ARC-INSERT-CTLLINK-003');
+      expect(issues[0].severity).toBe(IssueSeverity.Warning);
+      expect(issues[0].message).toContain('Subgraph 0x00000400');
+      expect(
+        chunk.subgraphData[0].spfProperties.controlLinks?.controlLinks[0]
+          ?.heapId,
+      ).toBe(5);
     });
   });
 });

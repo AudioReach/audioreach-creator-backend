@@ -17,7 +17,11 @@ import type {AwspParamDefinition} from '../../../shared/awsp-serializers/v1/defi
 import type {AwspPidType} from '../../../shared/awsp-serializers/v1/definitions/module-definition/type/pid-type.js';
 import type {AwspToolPolicy} from '../../../shared/awsp-serializers/v1/definitions/module-definition/type/tool-policy.js';
 import {SpfModuleDefinition} from '../../../../../domain/entities/definitions/spf-module/spf-module-definition.js';
-import {ParamDefinition} from '../../../../../domain/entities/definitions/common/entities/param-definition.js';
+import {
+  PARAM_FLAG_ATTRIBUTE_NAMES,
+  ParamDefinition,
+  type ParamFlagAttributeName,
+} from '../../../../../domain/entities/definitions/common/entities/param-definition.js';
 import type {ParamType} from '../../../../../domain/entities/definitions/common/types/param-type.js';
 import {PARAM_TYPE} from '../../../../../domain/entities/definitions/common/types/param-type.js';
 import type {ToolPolicy} from '../../../../../domain/entities/definitions/common/types/tool-policy-type.js';
@@ -483,7 +487,7 @@ export class SpfModuleDefinitionBuilder {
       name: awspParam.name,
       description: awspParam.description,
       maxSize: awspParam.maxSize,
-      toolPolicies: this.mapToolPolicies(awspParam.toolPolicies),
+      toolPolicies: this.mapToolPolicies(awspParam.toolPolicies ?? []),
       type: this.PID_TYPE_MAPPING[awspParam.pidType],
       elementsStructure: JSON.stringify(awspParam.elements),
       isPersistent: false,
@@ -491,7 +495,23 @@ export class SpfModuleDefinitionBuilder {
       isHidden: awspParam.isHidden,
       deprecated: awspParam.deprecated,
       copySrcParamNaturalId: awspParam.copySrcParamId,
+      flagAttributes: this.collectParamFlagAttributes(awspParam),
     });
+  }
+
+  /**
+   * Keep only the AWSP parameter flags that are present in the source
+   * (an explicit `false` is kept, an absent flag stays absent).
+   */
+  private static collectParamFlagAttributes(
+    awspParam: AwspParamDefinition,
+  ): Map<ParamFlagAttributeName, boolean> {
+    const flags = new Map<ParamFlagAttributeName, boolean>();
+    for (const name of PARAM_FLAG_ATTRIBUTE_NAMES) {
+      const value = awspParam[name];
+      if (value !== undefined) flags.set(name, value);
+    }
+    return flags;
   }
 
   /**

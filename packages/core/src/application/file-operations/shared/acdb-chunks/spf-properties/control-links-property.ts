@@ -14,6 +14,12 @@ export class ControlLinksProperty {
   /** List of control links */
   readonly controlLinks: ControlLink[] = [];
 
+  /**
+   * Property ids a link carries more than once, one entry per extra
+   * occurrence. The last occurrence is kept; the upload reports each one.
+   */
+  readonly duplicateProperties: {link: ControlLink; propertyId: number}[] = [];
+
   private constructor() {}
 
   /**
@@ -137,7 +143,7 @@ export class ControlLinksProperty {
     const properties = result.properties;
     pos = result.newPos;
 
-    // A missing heap or malformed intents property fails the upload.
+    // A missing or malformed heap or intents property fails the upload.
     const linkLabel = `Control link 0x${peer1InstanceId.toString(16)}:${peer1PortId} <-> 0x${peer2InstanceId.toString(16)}:${peer2PortId}`;
     let heapId: number;
     let intents: number[];
@@ -167,6 +173,9 @@ export class ControlLinksProperty {
       heapId,
       intents,
     };
+    for (const propertyId of result.duplicatePropertyIds) {
+      this.duplicateProperties.push({link: controlLink, propertyId});
+    }
 
     return {controlLink, newPos: pos};
   }
@@ -178,7 +187,11 @@ export class ControlLinksProperty {
     view: DataView,
     payload: Uint8Array,
     startPos: number,
-  ): {properties: Map<number, Uint8Array>; newPos: number} {
+  ): {
+    properties: Map<number, Uint8Array>;
+    duplicatePropertyIds: number[];
+    newPos: number;
+  } {
     let pos = startPos;
 
     // Read number of properties
@@ -191,15 +204,20 @@ export class ControlLinksProperty {
     const numProps = BinaryUtils.readUint32(view, pos);
     pos += BinaryUtils.SIZEOF_UINT32;
 
+    // A duplicate property id overwrites the earlier one (last one is kept).
     const properties = new Map<number, Uint8Array>();
+    const duplicatePropertyIds: number[] = [];
 
     for (let j = 0; j < numProps; j++) {
       const result = this.parseProperty(view, payload, pos);
+      if (properties.has(result.propId)) {
+        duplicatePropertyIds.push(result.propId);
+      }
       properties.set(result.propId, result.propData);
       pos = result.newPos;
     }
 
-    return {properties, newPos: pos};
+    return {properties, duplicatePropertyIds, newPos: pos};
   }
 
   /**

@@ -78,6 +78,7 @@ function buildModuleManagerData(systemId: number): ModuleManagerData {
     interfaceVersion: 3,
     fileName: 'test.so',
     tag: 'test-tag',
+    errorCode: 0,
   });
 }
 
@@ -146,6 +147,7 @@ describe('ModuleManagerDataInserter', () => {
       interfaceVersion: 3,
       fileName: 'existing.so',
       tag: 'existing',
+      errorCode: 0,
       version: 1,
     });
 
@@ -171,6 +173,7 @@ describe('ModuleManagerDataInserter', () => {
       interfaceVersion: 3,
       fileName: 'conflict.so',
       tag: 'conflict',
+      errorCode: 0,
       version: 1,
     });
 
@@ -184,6 +187,7 @@ describe('ModuleManagerDataInserter', () => {
       interfaceVersion: 3,
       fileName: 'test.so',
       tag: 'test-tag',
+      errorCode: 0,
     });
 
     const result = await inserter.insert([bad, good]);

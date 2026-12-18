@@ -64,71 +64,59 @@ export const VoiceCalibrationChunkBuilder = {
       };
       const masterKeyOffset = chunk.addMasterKeyTable(masterKeyTable);
 
-      // Build CKV data tables (one per unique key combination)
+      // Build CKV data tables: one per distinct key set, holding one cal
+      // data object per value combination. Combos arrive sorted by key set,
+      // so equal key sets are adjacent.
       const voiceCkvDataTables: VoiceCkvDataTable[] = [];
+      let currentKeyHash: string | undefined;
+      let currentTable: VoiceCkvDataTable | undefined;
 
-      for (
-        let ckvIdx = 0;
-        ckvIdx < sgData.keyValueCombinations.length;
-        ckvIdx++
-      ) {
-        const kvCombo = sgData.keyValueCombinations[ckvIdx];
-        // Build cal key table and get offset
-        const calKeyTable: VoiceCalKeyTable = {
-          voiceKeyIds: kvCombo.keyIds,
-        };
-        const calKeyOffset = chunk.addCalKeyTable(calKeyTable);
-
-        // Build cal data objects (one per module)
-        const calDataObjects: VoiceCalDataObject[] = [];
-
-        for (let objIdx = 0; objIdx < kvCombo.modules.length; objIdx++) {
-          const module = kvCombo.modules[objIdx];
-          // Build CKV LUT entry
-          const ckvLutEntry: VoiceCkvLookupEntry = {
-            voiceCalKeyValues: kvCombo.valueIds,
+      for (const kvCombo of sgData.keyValueCombinations) {
+        const keyHash = kvCombo.keyIds.join(',');
+        if (currentTable === undefined || keyHash !== currentKeyHash) {
+          const calKeyTable: VoiceCalKeyTable = {
+            voiceKeyIds: kvCombo.keyIds,
           };
-
-          // Build CKV LUT table and get offset
-          const ckvLutTable: VoiceCkvLookupTable = {
-            numVoiceCalKeyValues: kvCombo.keyIds.length,
-            voiceCkvLookupEntries: [ckvLutEntry],
+          currentTable = {
+            voiceCkvDataTableSize: 0, // Will be calculated during serialization
+            offsetVoiceCalKeyTable: chunk.addCalKeyTable(calKeyTable),
+            dataOffsetTableSize: 0, // Will be calculated during serialization
+            calDataObjects: [],
           };
-          const ckvLutOffset = chunk.addCkvLookupTable(ckvLutTable);
-
-          // Build DEF entry and get offset
-          const defEntry: VoiceCalDefinitionEntry = {
-            moduleInstanceParamPairs: module.parameters.map(p => ({
-              moduleInstanceId: module.naturalId,
-              paramId: p.naturalId,
-            })),
-          };
-          const defOffset = chunk.addCalDefinitionEntry(defEntry);
-
-          const offsetsInGlobalDataPool = module.parameters.map(param =>
-            datapool.addOrReuse(param.payload),
-          );
-
-          // Build cal data object with actual offsets
-          const calDataObj: VoiceCalDataObject = {
-            offsetVoiceCkvLookupTable: ckvLutOffset,
-            offsetVoiceCalDefinitionTable: defOffset,
-            numModuleInstanceParamPairs: module.parameters.length,
-            offsetsInGlobalDataPool,
-          };
-
-          calDataObjects.push(calDataObj);
+          currentKeyHash = keyHash;
+          voiceCkvDataTables.push(currentTable);
         }
 
-        // Build CKV data table with actual offset
-        const ckvDataTable: VoiceCkvDataTable = {
-          voiceCkvDataTableSize: 0, // Will be calculated during serialization
-          offsetVoiceCalKeyTable: calKeyOffset,
-          dataOffsetTableSize: 0, // Will be calculated during serialization
-          calDataObjects,
+        const ckvLutEntry: VoiceCkvLookupEntry = {
+          voiceCalKeyValues: kvCombo.valueIds,
         };
+        const ckvLutTable: VoiceCkvLookupTable = {
+          numVoiceCalKeyValues: kvCombo.keyIds.length,
+          voiceCkvLookupEntries: [ckvLutEntry],
+        };
+        const ckvLutOffset = chunk.addCkvLookupTable(ckvLutTable);
 
-        voiceCkvDataTables.push(ckvDataTable);
+        // One DEF for all modules of this combo, in (miid, pid) order
+        const params = kvCombo.modules.flatMap(module =>
+          module.parameters.map(p => ({moduleInstanceId: module.naturalId, p})),
+        );
+        const defEntry: VoiceCalDefinitionEntry = {
+          moduleInstanceParamPairs: params.map(({moduleInstanceId, p}) => ({
+            moduleInstanceId,
+            paramId: p.naturalId,
+          })),
+        };
+        const defOffset = chunk.addCalDefinitionEntry(defEntry);
+
+        const calDataObj: VoiceCalDataObject = {
+          offsetVoiceCkvLookupTable: ckvLutOffset,
+          offsetVoiceCalDefinitionTable: defOffset,
+          numModuleInstanceParamPairs: params.length,
+          offsetsInGlobalDataPool: params.map(({p}) =>
+            datapool.addOrReuse(p.payload),
+          ),
+        };
+        currentTable.calDataObjects.push(calDataObj);
       }
 
       // Build subgraph cal table with actual offset

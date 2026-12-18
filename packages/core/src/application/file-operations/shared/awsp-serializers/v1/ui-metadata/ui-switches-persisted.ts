@@ -12,11 +12,19 @@
  * Written by UiSwitchesResolver during upload; read back by UiMetadataBuilder
  * during download to reconstruct UiSwitch[] for the outgoing ui-metadata.json.
  */
+/**
+ * A metaLink endpoint. Module endpoints are stored by module systemId; Switch
+ * endpoints (the switch itself or another switch) are stored by switch natural id.
+ */
+export type PersistedSwitchEndpoint =
+  | {kind: 'Module'; systemId: number}
+  | {kind: 'Switch'; naturalId: number};
+
 export interface PersistedSwitchMetaLink {
-  sourceSystemId: number;
+  source: PersistedSwitchEndpoint;
   sourcePortNaturalId: number;
   sourceType: string;
-  destinationSystemId: number;
+  destination: PersistedSwitchEndpoint;
   destinationPortNaturalId: number;
   destinationType: string;
   category: string;
@@ -27,21 +35,20 @@ export interface PersistedSwitchDataLink {
   sourcePortNaturalId: number;
   destSystemId: number;
   destinationPortNaturalId: number;
-  metaLinks: PersistedSwitchMetaLink[];
+  /** Absent when the source link had no metaLinks array. */
+  metaLinks?: PersistedSwitchMetaLink[];
 }
 
-export interface PersistedSwitchControlLink {
-  sourceSystemId: number;
-  sourcePortNaturalId: number;
-  destSystemId: number;
-  destinationPortNaturalId: number;
-  metaLinks: PersistedSwitchMetaLink[];
-}
+export type PersistedSwitchControlLink = PersistedSwitchDataLink;
 
 export interface PersistedSwitchModuleRef {
   systemId: number;
 }
 
+/**
+ * Arrays are absent when the source switch had none (absent and [] are kept
+ * distinct so save writes back what the source had).
+ */
 export interface PersistedSwitch {
   naturalId: number;
   parentSubgraphNaturalId?: number;
@@ -50,7 +57,7 @@ export interface PersistedSwitch {
   inputPort?: unknown;
   outputPort?: unknown;
   controlPort?: unknown;
-  modules: PersistedSwitchModuleRef[];
-  dataLinks: PersistedSwitchDataLink[];
-  controlLinks: PersistedSwitchControlLink[];
+  modules?: PersistedSwitchModuleRef[];
+  dataLinks?: PersistedSwitchDataLink[];
+  controlLinks?: PersistedSwitchControlLink[];
 }

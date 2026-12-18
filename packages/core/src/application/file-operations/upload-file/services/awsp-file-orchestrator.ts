@@ -5,6 +5,7 @@
 
 import type {AwspFileHeader} from '../../shared/awsp-serializers/headers/index.js';
 import {AwspParser, AwspUnsupportedVersionError} from './awsp-parser.js';
+import {splitDefinitionsJson} from './definitions-metadata.js';
 import {z} from 'zod';
 import {
   FILE_NAMES,
@@ -16,7 +17,6 @@ import type {FileSystemPort} from '../../../ports/file-system/file-system.port.j
 import type {PathRef} from '../../shared/utils/file-ref.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
-import type {JsonObject} from '../../../../shared/types/json-types.js';
 import {
   ParsedAwsp,
   type DefinitionBlockName,
@@ -64,19 +64,21 @@ export class AwspFileOrchestrator {
       const jsonData = await this.readJsonFile(
         unzippedFolderPath,
         FILE_NAMES.DEFINITIONS_JSON,
-        (raw): Record<string, JsonObject[]> => {
+        (raw): Record<string, unknown> => {
           if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
             throw new Error(
               'Invalid JSON structure: expected an object with definition blocks',
             );
           }
-          return raw as Record<string, JsonObject[]>;
+          return raw as Record<string, unknown>;
         },
       );
-      const definitions =
-        await this.definitionParser.parseDefinitions(jsonData);
+      // version/platform and any other non-block keys are carried verbatim.
+      const {blocks, metadata} = splitDefinitionsJson(jsonData);
+      const definitions = await this.definitionParser.parseDefinitions(blocks);
       const parsedAwsp = new ParsedAwsp();
       parsedAwsp.setHeader(unzipped.header);
+      parsedAwsp.setDefinitionsMetadata(metadata);
       this.populateParsedAwsp(parsedAwsp, definitions);
 
       // configuration.json

@@ -90,6 +90,8 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:
     'property: ContainerPropertyDefinition',
+  [ISSUE_CODE.USECASE_TYPE_NOT_IN_UI_METADATA]:
+    'params: assignedType (string: EC, LINKED or ISLAND)',
 };
 
 const CODE_LIST = Object.entries(ISSUE_CONTEXT_DOCS)
