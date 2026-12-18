@@ -4,7 +4,12 @@
  */
 
 import type {DataSource, EntityManager} from 'typeorm';
-import {ControlLink, SubsystemControlLink, CONTROL_LINK_TYPE} from '@arc/core';
+import {
+  ControlLink,
+  SubsystemControlLink,
+  CONTROL_LINK_TYPE,
+  INSERT_FAILURE_PART,
+} from '@arc/core';
 import {
   setupIntegrationTest,
   teardownIntegrationTest,
@@ -271,6 +276,8 @@ describe('ControlLinkInserter', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].parentSaved).toBe(false);
+    expect(result.errors[0].failures[0].part).toBeUndefined();
 
     const rows = await dataSource.query(
       `SELECT * FROM control_links WHERE system_id = 1003`,
@@ -370,6 +377,28 @@ describe('ControlLinkInserter', () => {
     expect(sclRows[0].control_link_system_id).toBe(1006);
     expect(sclRows[1].system_id).toBe(2002);
     expect(sclRows[1].control_link_system_id).toBe(1006);
+  });
+
+  it('reports the SCL part and keeps the parent ControlLink when an SCL row fails', async () => {
+    const link = buildControlLink(1008, PORT_A_ID, PORT_B_ID, [
+      buildScl(2004, NODE_A_ID, SUBSYSTEM_NODE_ID, PORT_A_ID, 9999, 1008),
+    ]);
+
+    const result = await inserter.insert([link]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({
+      systemId: 1008,
+      parentSaved: true,
+      failures: [{part: INSERT_FAILURE_PART.SUBSYSTEM_CONTROL_LINK}],
+    });
+
+    const linkRows = await dataSource.query(
+      `SELECT * FROM control_links WHERE system_id = 1008`,
+    );
+    expect(linkRows).toHaveLength(1);
   });
 
   it('skips SubsystemControlLink children when parent ControlLink fails', async () => {

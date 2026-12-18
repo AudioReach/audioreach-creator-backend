@@ -9,7 +9,7 @@ import type {
   IdGenerationPort,
   TagDefinition,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -35,8 +35,6 @@ export class TagDefinitionInserter {
   async insert(items: TagDefinition[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const tagBySystemId = new Map(items.map(t => [t.systemId, t]));
-
     const rootStep = await this.insertTagDefinitions(items);
     const activeItems = items.filter(
       t => !rootStep.failedEntityIds.has(t.systemId),
@@ -49,12 +47,7 @@ export class TagDefinitionInserter {
       ...linksResult.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      tagBySystemId,
-      tag =>
-        `TagDefinition (tagId=${BinaryUtils.toHexString(tag.naturalId)}, name='${tag.name}')`,
-    );
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertTagDefinitions(
@@ -83,7 +76,6 @@ export class TagDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: tag.systemId,
-        entityLabel: 'TagDefinition',
         failedRowJson: `(tagId=${BinaryUtils.toHexString(tag.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -138,7 +130,7 @@ export class TagDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.tag.systemId,
-        entityLabel: 'TagKeyDefLink',
+        part: INSERT_FAILURE_PART.TAG_KEY,
         failedRowJson: `(tagId=${BinaryUtils.toHexString(ctx.tag.naturalId)}, keyRef=${BinaryUtils.toHexString(ctx.keyReferenceSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

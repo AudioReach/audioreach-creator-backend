@@ -42,17 +42,15 @@ export class ProcessorDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: `ProcessorDefinition (processorDefinitionId=${BinaryUtils.toHexString(item.naturalId)})`,
         failedRowJson: `(processorDefinitionId=${BinaryUtils.toHexString(item.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
     });
 
+    // Every row here is the aggregate's own row.
     return groupRawFailures(
       rawFailures,
-      aggregateById,
-      item =>
-        `ProcessorDefinition (processorDefinitionId=${BinaryUtils.toHexString(item.naturalId)})`,
+      new Set(rawFailures.map(f => f.systemId)),
     );
   }
 }

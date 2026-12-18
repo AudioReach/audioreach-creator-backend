@@ -67,6 +67,7 @@ import {
   type SessionMode as CoreSessionMode,
   type ProjectDto,
   type RoutingCommandOutcome,
+  FixUploadIssueCommand,
 } from '@arc/core';
 import {promises as fsPromises} from 'node:fs';
 
@@ -102,6 +103,10 @@ import {
   ValidateFileResponseDto,
 } from './dto/validate-file.dto.js';
 import {ApplyFixRequestDto} from './dto/apply-fix.dto.js';
+import {
+  FixUploadIssueRequestDto,
+  FixUploadIssueResponseDto,
+} from './dto/fix-upload-issue.dto.js';
 import {ProjectType} from './enums/project-type.enum.js';
 import {SessionMode} from './enums/session-mode.enum.js';
 import {MultipartResponseHelper} from '../../../../infrastructure-wrapper/helpers/multipart-response.helper.js';
@@ -809,6 +814,59 @@ export class ProjectController {
       new ValidateFileQuery(projectId, body.group, clientId),
     );
 
+    return toApiResult(result);
+  }
+
+  /**
+   * Fix one stored upload issue per call.
+   *
+   * The fix runner (FixUploadIssueHandler) manages sessions internally:
+   * insert fixes open and close a temporary session; accept fixes need none.
+   * No SessionGuard is applied to this route.
+   *
+   * 200 — fix applied and issue removed.
+   * 400 — unknown fixOptionId or clientInputs mismatch.
+   * 404 — no stored issue with that uploadIssueKey.
+   * 409 — an edit session is already open (insert fix only).
+   * 422 — the create command's checks rejected the fix.
+   */
+  @Post(':projectId/upload-issues/fix')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({summary: 'Fix one stored upload issue'})
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Fix applied and issue removed',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Unknown fix option or invalid client inputs',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'No stored issue with that key',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'An edit session is already open',
+  })
+  @ApiResponse({
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'Fix command check failed',
+  })
+  async fixUploadIssue(
+    @Param('projectId') projectId: string,
+    @Body() body: FixUploadIssueRequestDto,
+  ): Promise<ApiResult<FixUploadIssueResponseDto>> {
+    const result = await this.commandBus.execute<
+      Result<FixUploadIssueResponseDto>
+    >(
+      new FixUploadIssueCommand(
+        projectId,
+        body.uploadIssueKey,
+        body.fixOptionId,
+        body.clientInputs ?? {},
+      ),
+    );
     return toApiResult(result);
   }
 

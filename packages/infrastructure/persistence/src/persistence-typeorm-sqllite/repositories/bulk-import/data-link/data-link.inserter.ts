@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {BulkInsertResult, DataLink, SubsystemDataLink} from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -28,8 +28,6 @@ export class DataLinkInserter {
   async insert(items: DataLink[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(items.map(i => [i.systemId, i]));
-
     const rootStep = await this.insertDataLinks(items);
 
     const activeItems = items.filter(
@@ -40,9 +38,7 @@ export class DataLinkInserter {
 
     return groupRawFailures(
       [...rootStep.rawFailures, ...slsStep.rawFailures],
-      bySystemId,
-      item =>
-        `DataLink (sourcePort=${BinaryUtils.toHexString(item.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(item.destinationPortSystemId)})`,
+      rootStep.failedEntityIds,
     );
   }
 
@@ -70,7 +66,6 @@ export class DataLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'DataLink',
         failedRowJson: `(sourcePort=${BinaryUtils.toHexString(item.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(item.destinationPortSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -116,7 +111,7 @@ export class DataLinkInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: sls.dataLinkSystemId!,
-        entityLabel: 'SubsystemDataLink',
+        part: INSERT_FAILURE_PART.SUBSYSTEM_DATA_LINK,
         failedRowJson: `(sourcePort=${BinaryUtils.toHexString(sls.sourcePortSystemId)}, destPort=${BinaryUtils.toHexString(sls.destinationPortSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

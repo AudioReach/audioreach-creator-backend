@@ -24,6 +24,13 @@ import {
 import {MODULE_PORT_STRATEGIES} from '../../../../../../../src/application/file-operations/shared/awsp-serializers/v1/configuration/index.js';
 import {PORT_IO_TYPE} from '../../../../../../../src/domain/entities/common/enums/port-io-type.js';
 import {asSystemId} from '../../../../../../../src/shared/types/branded-ids.js';
+import {FIX_COMMAND_TYPE} from '../../../../../../../src/domain/validation/fix-command-types.js';
+import {newModuleDefinitionNotFoundIssue} from '../../../../../../../src/domain/validation/upload/upload-build-issue.factory.js';
+import {
+  buildUploadIssueKey,
+  moduleRecordKey,
+} from '../../../../../../../src/domain/validation/upload/upload-issue-key.js';
+import {ISSUE_CODE} from '../../../../../../../src/shared/issues/operational-codes.js';
 
 describe('SpfModuleBuilder', () => {
   let builder: SpfModuleBuilder;
@@ -186,6 +193,65 @@ describe('SpfModuleBuilder', () => {
         // Verify foreign key mappings were stored
         expect(mockForeignKeyMapper.addSpfModuleMapping).toHaveBeenCalledTimes(
           2,
+        );
+      });
+
+      it('stores each module with its definition name and natural ID', async () => {
+        const spfModuleInfos: SpfModuleInfo[] = [
+          {
+            subgraphId: 1,
+            containerId: 2,
+            spfModules: [{instanceId: 101, moduleId: 1001}],
+          },
+        ];
+
+        const result = await builder.buildSpfModules(
+          spfModuleInfos,
+          TEST_FILE_SYSTEM_ID,
+          TEST_PORT_STRATEGY,
+          [createModulePropertyConfig(101)],
+          defaultSpfModuleDefinitions,
+          defaultAwspTagDefinitions,
+          defaultContainerProcessorMap,
+          defaultActiveControlPortInfo,
+          defaultParsedAcdb,
+        );
+
+        expect(mockForeignKeyMapper.addSpfModuleMapping).toHaveBeenCalledWith(
+          101,
+          result.entities[0].systemId,
+          {alias: undefined, definitionName: 'TestModule1', naturalId: 101},
+        );
+      });
+
+      it('stores each data port with its name', async () => {
+        const spfModuleInfos: SpfModuleInfo[] = [
+          {
+            subgraphId: 1,
+            containerId: 2,
+            spfModules: [{instanceId: 101, moduleId: 1001}],
+          },
+        ];
+
+        const result = await builder.buildSpfModules(
+          spfModuleInfos,
+          TEST_FILE_SYSTEM_ID,
+          TEST_PORT_STRATEGY,
+          [createModulePropertyConfig(101)],
+          defaultSpfModuleDefinitions,
+          defaultAwspTagDefinitions,
+          defaultContainerProcessorMap,
+          defaultActiveControlPortInfo,
+          defaultParsedAcdb,
+        );
+
+        const [port] = result.entities[0].dataPorts;
+        expect(mockForeignKeyMapper.addDataPortMapping).toHaveBeenCalledWith(
+          result.entities[0].systemId,
+          port.naturalId,
+          port.systemId,
+          port.portIoType,
+          port.name,
         );
       });
 
@@ -975,6 +1041,131 @@ describe('SpfModuleBuilder', () => {
         const systemIds = result.entities.map(e => e.systemId);
         const uniqueSystemIds = new Set(systemIds);
         expect(uniqueSystemIds.size).toBe(systemIds.length);
+      });
+    });
+
+    describe(`${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}: module definition not found`, () => {
+      // Container 2 runs on processor 10 (defaultContainerProcessorMap).
+      const moduleInfos = (moduleId: number): SpfModuleInfo[] => [
+        {
+          subgraphId: 1,
+          containerId: 2,
+          spfModules: [{instanceId: 101, moduleId}],
+        },
+      ];
+
+      async function build(
+        moduleId: number,
+        containerProcessorMap = defaultContainerProcessorMap,
+      ) {
+        return builder.buildSpfModules(
+          moduleInfos(moduleId),
+          TEST_FILE_SYSTEM_ID,
+          TEST_PORT_STRATEGY,
+          [createModulePropertyConfig(101)],
+          defaultSpfModuleDefinitions,
+          defaultAwspTagDefinitions,
+          containerProcessorMap,
+          defaultActiveControlPortInfo,
+          defaultParsedAcdb,
+        );
+      }
+
+      it('builds the module and adds no issue when the definition is found for the processor', async () => {
+        const result = await build(1001);
+
+        expect(result.entities).toHaveLength(1);
+        expect(result.uploadIssueFacts).toEqual([]);
+        expect(
+          mockForeignKeyMapper.getModuleDefinitionSystemId,
+        ).toHaveBeenCalledWith(10, 1001);
+      });
+
+      it(`skips the module and adds one ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue with its key and the resolve fix when the AWSP definition is missing`, async () => {
+        const result = await build(9999);
+
+        expect(result.entities).toEqual([]);
+        expect(result.issues).toEqual([]);
+        expect(result.uploadIssueFacts).toEqual([
+          newModuleDefinitionNotFoundIssue(
+            {instanceId: 101, moduleId: 9999},
+            10,
+          ),
+        ]);
+        const uploadIssueKey = buildUploadIssueKey(
+          ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
+          moduleRecordKey(101),
+        );
+        expect(result.uploadIssueFacts[0]).toMatchObject({
+          code: ISSUE_CODE.MOD_DEFINITION_NOT_FOUND,
+          params: {
+            instanceId: 101,
+            moduleId: 9999,
+            processorId: 10,
+            uploadIssueKey,
+          },
+          fixOptions: [
+            {
+              kind: 'RESOLVE',
+              commandType: FIX_COMMAND_TYPE.ResolveUploadIssue,
+              commandPayload: {uploadIssueKey},
+            },
+          ],
+        });
+        expect(result.uploadIssueFacts[0].impactedEntity).toBeUndefined();
+      });
+
+      it(`skips the module and adds one ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND} issue when the AWSP definition exists but not for this processor`, async () => {
+        mockForeignKeyMapper.getModuleDefinitionSystemId = jest
+          .fn()
+          .mockReturnValue(undefined) as any;
+
+        const result = await build(1001);
+
+        expect(result.entities).toEqual([]);
+        expect(result.issues).toEqual([]);
+        expect(result.uploadIssueFacts).toEqual([
+          newModuleDefinitionNotFoundIssue(
+            {instanceId: 101, moduleId: 1001},
+            10,
+          ),
+        ]);
+      });
+
+      it('logs spf_module_definition_not_found with the IDs in hex', async () => {
+        await build(9999);
+
+        expect(mockLogger.logWarn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            eventName: 'spf_module_definition_not_found',
+            component: 'SpfModuleBuilder',
+            description: expect.stringContaining('0x00000065'),
+          }),
+        );
+      });
+
+      it('keeps the ERR_2004 general issue when the container processor is unknown and an AWSP definition has the module ID', async () => {
+        const result = await build(1001, new Map<number, number>());
+
+        expect(result.entities).toEqual([]);
+        expect(result.uploadIssueFacts).toEqual([]);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
+        expect(result.issues[0].message).toContain(
+          'No processor ID found for container 2',
+        );
+      });
+
+      it(`keeps the ERR_2004 general issue, not ${ISSUE_CODE.MOD_DEFINITION_NOT_FOUND}, when the container processor is unknown and no AWSP definition has the module ID`, async () => {
+        const result = await build(9999, new Map<number, number>());
+
+        expect(result.entities).toEqual([]);
+        expect(result.uploadIssueFacts).toEqual([]);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].code).toBe(ERROR_CODES.INVALID_ENTITY_DATA);
+        expect(result.issues[0].message).toContain(
+          'Module definition not found for ID: 9999',
+        );
       });
     });
   });

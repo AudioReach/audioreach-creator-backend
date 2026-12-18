@@ -12,6 +12,7 @@ import {
   type InsertRow,
   type RawFailure,
 } from '../common/batch-inserter.js';
+import {classifyDbError} from '../common/classify-db-error.js';
 import {
   ContainerTypeSchema,
   type ContainerTypeRow,
@@ -46,7 +47,6 @@ export class ContainerTypeInserter implements BulkInserter<ContainerType> {
       const row = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: item.systemId,
-        entityLabel: `ContainerType (value=${BinaryUtils.toHexString(item.value)}, name='${item.name}')`,
         failedRowJson: `(value=${BinaryUtils.toHexString(item.value)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -55,8 +55,8 @@ export class ContainerTypeInserter implements BulkInserter<ContainerType> {
     return errBulkInsert(
       rawFailures.map(f => ({
         systemId: f.systemId,
-        message: `Failed to insert ${f.entityLabel}`,
-        details: `${f.entityLabel}: ${f.dbError}\n  ${f.failedRowJson}`,
+        parentSaved: false,
+        failures: [{reason: classifyDbError(f.dbError), dbText: f.dbError}],
       })),
     );
   }

@@ -5,6 +5,17 @@
 
 import {ISSUE_CODE, type IssueFactCode} from '@arc/core';
 
+/** The params every ARC-INSERT-* code has. */
+const INSERT_FAILURE_PARAMS =
+  'reason (InsertFailureReason), part? (InsertFailurePart), outcome ' +
+  '(NOT_LOADED or MISSING_DATA), uploadIssueKey (string)';
+
+/** The context of every ARC-INSERT-* code except the two link codes. */
+const INSERT_FAILURE_DOCS =
+  'impactedEntity?: the entity, only when it is in the DB (MISSING_DATA); ' +
+  `params: ${INSERT_FAILURE_PARAMS}, name? (string), naturalId? (number); ` +
+  'fix options: RESOLVE';
+
 /**
  * The roles, params, and fix-option kinds of each issue code rendered from
  * facts, as written in the Swagger descriptions. Mirrors core
@@ -86,6 +97,81 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:
     'property: ContainerPropertyDefinition',
+  [ISSUE_CODE.LINK_DANGLING_SAME_USECASE]: 'sharedUsecases: UseCase[]',
+  [ISSUE_CODE.MOD_DEFINITION_NOT_FOUND]:
+    'params: instanceId (number), moduleId (number), processorId (number), ' +
+    'uploadIssueKey (string); fix options: RESOLVE',
+  [ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND]:
+    'relatedEntities (all optional; at most one per end): sourcePort or ' +
+    'sourceModule, destinationPort or destinationModule; ' +
+    'params: sourceInstanceId, sourcePortId, destinationInstanceId, ' +
+    'destinationPortId (number, each optional: an instance ID when that ' +
+    'module was not found, a port ID when the end is named by its module), ' +
+    'missing (string, comma-separated: ' +
+    'SOURCE_MODULE, DESTINATION_MODULE, SOURCE_PORT, DESTINATION_PORT, ' +
+    'SOURCE_SUBGRAPH, DESTINATION_SUBGRAPH), uploadIssueKey (string); ' +
+    'fix options: RESOLVE',
+  [ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND]:
+    'relatedEntities (all optional; at most one per peer): peer1Port or ' +
+    'peer1Module, peer2Port or peer2Module; ' +
+    'params: peer1InstanceId, peer1PortId, peer2InstanceId, peer2PortId ' +
+    '(number, each optional: an instance ID when that module was not found, ' +
+    'a port ID when the peer is named by its module), ' +
+    'missing (string, comma-separated: PEER1_MODULE, ' +
+    'PEER2_MODULE, PEER1_PORT, PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH), ' +
+    'uploadIssueKey (string); fix options: RESOLVE',
+  [ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR]:
+    'relatedEntities: sourcePort and destinationPort (DataPort, for DATA) ' +
+    'or peer1Port and peer2Port (ControlPort, for CONTROL); ' +
+    'params: linkKind (string: DATA or CONTROL), uploadIssueKey (string); ' +
+    'fix options: KEEP_AS_DANGLING, KEEP_AS_SG_PAIR',
+  [ISSUE_CODE.LINK_DATA_DUPLICATE]:
+    'relatedEntities: sourcePort, destinationPort (DataPort), ' +
+    'placeSubgraphs (Subgraph[]); params: copyCount (number), placeKind ' +
+    '(string: SUBGRAPH or SUBGRAPH_PAIR), uploadIssueKey (string); fix ' +
+    'options: INSERT_ONCE',
+  [ISSUE_CODE.LINK_CONTROL_DUPLICATE]:
+    'relatedEntities: peer1Port, peer2Port (ControlPort), placeSubgraphs ' +
+    '(Subgraph[]); params: copyCount (number), placeKind (string: SUBGRAPH ' +
+    'or SUBGRAPH_PAIR), uploadIssueKey (string); fix options: INSERT_ONCE',
+  [ISSUE_CODE.LINK_DANGLING_MISSING_COPY]:
+    'relatedEntities: sourcePort and destinationPort (DataPort, for DATA) ' +
+    'or peer1Port and peer2Port (ControlPort, for CONTROL), ' +
+    'missingCopySubgraphs (Subgraph[], the subgraphs with no copy); ' +
+    'params: linkKind (string: DATA or CONTROL), uploadIssueKey (string); ' +
+    'fix options: INSERT_LINK, DONT_LOAD',
+  [ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_TYPE]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_VCPM_MODULE_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH_PROPERTY_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER_PROPERTY_DEFINITION]:
+    INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_PROPERTY_DEFINITION]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_MODULE_MANAGER_DATA]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_SUBGRAPH]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_CONTAINER]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_SPF_MODULE]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE]: INSERT_FAILURE_DOCS,
+  [ISSUE_CODE.INSERT_FAILURE_DATA_LINK]:
+    'impactedEntity?: the link, only when it is in the DB (MISSING_DATA); ' +
+    'sourcePort?: DataPort, destinationPort?: DataPort (set when the end ' +
+    `is confirmed stored); params: ${INSERT_FAILURE_PARAMS}, ` +
+    'sourceInstanceId?, sourcePortId?, destinationInstanceId?, ' +
+    'destinationPortId? (number, file IDs of an end that is not confirmed ' +
+    'stored); fix options: RESOLVE',
+  [ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK]:
+    'impactedEntity?: the link, only when it is in the DB (MISSING_DATA); ' +
+    'peer1Port?: ControlPort, peer2Port?: ControlPort (set when the peer ' +
+    `is confirmed stored); params: ${INSERT_FAILURE_PARAMS}, ` +
+    'peer1InstanceId?, peer1PortId?, peer2InstanceId?, peer2PortId? ' +
+    '(number, file IDs of a peer that is not confirmed stored); fix ' +
+    'options: RESOLVE',
+  [ISSUE_CODE.INSERT_FAILURE_USE_CASE]: INSERT_FAILURE_DOCS,
 };
 
 const CODE_LIST = Object.entries(ISSUE_CONTEXT_DOCS)

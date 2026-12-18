@@ -30,9 +30,6 @@ type CoreEntityRef = {
  * with all its context; a `LegacyIssue` has no `relatedEntities`, `params`
  * or fix-option `kind`, and its use cases are named by systemId only.
  * Empty `relatedEntities` and `params` are omitted.
- *
- * Extra fields on subtypes such as `ValidationIssue` (`name`,
- * `defaultSeverity`) are not projected.
  */
 export function toApiIssueItem(issue: Issue | LegacyIssue): ApiIssueItem {
   const dto = new ApiIssueItem();

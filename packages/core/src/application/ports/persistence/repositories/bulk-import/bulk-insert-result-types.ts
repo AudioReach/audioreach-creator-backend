@@ -3,22 +3,42 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-/**
- * Represents a single aggregate-level insert failure.
- *
- * - `message`: identifies which SpfModule failed (instanceId + systemId).
- * - `detailMessage`: all child entity failures joined with newlines, with the
- *   aggregate summary appended at the end.
- *
- * Example detailMessage:
- *   "Control Port: Failed to insert\n{...row json...}\nerror: UNIQUE constraint failed\n
- *    CKV: Failed to insert\n{...row json...}\nerror: UNIQUE constraint failed\n
- *    aggregate: {instanceId=42, systemId=100}"
- */
+import type {
+  InsertFailurePart,
+  InsertFailureReason,
+} from '../../../../../domain/validation/insert-failures/insert-failure-reason.js';
+
+// Declared in the domain (the ARC-INSERT-* issue context reads them);
+// re-exported here for the inserters.
+export {
+  INSERT_FAILURE_PART,
+  INSERT_FAILURE_REASON,
+  type InsertFailurePart,
+  type InsertFailureReason,
+} from '../../../../../domain/validation/insert-failures/insert-failure-reason.js';
+
+/** One row of an aggregate that the DB refused. */
+export type InsertRowFailure = {
+  /** The child part that was refused. Absent when the aggregate's own row was refused. */
+  readonly part?: InsertFailurePart;
+  /** Why the DB refused the row. */
+  readonly reason: InsertFailureReason;
+  /** The DB's own error text. Written to the log only, never to an issue. */
+  readonly dbText: string;
+};
+
+/** An aggregate of which the DB refused one or more rows. */
 export type BulkInsertError = {
+  /** The systemId the builder gave the aggregate. */
   readonly systemId: number;
-  readonly message: string;
-  readonly details: string;
+  /**
+   * True when the aggregate's own rows were stored and only child rows were
+   * refused, so the entity is in the DB with some data missing. False when
+   * an own row was refused, so the entity is not in the DB.
+   */
+  readonly parentSaved: boolean;
+  /** Every refused row of the aggregate, own-row failures first. Never empty. */
+  readonly failures: readonly InsertRowFailure[];
 };
 
 export type BulkInsertResult =

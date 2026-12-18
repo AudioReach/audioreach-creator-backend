@@ -49,17 +49,15 @@ export class ContainerPropertyDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: `ContainerPropertyDefinition (propertyId=${BinaryUtils.toHexString(item.naturalId)})`,
         failedRowJson: `(propertyId=${BinaryUtils.toHexString(item.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
     });
 
+    // Every row here is the aggregate's own row.
     return groupRawFailures(
       rawFailures,
-      aggregateById,
-      item =>
-        `ContainerPropertyDefinition (propertyId=${BinaryUtils.toHexString(item.naturalId)})`,
+      new Set(rawFailures.map(f => f.systemId)),
     );
   }
 }

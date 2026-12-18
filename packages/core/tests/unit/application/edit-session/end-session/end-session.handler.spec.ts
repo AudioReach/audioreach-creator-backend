@@ -12,6 +12,7 @@ import {StagedChangesExistException} from '../../../../../src/application/shared
 import type {UnitOfWork} from '../../../../../src/application/ports/persistence/unit-of-work.js';
 import type {ISessionRepository} from '../../../../../src/application/ports/persistence/repositories/session/session.repository.js';
 import type {NaturalIdGenerationPort} from '../../../../../src/application/ports/id-generation/natural-id-generation.port.js';
+import {createMockTransaction} from '../../../../helpers/index.js';
 
 const PROJECT_ID = 'proj-abc-123';
 const SESSION_ID = 7;
@@ -50,12 +51,7 @@ function buildMockUow(
   session = ACTIVE_SESSION,
 ): jest.Mocked<UnitOfWork> {
   return {
-    startTransaction: jest
-      .fn<() => Promise<void>>()
-      .mockResolvedValue(undefined),
-    commit: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    rollback: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    isInTransaction: jest.fn<() => boolean>().mockReturnValue(true),
+    ...createMockTransaction(),
     getBulkImportRepository: jest.fn(),
     getProjectRepository: jest.fn(),
     getValidationPreferencesRepository: jest.fn(),
@@ -65,7 +61,6 @@ function buildMockUow(
       .mockReturnValue(sessionRepo),
     setWriteContext: jest.fn(),
     getWriteContext: jest.fn().mockReturnValue({session, groupId: 'grp-001'}),
-    applyCachedActions: jest.fn(),
   } as unknown as jest.Mocked<UnitOfWork>;
 }
 

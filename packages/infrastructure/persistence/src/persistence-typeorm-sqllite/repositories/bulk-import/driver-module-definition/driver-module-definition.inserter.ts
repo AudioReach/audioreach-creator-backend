@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {BulkInsertResult, DriverModuleDefinition} from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -36,8 +36,6 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
   ): Promise<BulkInsertResult> {
     if (definitions.length === 0) return okBulkInsert();
 
-    const definitionBySystemId = new Map(definitions.map(d => [d.systemId, d]));
-
     const rootStep = await this.insertDriverModuleDefinitions(definitions);
     const activeItems = definitions.filter(
       i => !rootStep.failedEntityIds.has(i.systemId),
@@ -51,12 +49,7 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
       ...paramsResult.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      definitionBySystemId,
-      mod =>
-        `DriverModuleDefinition (moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}, name='${mod.name}')`,
-    );
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertDriverModuleDefinitions(
@@ -82,7 +75,6 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: mod.systemId,
-        entityLabel: 'DriverModuleDefinition',
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -136,7 +128,7 @@ export class DriverModuleDefinitionInserter implements BulkInserter<DriverModule
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'DriverModuleParameterDefinition',
+        part: INSERT_FAILURE_PART.PARAMETER_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, paramId=${BinaryUtils.toHexString(ctx.paramNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

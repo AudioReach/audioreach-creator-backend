@@ -8,9 +8,8 @@ import type {LegacyIssue} from '../../../../shared/issues/index.js';
 /**
  * Result of building entities with issue collection.
  *
- * `issues` is a flat list of base `LegacyIssue`s (ValidationIssue is structurally
- * assignable to LegacyIssue, so validation-shaped entries flow through without
- * translation). Downstream consumers hand this straight to `Result.partial(data, issues)`.
+ * `issues` is a flat list of base `LegacyIssue`s.
+ * Downstream consumers hand this straight to `Result.partial(data, issues)`.
  */
 export interface BuildResult<T> {
   entities: T[];
@@ -21,8 +20,10 @@ export interface BuildResult<T> {
  * Thin `LegacyIssue[]` accumulator used across the upload pipeline.
  *
  * Callers construct concrete Issues via:
- *   - `newInsertFailureIssue(...)` in `domain/validation/insert-failures/` (DATA_LOSS)
- *   - direct object literals for validation rule outputs (ValidationIssue extends LegacyIssue)
+ *   - direct object literals for general build issues
+ *
+ * Upload issues are not collected here: they are issue
+ * facts in `UploadFileOrchestrator.uploadIssueFacts`.
  *
  * `formatForApi()` from the pre-refactor collector is removed — the collector
  * output is consumed by `Result.partial(data, collector.getIssues())` and the API

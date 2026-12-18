@@ -133,7 +133,7 @@ describe('AllExceptionsFilter', () => {
   it('maps the issues of a domain exception to their wire shape', () => {
     const exception = new DomainRuleViolationException([
       {
-        code: 'ARC-INSERT-LINK-001',
+        code: ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
         message: 'Duplicate data link',
         severity: IssueSeverity.Error,
         impactedEntity: {entityType: ENTITY_TYPE.DataLink, systemId: 4001},
@@ -173,7 +173,7 @@ describe('AllExceptionsFilter', () => {
     const body = mockResponse.json.mock.calls[0][0] as {issues: unknown};
     expect(body.issues).toEqual([
       {
-        code: 'ARC-INSERT-LINK-001',
+        code: ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
         message: 'Duplicate data link',
         severity: IssueSeverity.Error,
         impactedEntity: {entityType: ENTITY_TYPE.DataLink, systemId: '4001'},

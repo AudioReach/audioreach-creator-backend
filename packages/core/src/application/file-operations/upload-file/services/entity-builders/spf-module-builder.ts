@@ -20,7 +20,7 @@ import {
 import type {
   AwspSpfModuleDefinition,
   AwspTagDefinition,
-} from 'application/file-operations/shared/awsp-serializers/v1/definitions/index.js';
+} from '../../../shared/awsp-serializers/v1/definitions/index.js';
 import {
   MODULE_PORT_STRATEGIES,
   type ModulePortStrategy,
@@ -40,6 +40,9 @@ import type {ParsedAcdb} from '../../models/parsed-acdb.js';
 import {CalibrationDataBuilder} from './calibration-data-builder.js';
 import {TagDataBuilder} from './tag-data-builder.js';
 import type {TagData} from '../../../../../domain/entities/usecase-data/module/entities/spf-module-tag-data.js';
+import type {IssueFact} from '../../../../../domain/issues/issue-fact.js';
+import {newModuleDefinitionNotFoundIssue} from '../../../../../domain/validation/upload/upload-build-issue.factory.js';
+import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 
 /**
  * Information about active control ports per module instance
@@ -47,6 +50,12 @@ import type {TagData} from '../../../../../domain/entities/usecase-data/module/e
  */
 export interface ActiveControlPortInfo {
   activePortIdsPerModule: Map<number, Set<number>>;
+}
+
+/** What `SpfModuleBuilder.buildSpfModules()` returns. */
+export interface SpfModuleBuildResult extends BuildResult<SpfModule> {
+  /** ARC-MOD-001 facts for module instances whose module definition cannot be found for their processor. */
+  uploadIssueFacts: IssueFact[];
 }
 
 /**
@@ -74,10 +83,10 @@ export class SpfModuleBuilder {
     containerProcessorMap: Map<number, number>,
     activeControlPortInfo: ActiveControlPortInfo,
     parsedAcdb: ParsedAcdb,
-  ): Promise<BuildResult<SpfModule>> {
+  ): Promise<SpfModuleBuildResult> {
     // Input validation
     if (!spfModuleInfos || spfModuleInfos.length === 0) {
-      return {entities: [], issues: []};
+      return {entities: [], issues: [], uploadIssueFacts: []};
     }
 
     this.logger?.logInfo({
@@ -100,7 +109,11 @@ export class SpfModuleBuilder {
 
     // Step 2: Assign system IDs to all successfully built entities
     if (result.entities.length > 0) {
-      await this.assignSystemIds(result.entities, fileSystemId);
+      await this.assignSystemIds(
+        result.entities,
+        fileSystemId,
+        this.definitionNamesByInstanceId(spfModuleInfos, spfModuleDefinitions),
+      );
     }
 
     // Step 3: Attach calibration data if ACDB provided
@@ -148,10 +161,12 @@ export class SpfModuleBuilder {
    *
    * @param spfModules - SPF modules with systemId = 0 (from builder)
    * @param fileSystemId - File system ID to assign
+   * @param definitionNames - Definition name of each module, by instance ID; stored with the module mapping
    */
   private async assignSystemIds(
     spfModules: SpfModule[],
     fileSystemId: number,
+    definitionNames: ReadonlyMap<number, string>,
   ): Promise<void> {
     for (const spfModule of spfModules) {
       // Assign system ID to module
@@ -171,10 +186,16 @@ export class SpfModuleBuilder {
         spfModule.systemId,
       );
 
-      // Store module mapping immediately
+      // Store module mapping immediately, with the identity upload issues use to name it
       this.foreignKeyMapper.addSpfModuleMapping(
         asNaturalId(spfModule.naturalId),
         asSystemId(spfModule.systemId),
+        {
+          alias: spfModule.alias,
+          // A module is only built when its definition is found, so the fallback is not reached
+          definitionName: definitionNames.get(spfModule.naturalId) ?? 'unknown',
+          naturalId: spfModule.naturalId,
+        },
       );
 
       // Store instance-to-definition mapping for parameter resolution
@@ -183,6 +204,30 @@ export class SpfModuleBuilder {
         asSystemId(spfModule.definitionSystemId),
       );
     }
+  }
+
+  /**
+   * Definition name of each module instance, by instance ID, from the AWSP
+   * module definitions. An instance whose definition is not in the file has
+   * no entry; such an instance is not built.
+   */
+  private definitionNamesByInstanceId(
+    spfModuleInfos: SpfModuleInfo[],
+    spfModuleDefinitions: AwspSpfModuleDefinition[],
+  ): Map<number, string> {
+    const nameByDefinitionId = new Map<number, string>(
+      spfModuleDefinitions.map(definition => [definition.id, definition.name]),
+    );
+    const names = new Map<number, string>();
+    for (const moduleInfo of spfModuleInfos) {
+      for (const instance of moduleInfo.spfModules) {
+        const name = nameByDefinitionId.get(instance.moduleId);
+        if (name !== undefined) {
+          names.set(instance.instanceId, name);
+        }
+      }
+    }
+    return names;
   }
 
   /**
@@ -212,6 +257,7 @@ export class SpfModuleBuilder {
       asNaturalId(portNaturalId),
       asSystemId(port.systemId),
       portIoType,
+      port.name,
     );
   }
 
@@ -234,6 +280,7 @@ export class SpfModuleBuilder {
         asNaturalId(port.naturalId),
         asSystemId(port.systemId),
         port.portIoType,
+        port.name,
       );
     }
   }
@@ -259,6 +306,8 @@ export class SpfModuleBuilder {
         asSystemId(moduleSystemId),
         asNaturalId(port.naturalId),
         asSystemId(port.systemId),
+        // ControlPort.name is optional; the port identity uses null for no name
+        port.name ?? null,
       );
     }
   }
@@ -439,9 +488,10 @@ export class SpfModuleBuilder {
     spfModuleDefinitions: AwspSpfModuleDefinition[],
     containerProcessorMap: Map<number, number>,
     activeControlPortInfo: ActiveControlPortInfo,
-  ): BuildResult<SpfModule> {
+  ): SpfModuleBuildResult {
     const spfModules: SpfModule[] = [];
     const issues: LegacyIssue[] = [];
+    const uploadIssueFacts: IssueFact[] = [];
 
     for (const moduleInfo of spfModuleInfos) {
       const result = this.processModuleInfo(
@@ -455,16 +505,21 @@ export class SpfModuleBuilder {
       );
       spfModules.push(...result.modules);
       issues.push(...result.issues);
+      uploadIssueFacts.push(...result.uploadIssueFacts);
     }
 
     return {
       entities: spfModules,
       issues,
+      uploadIssueFacts,
     };
   }
 
   /**
-   * Process all module instances within a module info
+   * Process all module instances within a module info. A module instance
+   * whose module definition cannot be found in the AWSP, or not for the
+   * processor of its container, adds one ARC-MOD-001 fact and is skipped.
+   * Other conversion errors add an ERR_2004 general issue.
    */
   private processModuleInfo(
     moduleInfo: SpfModuleInfo,
@@ -477,9 +532,11 @@ export class SpfModuleBuilder {
   ): {
     modules: SpfModule[];
     issues: LegacyIssue[];
+    uploadIssueFacts: IssueFact[];
   } {
     const modules: SpfModule[] = [];
     const issues: LegacyIssue[] = [];
+    const uploadIssueFacts: IssueFact[] = [];
 
     for (const moduleInstance of moduleInfo.spfModules) {
       try {
@@ -490,6 +547,31 @@ export class SpfModuleBuilder {
         const moduleDefinition = spfModuleDefinitions.find(
           def => def.id === moduleInstance.moduleId,
         );
+
+        // ARC-MOD-001: the definition must be in the AWSP and mapped for the
+        // container's processor. Definitions are grouped by processor, so
+        // without one the definition cannot be looked up; that case keeps the
+        // ERR_2004 path below.
+        const processorId = containerProcessorMap.get(moduleInfo.containerId);
+        if (
+          processorId !== undefined &&
+          (!moduleDefinition ||
+            !this.foreignKeyMapper.getModuleDefinitionSystemId(
+              asNaturalId(processorId),
+              asNaturalId(moduleInstance.moduleId),
+            ))
+        ) {
+          uploadIssueFacts.push(
+            newModuleDefinitionNotFoundIssue(moduleInstance, processorId),
+          );
+          this.logger?.logWarn({
+            eventName: 'spf_module_definition_not_found',
+            description: `Module instance ${BinaryUtils.toHexString(moduleInstance.instanceId)} not loaded: module definition ${BinaryUtils.toHexString(moduleInstance.moduleId)} not found for processor ${BinaryUtils.toHexString(processorId)}`,
+            component: 'SpfModuleBuilder',
+            tag: 'spf-module-building',
+          });
+          continue;
+        }
 
         if (!moduleDefinition) {
           throw new Error(
@@ -526,7 +608,7 @@ export class SpfModuleBuilder {
       }
     }
 
-    return {modules, issues};
+    return {modules, issues, uploadIssueFacts};
   }
 
   private logConversionError(instanceId: number, error: unknown): void {

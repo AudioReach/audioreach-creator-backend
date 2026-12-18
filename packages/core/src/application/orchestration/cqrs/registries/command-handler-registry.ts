@@ -162,6 +162,8 @@ import {AddTkvParametersCommand} from '../../../usecase-designer/spf-module/add-
 import {AddTkvParametersHandler} from '../../../usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.handler.js';
 import {RemoveTkvParametersCommand} from '../../../usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.command.js';
 import {RemoveTkvParametersHandler} from '../../../usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.handler.js';
+import {FixUploadIssueCommand} from '../../../validation/upload-fix/fix-upload-issue.command.js';
+import {FixUploadIssueHandler} from '../../../validation/upload-fix/fix-upload-issue.handler.js';
 
 export interface CommandHandlerDependencies {
   uow: UnitOfWork;
@@ -446,6 +448,16 @@ export class CommandHandlerRegistry {
     });
     this.commandHandlerFactories.set(RemoveTkvParametersCommand, {
       create: deps => new RemoveTkvParametersHandler(deps.uow),
+    });
+
+    this.commandHandlerFactories.set(FixUploadIssueCommand, {
+      create: deps =>
+        new FixUploadIssueHandler(
+          deps.uow,
+          deps.idGeneration,
+          deps.naturalIdGeneration,
+          deps.logger,
+        ),
     });
   }
 }

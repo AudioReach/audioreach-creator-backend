@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {INSERT_FAILURE_REASON} from '@arc/core';
 import type {DataSource, EntityManager} from 'typeorm';
 import {ModuleManagerData} from '@arc/core';
 import {
@@ -122,7 +123,7 @@ describe('ModuleManagerDataInserter', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n')}`,
+        `Expected ok=true but got:\n${result.errors.map(e => JSON.stringify(e)).join('\n')}`,
       );
     }
 
@@ -155,8 +156,10 @@ describe('ModuleManagerDataInserter', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
     expect(result.errors).toHaveLength(1);
-    expect(result.errors[0].message).toContain('ModuleManagerData');
-    expect(result.errors[0].message).toContain('moduleId');
+    expect(result.errors[0].systemId).toBe(data.systemId);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      reason: INSERT_FAILURE_REASON.DUPLICATE,
+    });
   });
 
   // ── Test 4: failure isolation (sibling entities survive) ─────────────────

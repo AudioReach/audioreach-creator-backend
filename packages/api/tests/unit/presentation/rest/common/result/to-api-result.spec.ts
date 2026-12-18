@@ -4,7 +4,7 @@
  */
 
 import type {LegacyIssue, Result} from '@arc/core';
-import {IssueSeverity, RESULT_KIND} from '@arc/core';
+import {ISSUE_CODE, IssueSeverity, RESULT_KIND} from '@arc/core';
 import {toApiResult} from '../../../../../../src/presentation/rest/common/result/to-api-result.js';
 
 describe('toApiResult', () => {
@@ -19,7 +19,7 @@ describe('toApiResult', () => {
 
   it("projects an 'ok' result with WARNING issues to {data, issues[]}", () => {
     const warning: LegacyIssue = {
-      code: 'ARC-INSERT-MOD-002',
+      code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
       message: 'Module dropped',
       severity: IssueSeverity.Warning,
     };
@@ -32,7 +32,7 @@ describe('toApiResult', () => {
     expect(api.data).toBe(7);
     expect(api.issues).toBeDefined();
     expect(api.issues).toHaveLength(1);
-    expect(api.issues![0].code).toBe('ARC-INSERT-MOD-002');
+    expect(api.issues![0].code).toBe(ISSUE_CODE.INSERT_FAILURE_SPF_MODULE);
     expect(api.issues![0].severity).toBe(IssueSeverity.Warning);
   });
 

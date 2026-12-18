@@ -9,7 +9,7 @@ import type {
   IdGenerationPort,
   VcpmModuleDefinition,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import {
   BatchInserter,
   type InsertRow,
@@ -40,8 +40,6 @@ export class VcpmModuleDefinitionInserter {
   async insert(items: VcpmModuleDefinition[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const moduleBySystemId = new Map(items.map(m => [m.systemId, m]));
-
     const rootStep = await this.insertVcpmModuleDefinitions(items);
     const activeItems = items.filter(
       i => !rootStep.failedEntityIds.has(i.systemId),
@@ -58,12 +56,7 @@ export class VcpmModuleDefinitionInserter {
       ...attrsResult.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      moduleBySystemId,
-      mod =>
-        `VcpmModuleDefinition (moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}, name='${mod.name}')`,
-    );
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertVcpmModuleDefinitions(
@@ -91,7 +84,6 @@ export class VcpmModuleDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: mod.systemId,
-        entityLabel: 'VcpmModuleDefinition',
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(mod.naturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -153,7 +145,7 @@ export class VcpmModuleDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'VcpmModuleParameterDefinition',
+        part: INSERT_FAILURE_PART.PARAMETER_DEFINITION,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, paramId=${BinaryUtils.toHexString(ctx.paramNaturalId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -202,7 +194,7 @@ export class VcpmModuleDefinitionInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.mod.systemId,
-        entityLabel: 'VcpmModuleAttribute',
+        part: INSERT_FAILURE_PART.MODULE_ATTRIBUTE,
         failedRowJson: `(moduleDefinitionId=${BinaryUtils.toHexString(ctx.mod.naturalId)}, attrName='${ctx.attrName}') Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

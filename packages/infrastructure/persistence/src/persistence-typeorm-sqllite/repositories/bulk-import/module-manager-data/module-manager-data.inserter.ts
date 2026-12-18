@@ -24,15 +24,9 @@ export class ModuleManagerDataInserter {
   async insert(items: readonly ModuleManagerData[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(items.map(i => [i.systemId, i]));
     const step = await this.insertModuleManagerData(items);
 
-    return groupRawFailures(
-      step.rawFailures,
-      bySystemId,
-      item =>
-        `ModuleManagerData (moduleId=${BinaryUtils.toHexString(item.moduleDefinitionSystemId)})`,
-    );
+    return groupRawFailures(step.rawFailures, step.failedEntityIds);
   }
 
   private async insertModuleManagerData(
@@ -60,7 +54,6 @@ export class ModuleManagerDataInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'ModuleManagerData',
         failedRowJson: `(moduleId=${BinaryUtils.toHexString(item.moduleDefinitionSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

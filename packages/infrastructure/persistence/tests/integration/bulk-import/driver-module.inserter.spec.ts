@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+import {INSERT_FAILURE_PART, INSERT_FAILURE_REASON} from '@arc/core';
 import type {DataSource, EntityManager} from 'typeorm';
 import type {IdGenerationPort} from '@arc/core';
 import {
@@ -214,7 +215,7 @@ describe('DriverModuleInserter', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n')}`,
+        `Expected ok=true but got:\n${result.errors.map(e => JSON.stringify(e)).join('\n')}`,
       );
     }
 
@@ -366,8 +367,11 @@ describe('DriverModuleInserter', () => {
     );
     expect(dkvRows).toHaveLength(0);
 
-    // Verify error details mention DKV Values
-    expect(result.errors[0].details).toContain('DKV Values');
+    // Verify the failure names the DKV part
+    expect(result.errors[0].failures[0]).toMatchObject({
+      part: INSERT_FAILURE_PART.DKV,
+      reason: INSERT_FAILURE_REASON.MISSING_REFERENCE,
+    });
   });
 
   it('inserts more than 1000 DKV value links without exceeding SQLite expression depth', async () => {
@@ -407,8 +411,10 @@ describe('DriverModuleInserter', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
 
-    // Verify error details mention DKV Parameter
-    expect(result.errors[0].details).toContain('DKV Parameter');
+    // Verify the failure names the DKV data part
+    expect(result.errors[0].failures[0].part).toBe(
+      INSERT_FAILURE_PART.DKV_DATA,
+    );
   });
 
   // ── Test 7: sibling isolation ─────────────────────────────────────────────
@@ -474,7 +480,7 @@ describe('DriverModuleInserter', () => {
 
     if (!result.ok) {
       throw new Error(
-        `Expected ok=true but got:\n${result.errors.map(e => `${e.message}\n${e.details}`).join('\n')}`,
+        `Expected ok=true but got:\n${result.errors.map(e => JSON.stringify(e)).join('\n')}`,
       );
     }
 
@@ -531,10 +537,12 @@ describe('DriverModuleInserter', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected failure');
 
-    // Verify error message contains definitionSystemId in hex format
-    expect(result.errors[0].message).toContain('DriverModule');
-    expect(result.errors[0].message).toContain('definitionSystemId');
-    expect(result.errors[0].message).toContain('0x'); // Hex format from BinaryUtils.toHexString
+    // The driver module's own row is refused first: no part
+    expect(result.errors[0].systemId).toBe(module.systemId);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      reason: INSERT_FAILURE_REASON.DUPLICATE,
+    });
+    expect(result.errors[0].failures[0].part).toBeUndefined();
   });
 
   // ── Test 10: partial DKV failure isolation ────────────────────────────────

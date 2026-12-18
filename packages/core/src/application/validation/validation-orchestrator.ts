@@ -4,8 +4,11 @@
  */
 
 import type {IssueFact} from '../../domain/issues/issue-fact.js';
-import type {ValidationIssue} from '../../domain/validation/issue.js';
-import type {ValidationRuleGroup} from '../../domain/validation/validation-rule.js';
+import type {Issue} from '../issues/issue.js';
+import {
+  VALIDATION_RULE_GROUP,
+  type ValidationRuleGroup,
+} from '../../domain/validation/validation-rule.js';
 import type {ValidationContextBuilder} from './validation-context-builder.js';
 import type {ValidationEngine} from './validation-engine.js';
 
@@ -17,10 +20,10 @@ export interface ValidationRun {
    */
   readonly facts: IssueFact[];
   /**
-   * DATA_LOSS issues stored at upload. They already have their text and are
-   * added to the report unchanged (design §3.2 step 6).
+   * The stored upload issues from `files.upload_issues`, already rendered at
+   * upload. Added to the report unchanged.
    */
-  readonly storedIssues: ValidationIssue[];
+  readonly storedIssues: Issue[];
 }
 
 /**
@@ -30,7 +33,9 @@ export interface ValidationRun {
  *   1. Collect the required entity types of the group's rules
  *   2. Build the FileValidationContext, loading only those tables
  *   3–4. Run the engine: rule facts after preferences
- *   6. Load the stored DATA_LOSS issues from files.data_loss_issues
+ *   6. Load the stored upload issues from files.upload_issues
+ *
+ * For UPLOAD_FILE, steps 1–4 are skipped and only the stored upload issues are returned.
  *
  * Step 5, rendering, is done by the caller, which also builds the
  * ValidationReport.
@@ -45,16 +50,21 @@ export class ValidationOrchestrator {
     fileSystemId: number,
     group: ValidationRuleGroup,
   ): Promise<ValidationRun> {
+    // Every run returns the stored upload issues, already rendered at upload.
+    const storedIssues =
+      await this.contextBuilder.queryRepo.findStoredUploadIssues(fileSystemId);
+
+    // UPLOAD_FILE runs no rules.
+    if (group === VALIDATION_RULE_GROUP.UploadFile) {
+      return {facts: [], storedIssues};
+    }
+
     const requiredEntityTypes = this.engine.getRequiredEntityTypes(group);
     const context = await this.contextBuilder.fromDb(
       fileSystemId,
       requiredEntityTypes,
     );
     const facts = this.engine.run(context, group);
-    const storedIssues =
-      await this.contextBuilder.queryRepo.findStoredDataLossIssues(
-        fileSystemId,
-      );
     return {facts, storedIssues};
   }
 }

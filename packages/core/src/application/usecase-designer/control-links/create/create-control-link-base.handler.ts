@@ -20,6 +20,7 @@ import {NodeType} from '../../../../domain/entities/usecase-data/node/node.js';
 import {mapControlLink} from '../../usecase/dto/component-collection-dto.js';
 import {ControlPort} from '../../../../domain/entities/usecase-data/node/entities/control-port.js';
 import type {SegmentDescriptor} from '../../../../domain/services/subsystem-data-links/subsystem-boundary-path.service.js';
+import {withTransaction} from '../../../shared/transaction/with-transaction.js';
 
 async function buildControlTraversalEntities(
   segments: SegmentDescriptor[],
@@ -291,16 +292,7 @@ export abstract class ControlLinkCreationHandler<
   protected async execute(
     command: ControlLinkCreationCommand,
   ): Promise<TResult> {
-    await this.uow.startTransaction();
-    try {
-      const result = await this.create(command);
-      await this.uow.applyCachedActions();
-      await this.uow.commit();
-      return result;
-    } catch (error) {
-      if (this.uow.isInTransaction()) await this.uow.rollback();
-      throw error;
-    }
+    return withTransaction(this.uow, () => this.create(command));
   }
 
   private async create(command: ControlLinkCreationCommand): Promise<TResult> {

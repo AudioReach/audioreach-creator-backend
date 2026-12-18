@@ -11,7 +11,13 @@ import {
   beforeEach,
 } from '@jest/globals';
 import type {DataSource, EntityManager} from 'typeorm';
-import {Subsystem, type IdGenerationPort} from '@arc/core';
+import {
+  ControlPort,
+  INSERT_FAILURE_PART,
+  INSERT_FAILURE_REASON,
+  Subsystem,
+  type IdGenerationPort,
+} from '@arc/core';
 import {
   setupIntegrationTest,
   teardownIntegrationTest,
@@ -90,6 +96,46 @@ describe('SubsystemInserter', () => {
       reserveBlock: async () => nextGeneratedId,
       persistLastUsedId: async () => undefined,
     };
+  });
+
+  it('reports the refused subsystem row first when a control port was refused too', async () => {
+    const port = (naturalId: number): ControlPort =>
+      new ControlPort({
+        systemId: 2101,
+        naturalId,
+        isStatic: false,
+        nodeSystemId: 210,
+        intentSystemIds: [],
+      });
+    // The second port reuses the first one's systemId, so the DB refuses
+    // it; the subsystem has no name, so the DB refuses the subsystem row.
+    const s = new Subsystem({
+      systemId: 210,
+      fileSystemId: FILE_ID,
+      parentSystemId: null,
+      name: null as unknown as string,
+      naturalId: 0xf0100010,
+      filteredKeySystemIds: [],
+      dataPorts: [],
+      controlPorts: [port(1), port(2)],
+    });
+    const inserter = new SubsystemInserter(manager, idGeneration);
+
+    const result = await inserter.insert([s]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].parentSaved).toBe(false);
+    expect(result.errors[0].failures).toHaveLength(2);
+    expect(result.errors[0].failures[0]).toMatchObject({
+      reason: INSERT_FAILURE_REASON.INVALID_VALUE,
+    });
+    expect(result.errors[0].failures[0].part).toBeUndefined();
+    expect(result.errors[0].failures[1]).toMatchObject({
+      part: INSERT_FAILURE_PART.CONTROL_PORT,
+      reason: INSERT_FAILURE_REASON.DUPLICATE,
+    });
   });
 
   it('should insert a subsystem with real name and subsystemId', async () => {

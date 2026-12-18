@@ -22,18 +22,20 @@ import {
 import type {ValidationReport} from '../../../domain/validation/validation-report.js';
 import type {LegacyIssue} from '../../../shared/issues/index.js';
 import {RESULT_KIND} from '../../shared/result/result.js';
+import type {Issue} from '../../issues/issue.js';
+import {IssueRenderer} from '../../issues/issue-renderer.js';
+import {IssueCategory} from '../../../shared/issues/severity.js';
 
 export type UploadFileResult = {
   projectId: string;
   projectName: string;
   projectDescription: string;
-  issues?: readonly LegacyIssue[];
+  /** General build issues followed by the rendered upload issues. */
+  issues?: readonly (LegacyIssue | Issue)[];
   openStatus: FileOpenStatus;
   /**
-   * Null for now — domain validation via fromEntities() will be added
-   * when UploadOrchestrator exposes parsed entities.
-   * DATA_LOSS issues are stored in the files table and surfaced via
-   * POST /validate (which merges stored DATA_LOSS issues with live engine issues).
+   * Null for now. The upload issues are stored in `files.upload_issues` and
+   * added to every POST /validate report.
    */
   validationReport: ValidationReport | null;
 };
@@ -91,7 +93,7 @@ export class UploadFileHandler implements CommandHandler<
         }),
         isTarget: true,
         openStatus: FILE_OPEN_STATUS.Loading,
-        dataLossIssues: [],
+        uploadIssues: [],
       });
 
     if (createResult.kind === RESULT_KIND.Fail) {
@@ -137,20 +139,21 @@ export class UploadFileHandler implements CommandHandler<
       throw new Error(`Upload failed unexpectedly: ${originalMessage}`);
     }
 
-    // ========== PHASE 3: Persist file status and header metadata ==========
-    const finalStatus: FileOpenStatus =
-      uploadResult.dataLossIssues.length > 0
-        ? FILE_OPEN_STATUS.PendingDataLossAck
-        : FILE_OPEN_STATUS.Ready;
+    // ========== PHASE 3: Store the upload issues and persist file metadata ==========
+    // Render every upload issue fact once, with no DB reads.
+    const storedUploadIssues: Issue[] = IssueRenderer.renderWithoutReads(
+      uploadResult.uploadIssueFacts,
+    );
+    const finalStatus: FileOpenStatus = storedUploadIssues.some(
+      issue => issue.category === IssueCategory.DataLoss,
+    )
+      ? FILE_OPEN_STATUS.PendingDataLossAck
+      : FILE_OPEN_STATUS.Ready;
 
     try {
       await this.uow
         .getProjectRepository()
-        .updateFileStatus(
-          fileSystemId,
-          finalStatus,
-          uploadResult.dataLossIssues,
-        );
+        .updateFileStatus(fileSystemId, finalStatus, storedUploadIssues);
 
       // Persist ACDB header metadata if available
       if (uploadResult.headerData) {
@@ -179,21 +182,9 @@ export class UploadFileHandler implements CommandHandler<
       );
     }
 
-    const dataLossResultIssues: LegacyIssue[] = uploadResult.dataLossIssues.map(
-      issue => ({
-        code: issue.code,
-        message: issue.message,
-        severity: issue.severity,
-        category: issue.category,
-        impactedEntity: issue.impactedEntity,
-        impactedUsecases: issue.impactedUsecases,
-        fixOptions: issue.fixOptions,
-      }),
-    );
-
-    const allIssues: LegacyIssue[] = [
+    const allIssues: (LegacyIssue | Issue)[] = [
       ...(uploadResult.issues ?? []),
-      ...dataLossResultIssues,
+      ...storedUploadIssues,
     ];
 
     return {

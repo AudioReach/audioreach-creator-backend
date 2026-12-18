@@ -12,6 +12,7 @@ import type {SessionResult} from '../session-types.js';
 import {ResourceNotFoundException} from '../../shared/exceptions/resource-not-found.exception.js';
 import {InvalidOperationException} from '../../shared/exceptions/invalid-operation.exception.js';
 import type {NaturalIdGenerationPort} from '../../ports/id-generation/natural-id-generation.port.js';
+import {withTransaction} from '../../shared/transaction/with-transaction.js';
 
 /**
  * Handles StartSessionCommand — Case 3 (requiresSession = false).
@@ -34,63 +35,60 @@ export class StartSessionHandler implements CommandHandler<
   ) {}
 
   async handle(cmd: StartSessionCommand): Promise<Result<SessionResult>> {
-    await this.uow.startTransaction();
     let initializedFileSystemId: number | undefined;
     try {
-      const sessionRepo = this.uow.getSessionRepository();
+      return await withTransaction(this.uow, async () => {
+        const sessionRepo = this.uow.getSessionRepository();
 
-      // READONLY is not a startable mode — it is the implicit state when no session is active.
-      if ((cmd.mode as string) === 'READONLY') {
-        throw new InvalidOperationException(
-          'READONLY is not a startable mode. It is the implicit state when no session is active.',
+        // READONLY is not a startable mode — it is the implicit state when no session is active.
+        if ((cmd.mode as string) === 'READONLY') {
+          throw new InvalidOperationException(
+            'READONLY is not a startable mode. It is the implicit state when no session is active.',
+          );
+        }
+
+        const fileSystemId = await sessionRepo.findFileSystemIdByProjectId(
+          cmd.projectId,
         );
-      }
+        if (fileSystemId === null) {
+          throw new ResourceNotFoundException(
+            `Project '${cmd.projectId}' not found or has no associated file.`,
+          );
+        }
 
-      const fileSystemId = await sessionRepo.findFileSystemIdByProjectId(
-        cmd.projectId,
-      );
-      if (fileSystemId === null) {
-        throw new ResourceNotFoundException(
-          `Project '${cmd.projectId}' not found or has no associated file.`,
-        );
-      }
+        const existing =
+          await sessionRepo.findActiveSessionByFileSystemId(fileSystemId);
+        if (existing !== null) {
+          throw new InvalidOperationException(
+            `An active session already exists for project ${cmd.projectId} (sessionId ${existing.sessionId}, mode ${existing.mode}). End it before starting a new one.`,
+            {
+              existingSessionSystemId: existing.sessionId,
+              existingMode: existing.mode,
+            },
+          );
+        }
 
-      const existing =
-        await sessionRepo.findActiveSessionByFileSystemId(fileSystemId);
-      if (existing !== null) {
-        throw new InvalidOperationException(
-          `An active session already exists for project ${cmd.projectId} (sessionId ${existing.sessionId}, mode ${existing.mode}). End it before starting a new one.`,
-          {
-            existingSessionSystemId: existing.sessionId,
-            existingMode: existing.mode,
-          },
-        );
-      }
+        // Hydrate before the session becomes usable so allocations start from
+        // the database ground truth for this file.
+        await this.naturalIdGeneration.initialize(fileSystemId);
+        initializedFileSystemId = fileSystemId;
 
-      // Hydrate before the session becomes usable so allocations start from
-      // the database ground truth for this file.
-      await this.naturalIdGeneration.initialize(fileSystemId);
-      initializedFileSystemId = fileSystemId;
+        const sessionId = await sessionRepo.createSession({
+          fileSystemId,
+          sessionMode: cmd.mode,
+          userId: cmd.userId ?? null,
+        });
 
-      const sessionId = await sessionRepo.createSession({
-        fileSystemId,
-        sessionMode: cmd.mode,
-        userId: cmd.userId ?? null,
-      });
-
-      await this.uow.commit();
-      return ResultFactory.ok<SessionResult>({
-        sessionId,
-        projectId: cmd.projectId,
-        sessionMode: cmd.mode,
-        summary: 'Session started.',
+        return ResultFactory.ok<SessionResult>({
+          sessionId,
+          projectId: cmd.projectId,
+          sessionMode: cmd.mode,
+          summary: 'Session started.',
+        });
       });
     } catch (error) {
       if (initializedFileSystemId !== undefined) {
         this.naturalIdGeneration.clear(initializedFileSystemId);
-      }
-      if (this.uow.isInTransaction()) {
-        await this.uow.rollback();
       }
       throw error;
     }

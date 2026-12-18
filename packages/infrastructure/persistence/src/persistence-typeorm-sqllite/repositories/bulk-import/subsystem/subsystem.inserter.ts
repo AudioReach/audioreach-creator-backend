@@ -11,7 +11,7 @@ import type {
   IdGenerationPort,
   Subsystem,
 } from '@arc/core';
-import {okBulkInsert} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -47,8 +47,6 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
   public async insert(subsystems: Subsystem[]): Promise<BulkInsertResult> {
     if (subsystems.length === 0) return okBulkInsert();
 
-    const subsystemBySystemId = new Map(subsystems.map(s => [s.systemId, s]));
-
     const nodeStep = await this.insertNodes(subsystems);
     const activeSubsystems = subsystems.filter(
       s => !nodeStep.failedEntityIds.has(s.systemId),
@@ -67,18 +65,19 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       subsystemsStep.failedEntityIds,
     );
 
+    // The subsystem's own rows (node, subsystem) come first, so that the
+    // first failure of a refused subsystem is its own row.
     const allRawFailures: RawFailure[] = [
       ...nodeStep.rawFailures,
+      ...subsystemsStep.rawFailures,
       ...dataPortsStep.rawFailures,
       ...controlPortsStep.rawFailures,
-      ...subsystemsStep.rawFailures,
       ...filteredKeysStep.rawFailures,
     ];
 
     return groupRawFailures(
       allRawFailures,
-      subsystemBySystemId,
-      s => `some or all data belonging to Subsystem {systemId=${s.systemId}}`,
+      new Set([...nodeStep.failedEntityIds, ...subsystemsStep.failedEntityIds]),
     );
   }
 
@@ -103,7 +102,6 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: subsystem.systemId,
-        entityLabel: 'Subsystem-Node',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -151,7 +149,7 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subsystem.systemId,
-        entityLabel: 'Data Port',
+        part: INSERT_FAILURE_PART.DATA_PORT,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -202,7 +200,7 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: ctx.subsystem.systemId,
-        entityLabel: 'Control Port',
+        part: INSERT_FAILURE_PART.CONTROL_PORT,
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -236,7 +234,6 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
       const failedRow = rows.find(r => r.systemId === error.systemId);
       return {
         systemId: subsystem.systemId,
-        entityLabel: 'Subsystem',
         failedRowJson: JSON.stringify(failedRow),
         dbError: error.message,
       };
@@ -292,7 +289,7 @@ export class SubsystemInserter implements BulkInserter<Subsystem> {
         failedEntityIds.add(subsystem.systemId);
         rawFailures.push({
           systemId: subsystem.systemId,
-          entityLabel: 'SubsystemFilteredKey',
+          part: INSERT_FAILURE_PART.FILTERED_KEY,
           failedRowJson: JSON.stringify(row),
           dbError: error instanceof Error ? error.message : String(error),
         });

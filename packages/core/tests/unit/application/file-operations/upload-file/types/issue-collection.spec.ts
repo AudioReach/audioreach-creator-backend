@@ -4,6 +4,7 @@
  */
 
 import {IssueCollector} from '../../../../../../src/application/file-operations/upload-file/types/issue-collection.js';
+import {ISSUE_CODE} from '../../../../../../src/shared/issues/operational-codes.js';
 import type {LegacyIssue} from '../../../../../../src/shared/issues/index.js';
 import {IssueSeverity} from '../../../../../../src/shared/issues/index.js';
 import {ENTITY_TYPE} from '../../../../../../src/shared/entity-type.js';
@@ -16,14 +17,14 @@ describe('IssueCollector', () => {
   });
 
   const errorIssue: LegacyIssue = {
-    code: 'ARC-INSERT-MOD-001',
+    code: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
     message: 'Module insert failed',
     severity: IssueSeverity.Error,
     impactedEntity: {entityType: ENTITY_TYPE.SpfModule, systemId: 1},
   };
 
   const warningIssue: LegacyIssue = {
-    code: 'ARC-INSERT-LINK-001',
+    code: ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
     message: 'Data link duplicate',
     severity: IssueSeverity.Warning,
     impactedEntity: {entityType: ENTITY_TYPE.DataLink, systemId: 2},

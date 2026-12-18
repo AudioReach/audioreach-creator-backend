@@ -16,8 +16,8 @@ import type {LegacyFixOption} from './fix-option.js';
  * (logging design §8.3, §13.1).
  *
  * Operational failures populate {code, message, severity} at minimum.
- * Domain validation issues (ValidationIssue extends LegacyIssue) additionally
- * populate category, impactedEntity, impactedUsecases, and fixOptions.
+ * Domain validation issues additionally populate category, impactedEntity,
+ * impactedUsecases, and fixOptions.
  *
  * Design §2.5, FR-4.1.
  */

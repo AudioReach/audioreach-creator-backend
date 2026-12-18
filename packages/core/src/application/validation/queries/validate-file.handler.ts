@@ -17,10 +17,10 @@ import {ZeroCkvMixRule} from '../../../domain/validation/rules/module/zero-ckv-m
 import {ContainerPropertyParseRule} from '../../../domain/validation/rules/container/container-property-parse.rule.js';
 import {containerPayloadParses} from '../container-payload-parses.js';
 import {MissingContainerPropertyRule} from '../../../domain/validation/rules/container/missing-container-property.rule.js';
+import {DanglingLinkSameGkvRule} from '../../../domain/validation/rules/link/dangling-link-same-gkv.rule.js';
 import {VALIDATION_RULE_GROUP} from '../../../domain/validation/validation-rule.js';
 import {IssueRenderer} from '../../issues/issue-renderer.js';
 import type {Issue} from '../../issues/issue.js';
-import type {ValidationIssue} from '../../../domain/validation/issue.js';
 import {ValidationReport} from '../../../domain/validation/validation-report.js';
 
 /**
@@ -52,6 +52,7 @@ export class ValidateFileQueryHandler implements QueryHandler<
       new ZeroCkvMixRule(),
       new ContainerPropertyParseRule(containerPayloadParses),
       new MissingContainerPropertyRule(),
+      new DanglingLinkSameGkvRule(),
     ]);
     const contextBuilder = new ValidationContextBuilder(
       this.queryServices.validationQueryService,
@@ -65,7 +66,7 @@ export class ValidateFileQueryHandler implements QueryHandler<
       fileId,
     ).render(run.facts);
     // Step 6: add the stored upload issues, which already have text.
-    const report = new ValidationReport<Issue | ValidationIssue>([
+    const report = new ValidationReport<Issue>([
       ...ruleIssues,
       ...run.storedIssues,
     ]);

@@ -4,122 +4,60 @@
  */
 
 import {ENTITY_TYPE, type EntityType} from '../../../shared/entity-type.js';
+import {ISSUE_CODE} from '../../../shared/issues/operational-codes.js';
+import type {IssueFactCode} from '../../issues/issue-context-map.js';
 
 /**
- * Catalog of named insert-failure templates.
+ * The ARC-INSERT-* code of each entity type the upload inserts.
  *
- * Every entry maps a symbolic type to a stable `code` (grep-able as `ARC-INSERT-*`),
- * a human-readable rule `name` (surfaced in DATA_LOSS acknowledgment UI), and the
- * `entityType` the failure impacts. All entries produce WARNING-severity DATA_LOSS
- * ValidationIssues via `newInsertFailureIssue()`.
- *
- * Extend this catalog rather than fabricating one-off issue literals in bulk-inserters.
+ * Each code is declared like every other issue code (`ISSUE_CODE`, its
+ * `IssueContextMap` row, its templates); this catalog only says which code
+ * a refused row of each entity type gets. `insertFailureFact()` reads it.
  */
 export const INSERT_FAILURE = {
   // Definition-layer entities (AWSP)
-  KeyDefinitionInsertFailed: {
-    code: 'ARC-INSERT-KEYDEF-001',
-    name: 'Key Definition Insert Failed',
-    entityType: ENTITY_TYPE.KeyDefinition,
-  },
-  TagDefinitionInsertFailed: {
-    code: 'ARC-INSERT-TAGDEF-001',
-    name: 'Tag Definition Insert Failed',
-    entityType: ENTITY_TYPE.TagDefinition,
-  },
-  ProcessorDefinitionInsertFailed: {
-    code: 'ARC-INSERT-PROCDEF-001',
-    name: 'Processor Definition Insert Failed',
-    entityType: ENTITY_TYPE.ProcessorDefinition,
-  },
-  ContainerTypeInsertFailed: {
-    code: 'ARC-INSERT-CTYPE-001',
-    name: 'Container Type Insert Failed',
-    entityType: ENTITY_TYPE.ContainerType,
-  },
-  SpfModuleDefinitionInsertFailed: {
-    code: 'ARC-INSERT-MODDEF-001',
-    name: 'SPF Module Definition Insert Failed',
-    entityType: ENTITY_TYPE.SpfModuleDefinition,
-  },
-  DriverModuleDefinitionInsertFailed: {
-    code: 'ARC-INSERT-DRVDEF-001',
-    name: 'Driver Module Definition Insert Failed',
-    entityType: ENTITY_TYPE.DriverModuleDefinition,
-  },
-  VcpmModuleDefinitionInsertFailed: {
-    code: 'ARC-INSERT-VCPMDEF-001',
-    name: 'VCPM Module Definition Insert Failed',
-    entityType: ENTITY_TYPE.VcpmModuleDefinition,
-  },
-  SubgraphPropertyDefinitionInsertFailed: {
-    code: 'ARC-INSERT-SGPROP-001',
-    name: 'Subgraph Property Definition Insert Failed',
-    entityType: ENTITY_TYPE.SubgraphPropertyDefinition,
-  },
-  ContainerPropertyDefinitionInsertFailed: {
-    code: 'ARC-INSERT-CPROP-001',
-    name: 'Container Property Definition Insert Failed',
-    entityType: ENTITY_TYPE.ContainerPropertyDefinition,
-  },
-  DriverPropertyDefinitionInsertFailed: {
-    code: 'ARC-INSERT-DRVPROP-001',
-    name: 'Driver Property Definition Insert Failed',
-    entityType: ENTITY_TYPE.DriverPropertyDefinition,
-  },
-  ModuleManagerDataInsertFailed: {
-    code: 'ARC-INSERT-MMGR-001',
-    name: 'Module Manager Data Insert Failed',
-    entityType: ENTITY_TYPE.ModuleManagerData,
-  },
+  [ENTITY_TYPE.KeyDefinition]: ISSUE_CODE.INSERT_FAILURE_KEY_DEFINITION,
+  [ENTITY_TYPE.TagDefinition]: ISSUE_CODE.INSERT_FAILURE_TAG_DEFINITION,
+  [ENTITY_TYPE.ProcessorDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_PROCESSOR_DEFINITION,
+  [ENTITY_TYPE.ContainerType]: ISSUE_CODE.INSERT_FAILURE_CONTAINER_TYPE,
+  [ENTITY_TYPE.SpfModuleDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_SPF_MODULE_DEFINITION,
+  [ENTITY_TYPE.DriverModuleDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE_DEFINITION,
+  [ENTITY_TYPE.VcpmModuleDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_VCPM_MODULE_DEFINITION,
+  [ENTITY_TYPE.SubgraphPropertyDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_SUBGRAPH_PROPERTY_DEFINITION,
+  [ENTITY_TYPE.ContainerPropertyDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_CONTAINER_PROPERTY_DEFINITION,
+  [ENTITY_TYPE.DriverPropertyDefinition]:
+    ISSUE_CODE.INSERT_FAILURE_DRIVER_PROPERTY_DEFINITION,
+  [ENTITY_TYPE.ModuleManagerData]:
+    ISSUE_CODE.INSERT_FAILURE_MODULE_MANAGER_DATA,
   // Graph entities (ACDB)
-  SubgraphInsertFailed: {
-    code: 'ARC-INSERT-SG-001',
-    name: 'Subgraph Insert Failed',
-    entityType: ENTITY_TYPE.Subgraph,
-  },
-  ContainerInsertFailed: {
-    code: 'ARC-INSERT-CTR-001',
-    name: 'Container Insert Failed',
-    entityType: ENTITY_TYPE.Container,
-  },
-  SpfModuleInsertFailed: {
-    code: 'ARC-INSERT-MOD-001',
-    name: 'SPF Module Insert Failed',
-    entityType: ENTITY_TYPE.SpfModule,
-  },
-  SubsystemInsertFailed: {
-    code: 'ARC-INSERT-SUBSYS-001',
-    name: 'Subsystem Insert Failed',
-    entityType: ENTITY_TYPE.Subsystem,
-  },
-  DriverModuleInsertFailed: {
-    code: 'ARC-INSERT-DRVMOD-001',
-    name: 'Driver Module Insert Failed',
-    entityType: ENTITY_TYPE.DriverModule,
-  },
-  DataLinkInsertFailed: {
-    code: 'ARC-INSERT-LINK-001',
-    name: 'Data Link Insert Failed',
-    entityType: ENTITY_TYPE.DataLink,
-  },
-  ControlLinkInsertFailed: {
-    code: 'ARC-INSERT-CTLLINK-001',
-    name: 'Control Link Insert Failed',
-    entityType: ENTITY_TYPE.ControlLink,
-  },
-  UseCaseInsertFailed: {
-    code: 'ARC-INSERT-UC-001',
-    name: 'Use Case Insert Failed',
-    entityType: ENTITY_TYPE.UseCase,
-  },
-} as const satisfies Record<
-  string,
-  {code: string; name: string; entityType: EntityType}
+  [ENTITY_TYPE.Subgraph]: ISSUE_CODE.INSERT_FAILURE_SUBGRAPH,
+  [ENTITY_TYPE.Container]: ISSUE_CODE.INSERT_FAILURE_CONTAINER,
+  [ENTITY_TYPE.SpfModule]: ISSUE_CODE.INSERT_FAILURE_SPF_MODULE,
+  [ENTITY_TYPE.Subsystem]: ISSUE_CODE.INSERT_FAILURE_SUBSYSTEM,
+  [ENTITY_TYPE.DriverModule]: ISSUE_CODE.INSERT_FAILURE_DRIVER_MODULE,
+  [ENTITY_TYPE.DataLink]: ISSUE_CODE.INSERT_FAILURE_DATA_LINK,
+  [ENTITY_TYPE.ControlLink]: ISSUE_CODE.INSERT_FAILURE_CONTROL_LINK,
+  [ENTITY_TYPE.UseCase]: ISSUE_CODE.INSERT_FAILURE_USE_CASE,
+} as const satisfies Partial<Record<EntityType, IssueFactCode>>;
+
+/** An entity type that the upload inserts and so has an ARC-INSERT-* code. */
+export type InsertedEntityType = keyof typeof INSERT_FAILURE;
+
+/** One ARC-INSERT-* code. */
+export type InsertFailureCode = (typeof INSERT_FAILURE)[InsertedEntityType];
+
+/** An inserted entity type other than a link; links are named by their ends. */
+export type InsertedRowEntityType = Exclude<
+  InsertedEntityType,
+  typeof ENTITY_TYPE.DataLink | typeof ENTITY_TYPE.ControlLink
 >;
 
-export type InsertFailureType = keyof typeof INSERT_FAILURE;
-
-/** An entity type that the upload inserts and so has a catalog entry. */
-export type InsertedEntityType =
-  (typeof INSERT_FAILURE)[InsertFailureType]['entityType'];
+/** The ARC-INSERT-* code of an entity type other than a link. */
+export type RowInsertFailureCode =
+  (typeof INSERT_FAILURE)[InsertedRowEntityType];

@@ -150,8 +150,9 @@ UploadFileHandler → UploadFileOrchestrator
 │       record cannot become an entity → type 1 issue fact                │
 │  2. Run the upload rules for these entities (if any)                    │
 │       rule finds a problem → type 2 issue fact; entity held back        │
+│       upload corrects it   → type 2a issue fact; entity inserted        │
 │  3. Insert the other entities into the DB                               │
-│       DB refuses a row → type 3 issue fact                              │
+│       DB refuses a row → type 3 issue fact (and no type 2a fact)        │
 │                                                                         │
 │  All issue facts go into one list. Each fact carries every name it      │
 │  needs, taken from the parsed records and in-memory entities.           │
@@ -682,6 +683,7 @@ All validation issues use the **issue fact** format that routing issues already 
 **Naming entities during upload.** Upload issues are rendered before anything can be read back from the DB, so each fact carries every name it needs:
 - an entity that is in the DB is a reference, with `identity` filled in from the in-memory entity;
 - an entity that is not in the DB is not a reference, because it has no systemId the client could use. This is an entity that was never created (for example, a module whose definition is missing) or one whose row the DB refused (§5.9.6). It is named through `params`, using the file's own values (natural IDs, names), and the fact may have no `impactedEntity`.
+- an entity whose own row was stored but one of whose child rows the DB refused (for example a module whose CKV data row was refused) is in the DB, so it is a reference (§5.9.6).
 
 **Tests:**
 - Rule and builder tests check the facts: code, severity, entity references (with `identity` where filled in), `params`, and fix-option `kind` and payload. They do not check message text.
@@ -692,25 +694,30 @@ All validation issues use the **issue fact** format that routing issues already 
 
 ### 5.9 Upload File Validation
 
-Everything about the issues found while a file is uploaded. Upload validation happens only during the upload (§3.1). §5.9.1 gives an overview of the three types of upload issues; §5.9.2 and §5.9.3 cover what all three types share (storing, and the key that identifies each issue); §5.9.4–§5.9.6 describe each type; §5.9.7 covers the fix commands. Issues are issue facts until they are rendered (§5.8).
+Everything about the issues found while a file is uploaded. Upload validation happens only during the upload (§3.1). §5.9.1 gives an overview of the types of upload issues; §5.9.2 and §5.9.3 cover what all types share (storing, and the key that identifies each issue); §5.9.4–§5.9.6 describe each type; §5.9.7 covers the fix commands. Issues are issue facts until they are rendered (§5.8).
 
-#### 5.9.1 Overview: three types of upload issues
+#### 5.9.1 Overview: types of upload issues
 
-Upload checks the file before it inserts the data. Every problem found during upload is one of three types:
+Upload checks the file before it inserts the data. Every problem found during upload is one of the types below:
 
 | Type | What happened | Found by | Inserted into DB? | Category / severity | Codes | Section |
 |---|---|---|---|---|---|---|
 | **1. Entity cannot be created** | The file's data refers to something that is not in the file, so the upload cannot create the entity.<br>*Example: a data link's source or destination module instance is not in the file.* | The builder, while creating the entity | No | `BLOCKING` / `ERROR` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004 | §5.9.4 |
-| **2. Entity created, but a rule finds a problem** | The entity can be created, but the file contains a mistake that can only be seen in the file.<br>*Example: the same data link is stored twice in one subgraph.* | An upload rule, just before the entities are inserted | No — held back until the user applies a fix | `BLOCKING` / `ERROR` | ARC-LINK-003, 006, 007, 013 | §5.9.5 |
+| **2. Entity created, but a rule finds a problem** | The entity can be created, but the file contains a mistake that can only be seen in the file.<br>*Example: a dangling link whose two subgraphs are in one use case.* | An upload rule, just before the entities are inserted | No — held back until the user applies a fix | `BLOCKING` / `ERROR` | ARC-LINK-003, 007, 008, 013 | §5.9.5 |
+| **2a. Corrected during upload** | The file stores an entity in a redundant way, and the file itself shows the one correct form, so the upload stores it in that form.<br>*Example: the same data link is stored twice in one subgraph; it is inserted once.* | An upload rule, just before the entities are inserted | Yes — in the corrected form | `NON_BLOCKING` / `WARNING` | ARC-LINK-003, 006, 007 | §5.9.5 |
 | **3. DB refuses the entity (safety net)** | The entity is created, but the DB refuses to insert it because it breaks a DB constraint that types 1 and 2 did not catch.<br>*Example: a row that breaks a unique index.* | The DB insert | No | `DATA_LOSS` / `FATAL` | `ARC-INSERT-*` | §5.9.6 |
 
-Rules that apply to all three types:
+Type 2a is a record of a change the upload already made, not a problem waiting for the user. It exists so that a later `POST /validate` can explain why the file the user downloads differs from the file they uploaded, although they made no edits. Some codes appear both as type 2 and as type 2a: the code says what was wrong in the file, and the severity says whether the upload corrected it (`WARNING`) or the user must act (`ERROR`).
+
+Rules that apply to all types:
 - **Types 1 and 2 should catch every problem.** Type 3 is kept so that a refused row is recorded instead of silently missing.
-- **`DATA_LOSS` is used only for type 3.** Type 1 and 2 issues use the category that comes from their severity (`ERROR` → `BLOCKING`), like any other rule issue.
+- **`DATA_LOSS` is used only for type 3.** Type 1, 2 and 2a issues use the category that comes from their severity (`ERROR` → `BLOCKING`, `WARNING` → `NON_BLOCKING`), like any other rule issue.
 - **Upload never aborts.** It records the issue and continues with the rest of the file.
-- **All are stored** in `files.upload_issues` (§5.9.2), returned in the upload response, and added to every `POST /validate` report until their fix is applied.
-- **Every upload issue has a fix,** and applying it is the only way to clear the issue (§5.9.7).
-- **Saving the file:** type 1 and 2 issues are `ERROR`, so `POST /validate` reports `blockedSave: true` until the user applies a fix for each one. The save-file (download) operation does not check validation yet; the client uses `blockedSave` to stop the save.
+- **All are stored** in `files.upload_issues` (§5.9.2) and returned in the upload response. Type 1, 2 and 3 issues are added to every `POST /validate` report until their fix is applied. Type 2a issues are added to every report until the file is uploaded again.
+- **Every type 1, 2 and 3 issue has a fix,** and applying it is the only way to clear the issue (§5.9.7). **A type 2a issue has no fix option:** there is nothing left to do. `POST /upload-issues/fix` with its key gives 400 `UPLOAD_FIX_OPTION_NOT_FOUND`.
+- **Telling them apart:** a client knows a type 2a issue by `severity: WARNING`, `category: NON_BLOCKING` and an empty `fixOptions` list. It needs no list of codes for this.
+- **A correction is reported only when it succeeded.** A type 2a issue is stored only when the corrected entity is really inserted. If another problem holds the entity back, or the DB refuses its row, only that problem's issue is stored.
+- **Saving the file:** type 1 and 2 issues are `ERROR`, so `POST /validate` reports `blockedSave: true` until the user applies a fix for each one. Type 2a issues do not block saving. The save-file (download) operation does not check validation yet; the client uses `blockedSave` to stop the save.
 
 #### 5.9.2 Storing upload issues: `files.upload_issues`
 
@@ -788,7 +795,7 @@ Every upload issue carries a key, `uploadIssueKey`. It is built from the code an
 
 **Where it is found.** In a builder, at the point where it cannot turn a record from the file into an entity, because something the record refers to cannot be found (for example a module definition, a module instance, a port, a subgraph). Today the builder drops such a record and only writes a log line, or adds a one-time general issue. Instead, it adds an issue fact to `uploadIssueFacts` and still skips the record.
 
-**How it names things.** The entity is never created, so it has no systemId and cannot be an entity reference: the fact has no `impactedEntity`. It names the record through `params`, using the file's own IDs (for example instance IDs, port IDs, a processor ID), and lists what is missing. A list is passed as a comma-separated list of fixed words that the template turns into text, because `params` values can only be strings or numbers (§5.8).
+**How it names things.** The entity is never created, so it has no systemId and cannot be an entity reference: the fact has no `impactedEntity`. Components that could not be found are named through `params` using the file's own IDs; components that were found are referenced in `relatedEntities` with `identity` set, per §5.8. What is missing is listed as a comma-separated list of fixed words that the template turns into text, because `params` values can only be strings or numbers (§5.8).
 
 **Key.** The code plus the record key of the record that could not be converted (§5.9.3).
 
@@ -796,7 +803,7 @@ Every upload issue carries a key, `uploadIssueKey`. It is built from the code an
 
 **Codes:** ARC-MOD-001 (§7.1), ARC-LINK-002 (§9.1), ARC-LINK-004 (§9.3).
 
-#### 5.9.5 Type 2: upload rules
+#### 5.9.5 Types 2 and 2a: upload rules
 
 **Which rules run during upload.** A rule runs during upload only when the upload must decide what to insert and the problem cannot be seen in the DB afterwards. These rules do not run on `POST /validate`: run on DB data they would always find nothing, because what they check exists only in the file (for example, the DB holds at most one copy of a link and does not record copies). A rule whose problem can still be seen in the DB is a `SAVE_FILE` rule, run from DB data — for example ARC-LINK-008 (§9.7).
 
@@ -818,6 +825,16 @@ export interface UploadValidationContext extends BaseValidationContext {
    * without a DB read (§5.8, "Naming entities during upload").
    */
   subgraphIdentities: ReadonlyMap<number, IdentityFor<'Subgraph'>>;
+  /**
+   * The subgraphs and SG-pairs of every use case in the file, taken from the
+   * file's use-case data before the use cases are built. Lets a link rule ask
+   * whether a use case holds two subgraphs (§9, "What use cases contain").
+   */
+  usecaseContents: UsecaseContents;
+  /** One decision per data link candidate, made once by the rule step (§9). */
+  dataLinkDecisions: ReadonlyMap<UploadDataLinkCandidate, LinkCopyDecision>;
+  /** One decision per control link candidate, made once by the rule step (§9). */
+  controlLinkDecisions: ReadonlyMap<UploadControlLinkCandidate, LinkCopyDecision>;
 }
 ```
 
@@ -829,9 +846,12 @@ export const UPLOAD_RULES: ReadonlyArray<ValidationRule<UploadValidationContext>
   new DanglingLinkDuplicatesSgPairRule(),  // ARC-LINK-003
   new DuplicateDataLinkRule(),             // ARC-LINK-006
   new DuplicateControlLinkRule(),          // ARC-LINK-007
+  new DanglingLinkSameUsecaseUploadRule(), // ARC-LINK-008, upload shape
   new DanglingLinkMissingCopyRule(),       // ARC-LINK-013
 ];
 ```
+
+ARC-LINK-008 is also a `SAVE_FILE` rule (§9.7). The upload rule above is a separate class with the same code: it checks the file's links and use cases, while the `SAVE_FILE` rule checks the DB, which can change after upload.
 
 The rules are not run through `ValidationEngine`, which is typed to `FileValidationContext`, and they are not registered in `ValidateFileQueryHandler` (FR-REST-001).
 
@@ -839,22 +859,31 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
 
 **Key.** The code plus the record key of the flagged entity (§5.9.3).
 
-**Holding back what the rules flag.**
-- An entity is held back when `recordKeyOf(params.uploadIssueKey)` of some rule fact equals its record key.
-- Held-back entities are not inserted. Anything else a held-back entity is kept out of depends on its entity type and is described in its rule section (links: §9).
-- The rules' issue facts are added to `uploadIssueFacts` (§5.9.2).
+**Holding back and correcting.** Before the rules run, the rule step makes one decision per entity (links: `decideLinkCopies()`, §9). The decision says whether the entity is inserted or held back, in which form it is inserted, and what the upload corrected. The rules turn decisions into issue facts; they do not decide again.
+- A held-back entity is not inserted, and gets one `ERROR` fact (type 2). Anything else a held-back entity is kept out of depends on its entity type and is described in its rule section (links: §9).
+- An inserted entity that the upload corrected is inserted in the corrected form, and gets one `WARNING` fact per correction (type 2a).
+- Type 2 facts are added to `uploadIssueFacts` (§5.9.2) right away. Type 2a facts are added after the entity's insert, and only for an entity whose row the DB did not refuse.
 
-**Fixes.** Insert the held-back entity, in the form the user picks, or leave it out with `ResolveUploadIssueCommand` (§5.9.7). Each rule section lists its fix options.
+**When the upload corrects and when the user decides.** The upload corrects an entity only when the file already contains the one correct form and the correction only drops redundant records. It never adds data the author did not write, and never changes another entity (for example a use case) to make a correction work. In every other case the user decides, and the fix options offered are only those that can pass the create checks with the file's data.
+
+*Example:* a data link is stored twice in the same subgraph, and nothing else is wrong. The two records are the same, so the upload inserts the link once and stores an ARC-LINK-006 warning. If instead the link is dangling and a use case holds both of its subgraphs, the file does not say which form the author meant, so the link is held back and the user decides (ARC-LINK-008, §9.7).
+
+**Fixes.** For a type 2 issue: insert the held-back entity, in the form the user picks, or leave it out with `ResolveUploadIssueCommand` (§5.9.7). Each rule section lists its fix options. A type 2a issue has none.
 
 **Tests:**
 - Core unit (orchestrator): an entity flagged by a rule is not inserted and its fact is in `uploadIssueFacts`; the other entities are inserted.
+- Core unit (orchestrator): a corrected entity is inserted in the corrected form and its warning is in `uploadIssueFacts`; when the DB refuses its row, the warning is not stored.
 - Each rule section lists its own rule and upload tests.
 
-**Codes:** ARC-LINK-003 (§9.2), ARC-LINK-006 (§9.5), ARC-LINK-007 (§9.6), ARC-LINK-013 (§9.8).
+**Codes:** ARC-LINK-003 (§9.2), ARC-LINK-006 (§9.5), ARC-LINK-007 (§9.6), ARC-LINK-008 (§9.7, upload shape), ARC-LINK-013 (§9.8).
 
 #### 5.9.6 Type 3: DB refuses a row
 
-**Where it is found.** In the upload's insert step. The upload inserts an entity as one *aggregate*: the entity's own row plus its child rows (for example a module's node row, its data ports, control ports and CKV data). When the DB refuses any of these rows, the whole aggregate is not loaded, and the inserter reports it. The insert step (`collectInsertionErrors` in `upload-file-orchestrator.ts`) creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
+**Where it is found.** In the upload's insert step. The upload inserts an entity as one *aggregate*: the entity's own rows plus its child rows. For example, a module's own rows are its node row and its `spf_module` row; its child rows are its data ports, control ports, CKVs, CKV data and so on. The inserter writes the rows in steps, and the DB can refuse a row in any step. There are two cases:
+- **Own row refused.** The entity is not in the DB. Steps that need the refused row are skipped.
+- **Child row refused.** The entity's own rows are stored, so the entity is in the DB, but some of its data is missing. The inserter never removes an own row because a child row was refused. (Some inserters also remove the child row that owns the refused row, for example the CKV whose CKV data was refused, so that no half-stored CKV is left; the entity itself stays.)
+
+The inserter reports each aggregate that had a refused row, and says which case it is. The insert step (`collectInsertionErrors` in `upload-file-orchestrator.ts`) creates an issue fact instead of calling `newInsertFailureIssue()`, and adds it to `uploadIssueFacts`.
 
 **What the user must not see.** The DB's error text names tables and columns and uses SQL wording (for example `UNIQUE constraint failed: spf_modules.instance_id`). An audio engineer cannot act on it, so the message never contains it. The message also never contains the builder's systemId (§5.8). Instead, the inserter sorts each refusal into a reason, and the message gives that reason in plain words.
 
@@ -868,10 +897,14 @@ The rules are not run through `ValidationEngine`, which is typed to `FileValidat
   | `NOT NULL constraint failed`, `CHECK constraint failed` | `INVALID_VALUE` |
   | anything else | `UNKNOWN` |
 
-- Each insert step of an inserter knows which part it inserts. The step for the aggregate's own row reports no part. Each child step reports its `INSERT_FAILURE_PART` value. This replaces the free-text `entityLabel` of `RawFailure`.
-- `groupRawFailures` groups the failures by aggregate, as today, but keeps them as a list instead of joining them into text.
+  The driver puts its own code in front of the text, for example `SQLITE_CONSTRAINT: UNIQUE constraint failed: spf_modules.instance_id`. `classifyDbError` removes that prefix before it checks how the text starts.
 
-The port types in `bulk-insert-result-types.ts` become:
+- Each insert step of an inserter knows which part it inserts. A step for the aggregate's own rows reports no part. Each child step reports its `INSERT_FAILURE_PART` value, including the steps for a data link's subsystem data links (`SUBSYSTEM_DATA_LINK`) and a control link's subsystem control links (`SUBSYSTEM_CONTROL_LINK`). This replaces the free-text `entityLabel` of `RawFailure`.
+- Whether the own rows were stored is reported explicitly, not worked out from a missing `part`. Each inserter passes `groupRawFailures` the systemIds of the aggregates whose own-row steps failed (for a module: its node step and its `spf_module` step; for a subsystem: its node step and its subsystem step; for every other inserter: its first step).
+- `groupRawFailures(rawFailures, refusedParentIds)` groups the failures by aggregate and keeps them as a list instead of joining them into text. It sets `parentSaved` to `false` for an aggregate in `refusedParentIds`, else `true`.
+- An inserter lists the failures of its own-row steps before the failures of its child steps. So when an own row was refused, the first failure of the aggregate is an own-row failure.
+
+Persistence, core application code and domain code all use these types. Domain code may not import the application layer, so `INSERT_FAILURE_REASON` and `INSERT_FAILURE_PART` are defined in the domain file `domain/validation/insert-failures/insert-failure-reason.ts`, and the port file `bulk-insert-result-types.ts` re-exports them. `InsertRowFailure` and `BulkInsertError` are defined in the port file. The types become:
 
 ```typescript
 /** Why the DB refused a row. Set by the inserter with `classifyDbError()`. */
@@ -914,28 +947,35 @@ export type InsertRowFailure = {
   readonly dbText: string;
 };
 
-/** An aggregate that was not loaded because the DB refused one or more of its rows. */
+/** An aggregate of which the DB refused one or more rows. */
 export type BulkInsertError = {
   /** The systemId the builder gave the aggregate. */
   readonly systemId: number;
-  /** Every refused row of the aggregate, in insert order. Never empty. */
+  /** True when the aggregate's own rows were stored and only child rows were refused. */
+  readonly parentSaved: boolean;
+  /** Every refused row of the aggregate, own-row failures first. Never empty. */
   readonly failures: readonly InsertRowFailure[];
 };
 ```
 
 The old `message` and `details` text fields are removed.
 
-**Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. They all share one context row type:
-- `params: {reason, part?, uploadIssueKey}`, plus the naming `params` below:
+**Codes.** One code per entity type the upload inserts, the `ARC-INSERT-*` codes. Each is declared like every other code (§5.8, "Declaring a code"): an `ISSUE_CODE` entry, an `IssueContextMap` row, a template and an `issue-context.docs.ts` entry. The `INSERT_FAILURE` catalog (`insert-failure-codes.ts`) keeps mapping each entity type to its code, and now points to the `ISSUE_CODE` entry instead of holding the code string and a name. All codes except the two link codes share one context row type; the link codes add the ends of the link (below):
+- `params: {reason, part?, outcome, uploadIssueKey}`, plus the naming `params` below:
   - `reason`: an `InsertFailureReason`, so the client can tell the kinds of refusal apart without reading the text;
   - `part`: an `InsertFailurePart`, present only when a child row was refused. It is a plain value, not an entity reference, because the child row was never stored;
+  - `outcome`: an `InsertFailureOutcome`, from `BulkInsertError.parentSaved`. `NOT_LOADED` when the entity is not in the DB; `MISSING_DATA` when the entity is in the DB and only some of its child rows were refused. It is a word, not a boolean, because `params` hold only strings and numbers. `INSERT_FAILURE_OUTCOME` is defined in `insert-failure-reason.ts`, next to `INSERT_FAILURE_REASON`;
 - one fix kind, `RESOLVE`;
 - category `DATA_LOSS`, severity `FATAL`.
 
-There is one issue per aggregate, because the key is per aggregate (below). When several rows of one aggregate were refused, `reason` and `part` come from the **first** failure in `failures`. The log lists all of them. If the user fixes the first problem and another remains, the next upload reports it.
+There is one issue per aggregate, because the key is per aggregate (below). When several rows of one aggregate were refused, `reason` and `part` come from the **first** failure in `failures`. Because own-row failures are listed first, this is the own-row failure whenever the entity is not in the DB. The log lists all of them. If the user fixes the first problem and another remains, the next upload reports it.
 
-**Message.** One template pattern covers all codes: "`<entity>` was not loaded: `<subject>` `<reason phrase>`."
-- `<subject>` is "it" when there is no `part`, or a phrase per part, for example "its data port", "its control port", "its CKV data".
+**Message.** One template pattern per case covers all codes:
+- `outcome` is `NOT_LOADED`: "`<entity>` was not loaded: `<subject>` `<reason phrase>`."
+- `outcome` is `MISSING_DATA`: "`<entity>` was loaded with some data missing: `<subject>` `<reason phrase>`."
+
+In both:
+- `<subject>` is "it" when there is no `part`, or a phrase per part, for example "its data port", "its control port", "its CKV data", "its subsystem data link".
 - `<reason phrase>` is one phrase per reason:
 
   | `reason` | Phrase |
@@ -947,23 +987,42 @@ There is one issue per aggregate, because the key is per aggregate (below). When
 
 Examples:
 - the module's own row was refused: "Module 'Decoder' (0x00000001) was not loaded: it has a duplicate entry.";
-- one of its CKV data rows was refused: "Module 'Decoder' (0x00000001) was not loaded: its CKV data has a duplicate entry."
+- one of its CKV data rows was refused: "Module 'Decoder' (0x00000001) was loaded with some data missing: its CKV data has a duplicate entry."
 
-`0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue."
+`0x00000001` is the module's instance ID from the file. The `RESOLVE` template reads "Accept that this … is not loaded and remove the issue." for `NOT_LOADED`, and "Accept that this … is missing some data and remove the issue." for `MISSING_DATA`.
 
-**Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `insert_row_refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `insert_row_refused` line holds the detail.
+**Log.** The DB text is kept for developers in the log, not in the issue. For each aggregate in the result, `collectInsertionErrors` writes one `logError` line through the `Logger` port, with event name `upload.insert_row.refused`. The line holds the entity's readable name (the same name as in the message), the builder's systemId in hex, and the `part`, `reason` and `dbText` of every failure. A developer who has the issue finds the line by the name, or by the systemId in the issue's key. Today each insert step of the orchestrator also writes its own error log line that prints `message` and `details` of every `BulkInsertError`. Those fields are removed, so these lines stop printing them and keep only the count of failures; the `upload.insert_row.refused` line holds the detail.
 
-**How it names things.** The DB refused the row, so the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The insert step finds the entity by that systemId in the batch it just inserted, and names it through `params` with the file's own values (for example `naturalId` and `name`), as §5.8 "Naming entities during upload" says. The builder's systemId is used only in the key below and in the log, and is never shown in the message.
+**How it names things.** The insert step finds the entity by its builder systemId in the batch it just inserted, and names it from the in-memory entity, as §5.8 "Naming entities during upload" says. Nothing is read from the DB. Whether the entity is a reference depends only on `outcome`:
+- `NOT_LOADED`: the entity is not in the DB, and the systemId the builder gave it points to no row. The fact has no `impactedEntity`. The entity is named through `params` with the file's own values, `name` and `naturalId` (for a module: its alias, else its definition's name, and its instance ID; for a use case: its alias only, since its GKV values can only be named by references). When the file gives no value, the message uses neutral wording, for example "A use case was not loaded: …".
+- `MISSING_DATA`: the entity is in the DB, so it is `impactedEntity`, with `identity` filled in from the in-memory entity. A type that has no identity type (for example a driver module) is still named through `params`, as in the first case. If the identity cannot be built (for example a module whose definition is not in the upload), the reference has no `identity` and the renderer writes its systemId fallback; the systemId is then a stored row's ID.
 
-**Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD-001:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
+`insertFailureFact()` makes this choice in one place: the naming step returns both the reference (when the type has an identity type) and the file values, and the fact keeps the one that matches `outcome`. The builder's systemId of an entity that is not in the DB is used only in the key below and in the log, and is never shown in the message.
 
-**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded. The row cannot be inserted.
+**Naming a link.** A data link or control link is named by its two ends, never by its own systemId, so the message is the same whether the link was stored or not: "Data link from `<source>` to `<destination>` was not loaded: …" and "Control link between `<peer 1>` and `<peer 2>` was not loaded: …" (or "was loaded with some data missing: …"). Each end is named one way only:
+- **The end is confirmed stored:** a port reference in `relatedEntities`, named with its module or subsystem, for example "Module 'Mixer' / out". The roles are `sourcePort` and `destinationPort` for a data link, `peer1Port` and `peer2Port` for a control link.
+- **The end is not confirmed:** its file IDs in `params`, `sourceInstanceId` and `sourcePortId` (and the same for `destination`, `peer1` and `peer2`), the same names as ARC-LINK-002 and ARC-LINK-004 use. The message shows "port 0x00000002 of instance 0x00000001".
+- **The end is not known at all** (its port is not in the upload): "an unknown port".
+
+An end is confirmed when its module or subsystem had no refused own row and no refused port of the link's kind (data or control). An inserter failure does not say which port was refused, so one refused data port makes every data port of that module unconfirmed. The insert step tells the naming step about each refused module and subsystem as soon as their insert returns; links are inserted after them. When `outcome` is `MISSING_DATA`, the link is also `impactedEntity`, with its two ends as `identity` when both are known.
+
+**Key.** The code plus the systemId the builder gave the refused aggregate, which is unique in the file. For example, the key of the module in the examples above is `ARC-INSERT-MOD:0x00004001` (`insertFailureRecordKey(systemId)` in `upload-issue-key.ts`): `0x00004001` is the builder's systemId, a different value from the instance ID `0x00000001` in the message.
+
+**Fix.** One fix option, kind `RESOLVE`, using `ResolveUploadIssueCommand` (§5.9.7): the user accepts that the entity is not loaded, or that it is missing some data. The refused row cannot be inserted.
 
 **Tests:**
-- Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text.
-- Persistence integration: a module with a duplicate CKV data row gives one `BulkInsertError` with `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}` and the DB text in `dbText`; a refused module node row gives a failure with no `part`.
-- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason`, `params.part` from the first failure, its key and `RESOLVE` fix, and no DB text in `params`. One `insert_row_refused` log line is written with the DB text of every failure.
-- Core unit (templates): the message with a `part` and without one, and each reason phrase.
+- Persistence unit: `classifyDbError` returns each reason in the table above for its DB error text, and `UNKNOWN` for any other text. `groupRawFailures` sets `parentSaved` from `refusedParentIds`.
+- Persistence integration:
+  - a module with a duplicate CKV data row gives one `BulkInsertError` with `parentSaved: true` and `failures[0]` = `{part: CKV_DATA, reason: DUPLICATE}`, with the DB text in `dbText`;
+  - a refused module node row gives `parentSaved: false` and a failure with no `part`;
+  - a module with a refused control port and a refused `spf_module` row gives `parentSaved: false`, and `failures[0]` is the `spf_module` failure (no `part`); the same for a subsystem;
+  - a refused subsystem data link row gives `parentSaved: true` and `part: SUBSYSTEM_DATA_LINK`; the same for a subsystem control link.
+- Core unit (fact and naming):
+  - `NOT_LOADED`: no `impactedEntity`; the file values in `params`; neutral wording when there are none;
+  - `MISSING_DATA`: `impactedEntity` with `identity`;
+  - a link: confirmed ends as port references, other ends as file IDs, no reference to a link that was not stored, and no systemId in the message.
+- Core unit (orchestrator): a refused aggregate gives one `ARC-INSERT-*` fact, named as above, with `params.reason` and `params.part` from the first failure, `params.outcome`, its key and `RESOLVE` fix, and no DB text in `params`. One `upload.insert_row.refused` log line is written with the DB text of every failure.
+- Core unit (templates): both message patterns and both `RESOLVE` texts, the message with a `part` and without one, each reason phrase, and each way of naming a link end.
 
 #### 5.9.7 Fixing upload issues
 
@@ -971,33 +1030,48 @@ Examples:
 
 **The request.** One upload issue per call: `{uploadIssueKey, fixOptionId, clientInputs}`. The server finds the stored issue by `uploadIssueKey` (§5.9.3), finds its fix option by `fixOptionId`, and builds the fix's command from the stored `commandType` and `commandPayload`, plus `clientInputs` for the fix option's `requiredClientInputs`. The client never sends a command, so this endpoint cannot run any other edit without a session.
 
-**The runner.** `UploadIssueFixRunner` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. A controller method for FR-REST-006 calls it; the endpoint has no `SessionGuard`.
+**Client inputs.** Each entry of `requiredClientInputs` is a `ClientInputSpec`: `{field, label, type}`. The client answers with `clientInputs`, an object whose keys are the specs' `field` values and whose values are text, like the IDs in `commandPayload`. For example, a spec `{field: "heapId", label: "Heap ID", type: "NUMBER"}` is answered with `{"heapId": "0"}`. The server checks:
+
+- every spec's `field` has a value, and there is no other key, so the client can only fill the fields the fix option asks for and cannot replace any other stored payload value;
+- each value is text that matches its spec's `type`: a `NUMBER` value is a number such as `"0"` or `"12"`, a `BOOLEAN` value is `"true"` or `"false"`, and any text is a `STRING`.
+
+Any failed check gives 400 with the field's name, and nothing runs. The values then replace the matching `commandPayload` fields, and the command reads them as it reads the stored values.
+
+**The runner.** `FixUploadIssueHandler` (application layer, `packages/core/src/application/validation/upload-fix/`) runs each fix. The controller method for FR-REST-006 sends `FixUploadIssueCommand` through `CommandBus` with no session; the endpoint has no `SessionGuard`.
 
 ```text
-run(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
+handle(projectId, {uploadIssueKey, fixOptionId, clientInputs}):
   1. Find the stored issue by key                → 404 UPLOAD_ISSUE_NOT_FOUND
      Find its fix option by fixOptionId          → 400 UPLOAD_FIX_OPTION_NOT_FOUND
      clientInputs must match requiredClientInputs → 400 UPLOAD_FIX_OPTION_NOT_FOUND
-  2. Accept fix (ResolveUploadIssueCommand): run it through CommandBus with no session.
-     Its handler removes the issue in one transaction (removeUploadIssue, which also
-     sets the project status, §5.9.2). Done.
-  3. Insert fix (a create command):
-     a. StartSessionCommand                      → a session is already active:
-                                                   409 UPLOAD_FIX_SESSION_OPEN, nothing changes
-     b. CommandBus.execute(fix command, session) → staged like any other edit
-     c. ApplyChangesCommand(projectId, {uploadIssueKey})
-                                                 → the staged edits and the issue removal
-                                                   are written in one transaction
-     d. EndSessionCommand
-     If b or c fails: DiscardChangesCommand, then EndSessionCommand. Nothing is saved,
-       the issue stays, and the command's issues are returned (422).
-     If d fails after c succeeded: retry once, then log an error with the session ID,
-       because a session left open blocks the next fix.
+       (the field names and the value types)
+  2. Accept fix (ResolveUploadIssueCommand): no session. One transaction runs
+     removeUploadIssue, which also sets the project status (§5.9.2). Done.
+  3. Insert fix (a create command). The runner starts one transaction, and every
+     step below runs inside it:
+     a. An edit session is already open          → 409 UPLOAD_FIX_SESSION_OPEN
+     b. StartSessionHandler (DESIGNER)           → the temporary session
+     c. The create handler                       → staged like any other edit;
+                                                   a failed check gives 422
+     d. ApplyChangesHandler                      → the commit checks, then the
+                                                   staged edits are written
+     e. removeUploadIssue                        → the issue and the project status
+     f. EndSessionHandler                        → the temporary session is ended
+     g. Commit.
+     If any step fails: roll back. No link is saved, the issue stays, no session
+       is left, and the error is returned.
 ```
 
-The session in step 3 exists only for the length of the request: the client never starts or ends it. When the response arrives, the session is already ended, with its edits saved or discarded.
+The session in step 3 exists only for the length of the request: the client never starts or ends it. Because the session is created and ended inside the same transaction as the fix, a failure at any step leaves no session behind, and the next fix can start its own.
 
-**Removing the issue in the apply-changes transaction.** `ApplyChangesCommand` gets an optional `uploadIssueKey`, set only by the runner. When it is set, `ApplyChangesHandler` calls `uow.getProjectRepository().removeUploadIssue(fileSystemId, uploadIssueKey)` after the commit checks and the apply steps, just before `uow.commit()`. A failed commit check or a failed write rolls back the removal with everything else. A normal "apply changes" from the client does not set it, and works as today.
+**One transaction across several handlers.** The handlers in steps 3b–3f also run on their own for other endpoints, where each one starts and commits its own transaction. To let them run inside the runner's transaction, each of them wraps its work in `withTransaction(uow, work)` (`packages/core/src/application/shared/transaction/with-transaction.ts`) instead of calling `startTransaction`, `commit` and `rollback` itself:
+
+- **No transaction open** (the handler is called on its own): `withTransaction` starts one, commits it when the work succeeds, and rolls it back when the work fails. This is the same behaviour as before.
+- **A transaction already open** (the handler is called by the runner): `withTransaction` uses the open transaction. It does not start, commit or roll back. After the work it writes the pending-change cache to the DB (`uow.applyCachedActions()`), which is what `commit()` would have done first, so the next handler reads the staged edits. An error is passed up to the runner, which rolls back.
+
+For example, `ApplyChangesHandler` called from `POST /commit-changes` commits its own transaction, as before. Called from the runner in step 3d, its writes stay uncommitted until step 3g, so a failure in step 3e or 3f rolls back the saved link too.
+
+All the handlers share the runner's `UnitOfWork`, so they use the same DB connection and transaction. The runner also clears the session's in-memory natural IDs when it rolls back, because `StartSessionHandler` loaded them in step 3b.
 
 **An edit session already open.** Only one session per project can be open, so the runner cannot start one while the user is editing. An insert fix then fails with 409 `UPLOAD_FIX_SESSION_OPEN`, and the user saves or discards their edits first. An accept fix needs no session, so it works while an edit session is open.
 
@@ -1007,25 +1081,35 @@ The session in step 3 exists only for the length of the request: the client neve
 |---|---|---|---|
 | `ResolveUploadIssueCommand` | Every upload code that can leave an entity out: all type 1 and type 3 codes, and the type 2 "leave it out" options | `uploadIssueKey` | The user accepts that the entity stays out of the project; the stored issue is removed. Needs no session |
 | `CreateDataLinkCommand` | Inserting a held-back data link (§9, "Link fix commands") | The existing create-data-link payload | Creates the link with the usual checks; the runner removes the issue |
-| `CreateControlLinkCommand` | Inserting a held-back control link (§9, "Link fix commands") | The existing create-control-link payload | Creates the link with the usual checks; the runner removes the issue |
+| `CreateControlLinkWithIntentsCommand` | Inserting a held-back control link (§9, "Link fix commands") | The existing create-control-link payload plus `intentIds` | Runs the existing create-control-link handler, then the existing patch-control-link handler with the file's intents, each with its usual checks; the runner removes the issue |
 
-The runner accepts only these command types; a stored fix option with any other `commandType` fails with 400. Insert fixes use the existing create commands, so their checks, and the commit checks run by apply changes, apply to a fix exactly as to the same edit made by hand. If a check fails, the user can pick another fix option. The create commands do not remove the issue; the runner does, in step 3c. `ResolveUploadIssueCommand` is not registered in `FixCommandDispatcher`, so `POST /apply-fix` refuses it.
+The runner accepts only these command types; a stored fix option with any other `commandType` fails with 400. Insert fixes use the existing create commands, so their checks, and the commit checks run by apply changes, apply to a fix exactly as to the same edit made by hand. If a check fails, the user can pick another fix option. The create commands do not remove the issue; the runner does, in step 3e. `ResolveUploadIssueCommand` and `CreateControlLinkWithIntentsCommand` are not registered in `FixCommandDispatcher`, so `POST /apply-fix` refuses them.
+
+**A warning cannot be fixed.** A type 2a issue (§5.9.1) has no fix options, so any `fixOptionId` sent with its key gives 400 `UPLOAD_FIX_OPTION_NOT_FOUND` and nothing runs. The warning stays stored until the file is uploaded again.
 
 **No acknowledge endpoint.** No `POST /acknowledge-data-loss` is built; every upload issue is cleared through its own fix. The existing `AcknowledgeDataLossCommand` and its handler stay in the code, unused.
 
 **Tests:**
-- Core unit, `UploadIssueFixRunner`:
-  - insert fix: the entity is saved, the issue is removed, and no session is left;
-  - insert fix whose create check fails: nothing is saved, the issue stays, no session is left, and the command's issues are returned;
-  - error in the apply-changes transaction: everything is rolled back and the issue stays;
-  - an edit session is already open: 409, and nothing changes;
-  - accept fix: no session is opened, the issue is removed, and the status goes back to `READY` when the last `DATA_LOSS` issue goes;
+- Core unit, `withTransaction`:
+  - no transaction open: starts one, commits on success, rolls back on failure;
+  - a transaction open: no second start, no commit, no rollback; the pending-change cache is written; an error is passed up;
+  - nested calls: one start and one commit, by the outer call; a failure in an inner call rolls back once.
+- Core unit, `FixUploadIssueHandler`:
+  - insert fix: one transaction; session, create, apply, issue removal and end session run in that order, then one commit;
+  - the create check fails, the commit checks fail, the issue removal fails, or ending the session fails: rollback, no commit, and the session's in-memory natural IDs are cleared;
+  - an edit session is already open: 409, rollback, and nothing changes;
+  - accept fix: no session is opened, and the issue is removed in one transaction;
   - unknown key: 404; the same key sent twice: the second call gets 404;
-  - unknown fix option, or missing or extra inputs: 400;
-  - ending the session fails after the commit: it is retried once, then an error is logged with the session ID.
-- Core unit, `ApplyChangesHandler`: with `uploadIssueKey`, the issue is removed in the same transaction; without it, nothing changes from today; a failing commit check leaves the issue in place.
+  - unknown fix option, or missing or extra inputs: 400, naming the field;
+  - a declared input with a valid value: accepted, and the value reaches the command;
+  - a value that does not match its spec's type (`"abc"` or `""` for `NUMBER`, `"yes"` for `BOOLEAN`), or is not text: 400, and nothing runs;
+  - the key of a warning (type 2a): 400, and the warning stays.
+- Core unit, `CreateControlLinkWithIntentsCommand`'s handler: it runs the create handler, then the patch handler on the new link with the payload's intents; when either fails, the error is passed up and nothing is committed.
+- Core unit, the handlers that use `withTransaction` (`StartSessionHandler`, `EndSessionHandler`, `ApplyChangesHandler`, `CreateDataLinkHandler`, the control-link create handlers): called on their own, they commit and roll back as before.
 - Core unit, `ResolveUploadIssueCommand`: the matching stored issue is removed; other stored issues stay.
-- E2E: see each rule section. In addition, with an edit session open, an insert fix returns 409 and changes nothing.
+- E2E: see each rule section. In addition:
+  - with an edit session open, an insert fix returns 409 and changes nothing;
+  - when `removeUploadIssue` fails during an insert fix, no link is saved, the issue stays, and no session is left (a new session can start); the same fix then succeeds when tried again.
 
 ---
 
@@ -1083,7 +1167,7 @@ FileValidationContext extends all of the above, plus:
 
 Each rule is typed to the minimal profile it needs. The engine always passes `FileValidationContext`, which satisfies every profile constraint.
 
-**Upload-only profile.** `UploadValidationContext` (§5.9.5) also extends `BaseValidationContext`, but it is not part of `FileValidationContext`. It holds what the type 2 upload rules need from the file; today that is the link candidates, with every copy found in the file. Only the upload rule step builds it, and later upload rules for other entity types add their fields to it.
+**Upload-only profile.** `UploadValidationContext` (§5.9.5) also extends `BaseValidationContext`, but it is not part of `FileValidationContext`. It holds what the type 2 and 2a upload rules need from the file; today that is the link candidates with every copy found in the file, the subgraphs and SG-pairs of the file's use cases, and one decision per link. Only the upload rule step builds it, and later upload rules for other entity types add their fields to it.
 
 ### Updated `FileValidationContext` declaration
 
@@ -1144,13 +1228,14 @@ moduleDefinition = AWSP definition with id === moduleInstance.moduleId
 processorId      = containerProcessorMap.get(moduleInfo.containerId)
 definitionSystemId = foreignKeyMapper.getModuleDefinitionSystemId(processorId, moduleInstance.moduleId)
 
-if moduleDefinition is not found OR definitionSystemId is not found:
+if processorId is known AND (moduleDefinition is not found OR definitionSystemId is not found):
   uploadIssueFacts.push(newModuleDefinitionNotFoundIssue(moduleInstance, processorId))
   log spf_module_definition_not_found
   skip this module instance
 ```
 
-- Other conversion errors (for example "No processor ID found for container") keep today's `ERR_2004` general issue.
+- **The container's processor is unknown.** Module definitions are grouped by processor: the same module ID can have a different definition on each processor. Without the processor of the instance's container, the definition cannot be looked up, so this is not ARC-MOD-001. The module is skipped with today's `ERR_2004` general issue, which is shown once in the upload response and not stored. At save time, ARC-CON-001 (§8.1) reports the container's missing property. The `ERR_2004` message is "Module definition not found for ID" when no AWSP definition has the instance's `moduleId`, and "No processor ID found for container" otherwise.
+- Other conversion errors keep today's `ERR_2004` general issue.
 - **Knock-on:** the skipped module's data and control links cannot find it either, so each gives an ARC-LINK-002 or ARC-LINK-004 issue (§9.1, §9.3).
 
 **Returning the issues to the upload code:** the module build result gets an `uploadIssueFacts: IssueFact[]` field next to `issues`. `UploadFileOrchestrator` adds them to `this.uploadIssueFacts` (§5.9.2).
@@ -1191,7 +1276,8 @@ if moduleDefinition is not found OR definitionSystemId is not found:
 - Definition found for the processor → module built, no issue
 - AWSP definition missing → no module; one ARC-MOD-001 issue with its `uploadIssueKey` and the resolve fix
 - AWSP definition exists but not for this processor → no module; one ARC-MOD-001 issue
-- Other conversion error → no module; `ERR_2004` general issue, no ARC-MOD-001
+- Container's processor unknown, an AWSP definition has the `moduleId` → no module; `ERR_2004` "No processor ID found for container", no ARC-MOD-001
+- Container's processor unknown, no AWSP definition has the `moduleId` → no module; `ERR_2004` "Module definition not found for ID", no ARC-MOD-001
 
 **Upload test:** an upload with a module instance whose definition is missing returns one ARC-MOD-001 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
 
@@ -1406,12 +1492,12 @@ Example: "The payload of Container property 'Heap' (0x08001000) on Container 0x0
 | Code | What is wrong | Upload issue type (§5.9.1) / group | Severity | Section |
 |---|---|---|---|---|
 | ARC-LINK-002 | A data link's module, port or subgraph cannot be found | Type 1 — reported by the builder | `ERROR` | §9.1 |
-| ARC-LINK-003 | A link is stored both as a dangling link and as an SG-pair link | Type 2 — upload rule | `ERROR` | §9.2 |
+| ARC-LINK-003 | A link is stored both as a dangling link and as an SG-pair link | Type 2a — corrected during upload; type 2 when a use case holds both subgraphs but does not list the pair | `WARNING` / `ERROR` | §9.2 |
 | ARC-LINK-004 | A control link's module, control port or subgraph cannot be found | Type 1 — reported by the builder | `ERROR` | §9.3 |
 | ARC-LINK-005 | A control link's intents are not valid for its modules | `SAVE_FILE` | `ERROR` | §9.4 |
-| ARC-LINK-006 | The same data link is stored twice in one subgraph or one SG-pair | Type 2 — upload rule | `ERROR` | §9.5 |
-| ARC-LINK-007 | The same control link is stored twice in one subgraph or one SG-pair | Type 2 — upload rule | `ERROR` | §9.6 |
-| ARC-LINK-008 | A dangling link's two subgraphs are in the same use case | `SAVE_FILE` | `ERROR` | §9.7 |
+| ARC-LINK-006 | The same data link is stored twice in one subgraph or one SG-pair | Type 2a — corrected during upload | `WARNING` | §9.5 |
+| ARC-LINK-007 | The same control link is stored twice in one subgraph or one SG-pair, or its copies have different heap or intents | Type 2a when the copies are the same; type 2 when they differ | `WARNING` / `ERROR` | §9.6 |
+| ARC-LINK-008 | A dangling link's two subgraphs are in the same use case | `SAVE_FILE`, and type 2 — upload rule | `ERROR` | §9.7 |
 | ARC-LINK-013 | A dangling link is stored in only one of its two subgraphs | Type 2 — upload rule | `ERROR` | §9.8 |
 
 **Kinds of link.** Several rules depend on where the file stores a link:
@@ -1424,6 +1510,13 @@ Example: "The payload of Container property 'Heap' (0x08001000) on Container 0x0
 
 The upload marks a copy from a subgraph's link property as dangling (`isInterGraph = true`) when one of its modules is outside that subgraph (`data-links-property.ts`, `control-links-property.ts`).
 
+**Terms used by the link rules:**
+- **Copy:** one record of a link in the file. A link can have several copies, in several places.
+- **Form:** how a link that crosses two subgraphs is stored — as a dangling link (`INTER_USECASE`) or as an SG-pair link (`NORMAL`, or `EC` when the UI metadata marks the link as EC). A link inside one subgraph has only one form.
+- **A use case holds A and B:** subgraphs A and B are both in the use case's subgraph list.
+- **A use case lists the pair A→B:** a use case that holds A and B has A→B in its SG-pair list. The direction matters (see "What use cases contain" below).
+- **Payload** (control links only): the heap and intents of a copy. Two payloads are the same when the heaps are equal and the intents are the same set; order and repeated IDs do not matter.
+
 **Link candidates and the link rule step.** This applies the general upload rule step (§5.9.5) to links.
 
 **Where:** `UploadFileOrchestrator`, Phase 5, right after `buildDataLinks()` and `buildControlLinks()` and before `completeSubsystems()` and the link inserts. At this point the modules and subgraphs are built, so their system IDs are known. The orchestrator fills `subgraphIdentities` in the context from the subgraphs it built earlier in the upload.
@@ -1434,7 +1527,9 @@ The upload marks a copy from a subgraph's link property as dangling (`isInterGra
 - a record from a subgraph's link property → origin `SUBGRAPH`, with that subgraph's ID;
 - a record from the SG-pair data → origin `SUBGRAPH_PAIR`, with the pair's source and destination subgraph IDs.
 
-**One candidate per link, with all its copies.** The builders group records by the duplicate key they use today. Each group gives one candidate: one built `DataLink` / `ControlLink` (system ID assigned, `linkType` from the first copy as today) plus every copy found. Records whose endpoints cannot be found are type 1 and never become candidates (§9.1, §9.3).
+**One candidate per link, with all its copies.** The builders group records by the duplicate key they use today. Each group gives one candidate: one built `DataLink` / `ControlLink` (system ID assigned, `linkType` from the first copy) plus every copy found. The rule step can then change `linkType` to the form it decides on (see "How the link rules decide" below). Records whose endpoints cannot be found are type 1 and never become candidates (§9.1, §9.3).
+
+A control link copy also keeps its own payload: `ControlLinkRecordCopy` adds `heapId` and `intentIds` to `LinkRecordCopy`. The candidate's `copies` are `ControlLinkRecordCopy` values, so no copy's heap or intents are lost when copies are grouped. The control link builder no longer collects port intents; the rule step does, from the links it keeps.
 
 **New domain types** (`packages/core/src/domain/validation/upload/upload-link-candidate.ts`):
 
@@ -1466,7 +1561,11 @@ export interface UploadDataLinkCandidate {
   link: DataLink;
   /** Every copy of this link in the file, in file order. Never empty. */
   copies: ReadonlyArray<LinkRecordCopy>;
-  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  /** The link's source port, with its identity (module and port). Names the link in issues. */
+  sourcePort: DataPortRef;
+  /** The link's destination port, with its identity (module and port). Names the link in issues. */
+  destinationPort: DataPortRef;
+  /** The file's own IDs for the link. Used in `uploadIssueKey`. */
   fileIds: {
     /** Source module instance ID from the file. */
     sourceInstanceId: number;
@@ -1479,13 +1578,25 @@ export interface UploadDataLinkCandidate {
   };
 }
 
+/** One copy of a control link record, with its own payload. */
+export interface ControlLinkRecordCopy extends LinkRecordCopy {
+  /** The heap ID this copy stores. */
+  heapId: number;
+  /** The intent IDs this copy stores, as in the file. */
+  intentIds: ReadonlyArray<number>;
+}
+
 /** A control link built from the file, with every copy of it the file contains. */
 export interface UploadControlLinkCandidate {
-  /** The built link. Inserted unless an upload rule flags it. */
+  /** The built link. Inserted unless an upload rule holds it back. */
   link: ControlLink;
-  /** Every copy of this link in the file, in file order. Never empty. */
-  copies: ReadonlyArray<LinkRecordCopy>;
-  /** The file's own IDs for the link. Used in issue messages and in `uploadIssueKey`. */
+  /** Every copy of this link in the file, in file order, each with its payload. Never empty. */
+  copies: ReadonlyArray<ControlLinkRecordCopy>;
+  /** Peer 1's control port, with its identity (module and port). Names the link in issues. */
+  peer1Port: ControlPortRef;
+  /** Peer 2's control port, with its identity (module and port). Names the link in issues. */
+  peer2Port: ControlPortRef;
+  /** The file's own IDs for the link. Used in `uploadIssueKey`. */
   fileIds: {
     /** Peer 1 module instance ID from the file. */
     peer1InstanceId: number;
@@ -1499,30 +1610,46 @@ export interface UploadControlLinkCandidate {
 }
 ```
 
+A candidate is built only when both ends were found (§9.1, §9.3), so its two port references are always set. The builder takes them from the `ForeignKeyMapper` getters it already calls for the endpoint checks.
+
 **What a held-back link is kept out of:**
 - Held-back links are not passed to `completeSubsystems()`, not inserted, and not passed to `buildAndInsertUsecases()`. Use cases get their SG-pairs from the file's use-case data, not from the links; the links only feed `computeUsecaseType()`.
-- The intents of a held-back control link stay on its two control ports. Intents belong to ports, so a later fix only has to create the link.
+- A held-back control link puts no intents on its two control ports. The rule step builds the port intents from the kept control links only; each kept link has exactly one payload. Different kept links on the same port add their intents to that port, as before. The intents of a held-back link are carried by its fix options instead, and set when the user applies one (see "Link fix commands" below).
+
+  *Why:* if the held-back link's intents were stored on its ports, the user's choice between copies with different intents would come too late: the ports would already have the first copy's intents. Also, the create handler uses a port's stored intents only when the port already has links, so stored intents of a link that is the only link at its port would not be used by the fix anyway.
 
 **Tests:**
-- Core unit (`EntityBuilderService`, both link builders): records keep their origin; records with the same key become one candidate with all copies, in file order.
+- Core unit (`EntityBuilderService`, both link builders): records keep their origin; records with the same key become one candidate with all copies, in file order; every control link copy keeps its own heap and intents.
+- Core unit (rule step): port intents come from kept control links only; a held-back control link adds none.
 
-**Link fix commands.** The link rules' insert fixes use the existing create commands, run by `POST /upload-issues/fix` (§5.9.7). The command does not remove the issue; the runner removes it in the same transaction that saves the link.
+**Link fix commands.** The link rules' insert fixes are run by `POST /upload-issues/fix` (§5.9.7). The command does not remove the issue; the runner removes it in the same transaction that saves the link.
 
 | Command | Payload (IDs as strings) | What it does | Used by |
 |---|---|---|---|
-| `CreateDataLinkCommand` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` | Creates the data link, with the checks of `CreateDataLinkHandler` | ARC-LINK-003, 006, 013 |
-| `CreateControlLinkCommand` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` | Creates the control link, with the checks of `CreateControlLinkFlatHandler` | ARC-LINK-003, 007, 013 |
+| `CreateDataLinkCommand` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` | Creates the data link, with the checks of `CreateDataLinkHandler` | ARC-LINK-008, 013 |
+| `CreateControlLinkWithIntentsCommand` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId`, `intentIds` | 1. `CreateControlLinkFlatHandler` creates the link with `heapId`, with all its checks. 2. `PatchControlLinkPropertiesHandler` sets the link's intents to `intentIds`, with all its checks | ARC-LINK-007, 008, 013 |
 
-Neither command has a `fromPayload()` yet; each gets one that reads the payload's string IDs and rejects an ID that is not a number. A held-back link connects two module ports directly, so the `...WithSubsystems` variants of these commands are not used; confirm this when the plan is written.
+`intentIds` is a comma-separated list, for example `"10,20"`, because every payload value is a string.
 
-The create checks apply to a fix as to the same link added by hand. For example, `validateLinkType()` in `data-link-endpoint-validation.ts` rejects an `INTER_USECASE` data link whose two subgraphs are in the same use case; a "keep as dangling link" fix then fails and its issue stays.
+**Why the control link fix has two steps.** The create command has no intents field: the create handler works the intents out from the ports (the intents already stored on a port that has links, otherwise the intents the module definition allows). So with the create command alone, two options that keep copies with different intents would create the same link. The patch handler is the existing way to set a control link's intents. Both handlers run inside the runner's one transaction (§5.9.7), so a failure in either step rolls back the whole fix. The patch handler sets the intents on every port joined to the link's ports through control links, not only on the link's own two ports; this is its normal behavior and the same as setting the intents by hand. `CreateControlLinkWithIntentsCommand` is used only by upload fixes and is not registered in `FixCommandDispatcher`.
 
-E2E: fix an ARC-LINK-003 issue with `POST /upload-issues/fix` and the "keep as SG-pair link" option → the issue is gone from `POST /validate`, the link exists in `data_links` with `linkType NORMAL`, and no session is active.
+A held-back link connects two module ports directly, so the `...WithSubsystems` variants of the create commands are not used.
 
-**Link upload issue facts.** Upload link issues (types 1 and 2) are rendered at upload without DB reads (§5.8), so they name a link by the file's own IDs, in `params`:
-- data link: `sourceInstanceId`, `sourcePortId`, `destinationInstanceId`, `destinationPortId`;
-- control link: `peer1InstanceId`, `peer1PortId`, `peer2InstanceId`, `peer2PortId`;
-- every type 1 and type 2 link code also has `uploadIssueKey` (§5.9.3), and codes that cover both kinds of link have `linkKind: 'DATA' | 'CONTROL'`.
+The create checks apply to a fix as to the same link added by hand. For example, `validateLinkType()` in `data-link-endpoint-validation.ts` rejects an `INTER_USECASE` data link whose two subgraphs are in the same use case. The link rules never offer such an option: an insert option is offered only when the file's use-case data lets it pass the create checks.
+
+E2E: a control link whose copies have different intents gets ARC-LINK-007; fixing it with the second copy's option → the issue is gone from `POST /validate`, the link exists in `control_links` with the second copy's heap, its ports have the second copy's intents, and no session is active.
+
+**Link upload issue facts.** Upload link issues (types 1, 2 and 2a) are rendered at upload without DB reads (§5.8). A held-back link is never in the DB, and a corrected link has no systemId the renderer can read at upload, so neither is named by a reference; a link is named by its ends:
+- type 1 (ARC-LINK-002, ARC-LINK-004): an end that was found is a reference in `relatedEntities`, and an end that was not found is named by the file's own IDs in `params`, as §9.1 and §9.3 describe;
+- types 2 and 2a (ARC-LINK-003, 006, 007, 008 upload shape, 013): both ends were found, so the link is named by its two port references in `relatedEntities` — `sourcePort` and `destinationPort` for a data link, `peer1Port` and `peer2Port` for a control link — taken from the candidate. Their `params` have no file IDs;
+- every type 1, 2 and 2a link code also has `uploadIssueKey` (§5.9.3), built from the file IDs, and codes that cover both kinds of link have `linkKind: 'DATA' | 'CONTROL'`;
+- a code that has more than one shape has `issueForm` in `params`, a fixed word that says which shape the fact has, for example `'CORRECTED'` for a warning. Each rule section lists its values.
+
+Use cases are not named in upload link issues, only subgraphs: at the time the rules run, the use cases have not been built and have no systemId. The two subgraphs, named with `subgraphIdentities`, are enough for the user to find the use case.
+
+A link gets at most one `ERROR` fact. It can get several `WARNING` facts, one per correction, each with a different code, so their keys never collide.
+
+In type 2 and 2a messages the link is written as `from ${sourcePort.displayName} to ${destinationPort.displayName}` for a data link and `between ${peer1Port.displayName} and ${peer2Port.displayName}` for a control link.
 
 `params` values can only be strings or numbers, so a list of things is passed as a comma-separated list of fixed words (for example `missing: 'SOURCE_MODULE,DESTINATION_PORT'`), and the template turns each word into text. The producer still writes no text.
 
@@ -1530,14 +1657,88 @@ The record keys for links are in `upload-issue-key.ts` (§5.9.3):
 - `dataLinkRecordKey(fileIds)` → `${hex(sourceInstanceId)}:${hex(sourcePortId)}->${hex(destinationInstanceId)}:${hex(destinationPortId)}`
 - `controlLinkRecordKey(fileIds)` → the same order-independent key the control-link builder uses to find duplicates today
 
-**How the type 2 rules share one decision.** A candidate (see "Link candidates and the link rule step" above) can look wrong in more than one way. So that it gets one issue, not several, the rules use one helper, `classifyLinkCopies(candidate)` in `packages/core/src/domain/validation/upload/link-copy-classifier.ts`. It returns the first result that matches, in this order:
+**What use cases contain.** Choosing a link's form needs the use cases, but the use cases are built after the links. So before the rule step, `EntityBuilderService.buildUsecaseContents(parsedAcdb)` reads the file's use-case data and builds `UsecaseContents` (`packages/core/src/domain/validation/upload/usecase-contents.ts`). For each use case it holds the set of subgraph systemIds and the set of directed SG-pairs, mapped with the `ForeignKeyMapper` (the subgraphs are already built, so their mappings exist). A subgraph or pair the mapper cannot find is skipped, as `UsecaseBuilder` does. It answers two questions:
+- `holdBoth(a, b)`: does some use case hold subgraphs `a` and `b`?
+- `listsPair(source, dest)`: does some use case that holds both subgraphs list the pair `source→dest`, in that direction?
 
-| Order | Result | When | Rule |
-|---|---|---|---|
-| 1 | `DANGLING_AND_SG_PAIR` | At least one dangling copy and at least one `SUBGRAPH_PAIR` copy (data or control link) | ARC-LINK-003 |
-| 2 | `REPEATED_IN_SAME_PLACE` | Two copies from the same place: the same subgraph, or the same SG-pair | ARC-LINK-006 (data) / ARC-LINK-007 (control) |
-| 3 | `DANGLING_MISSING_COPY` | Every copy is dangling, and the copies are not in both the source module's subgraph and the destination module's subgraph | ARC-LINK-013 |
-| 4 | `OK` | Anything else, including the normal dangling case (one copy in each of its two subgraphs) | — |
+The direction asked about depends on the link:
+- a data link: its source subgraph → its destination subgraph;
+- a control link with an SG-pair copy: the direction of that SG-pair copy in the file;
+- a control link with dangling copies only: peer 1's subgraph → peer 2's subgraph, as stored by the first copy.
+
+*Example:* use case U1 holds A and B and lists B→A; use case U2 holds A and B and lists nothing. For a data link from A to B, `holdBoth(A, B)` is true and `listsPair(A, B)` is false. A pair listed by one use case is enough; other use cases that hold A and B need not list it.
+
+`UsecaseContents` is used only at upload. The ARC-LINK-008 `SAVE_FILE` rule keeps its own check on the DB use cases (§9.7).
+
+**How the link rules decide.** A candidate (see "Link candidates and the link rule step" above) can have several problems at once; for example, a dangling link can be stored twice in one subgraph while a use case also holds both of its subgraphs. So that every problem is taken into account and the link gets at most one error, the rule step makes one decision per candidate with `decideLinkCopies(candidate, usecaseContents)` in `packages/core/src/domain/validation/upload/link-copy-decision.ts`, and puts the decisions in the context. The rules only turn decisions into facts.
+
+```typescript
+/** What the upload does with one link candidate. */
+export interface LinkCopyDecision {
+  /** LOAD: inserted at upload. HOLD_BACK: not inserted; `error` says why. */
+  outcome: 'LOAD' | 'HOLD_BACK';
+  /** The form the link is inserted in, or that its insert fix options use. */
+  linkType: DataLinkType | ControlLinkType;
+  /** What the upload corrected; each becomes one warning, only when the link is inserted. */
+  corrections: ReadonlyArray<LinkCopyCorrection>;
+  /** Set when HOLD_BACK: the one error and what its fix options need. */
+  error?: LinkCopyError;
+}
+
+/** One correction the upload made to a link's copies. */
+export type LinkCopyCorrection =
+  | 'MERGED_COPIES'           // copies repeated in one place were inserted once (ARC-LINK-006 / 007)
+  | 'DROPPED_DANGLING_COPIES' // the SG-pair copy was kept (ARC-LINK-003)
+  | 'DROPPED_SG_PAIR_COPY';   // the dangling copies were kept (ARC-LINK-003)
+
+/** Why a link is held back. */
+export interface LinkCopyError {
+  /** The code of the error. */
+  code: 'ARC-LINK-003' | 'ARC-LINK-007' | 'ARC-LINK-008' | 'ARC-LINK-013';
+  /** Whether the pair is listed, so a "keep as SG-pair link" option can be offered. */
+  pairListed: boolean;
+  /** Control links whose copies differ: each distinct payload, in file order. Otherwise empty. */
+  payloads: ReadonlyArray<ControlLinkPayload>;
+}
+```
+
+`decideLinkCopies()` decides in three steps:
+
+1. **Repeated copies.** Two or more copies in the same place (the same subgraph, or the same SG-pair) add `MERGED_COPIES`.
+2. **The form.** From the kinds of copy and `usecaseContents`. "Complete" means one dangling copy in the source subgraph and one in the destination subgraph.
+
+   | Copies | Use cases | Result |
+   |---|---|---|
+   | in one subgraph | — | that form (`linkType` as built) |
+   | dangling and SG-pair | a use case holds A and B, and the pair is listed | SG-pair form; `DROPPED_DANGLING_COPIES` |
+   | dangling and SG-pair | a use case holds A and B, and the pair is not listed | error ARC-LINK-003 |
+   | dangling and SG-pair | no use case holds A and B; dangling copies complete | dangling form; `DROPPED_SG_PAIR_COPY` |
+   | dangling and SG-pair | no use case holds A and B; a dangling copy missing | error ARC-LINK-013 |
+   | dangling only | a use case holds A and B | error ARC-LINK-008 |
+   | dangling only | no use case holds A and B; a copy missing | error ARC-LINK-013 |
+   | dangling only | no use case holds A and B; copies complete | dangling form |
+   | SG-pair only | — | SG-pair form, as before |
+
+   The SG-pair form is `EC` when the UI metadata marks the link as EC, otherwise `NORMAL`. The dangling form is `INTER_USECASE`.
+3. **The payload** (control links). When the copies have more than one distinct payload: if step 2 gave no error, the error is ARC-LINK-007; otherwise the step 2 error keeps its code. Either way `payloads` lists the distinct payloads, and each insert option is offered once per payload. The upload never picks a payload by itself: not the first copy, and not by looking at other links on the same ports, because those links can be wrong too and are not evidence of which copy is right.
+
+The outcome is HOLD_BACK when there is an error, otherwise LOAD. A HOLD_BACK decision still lists its corrections, but no warning is made for them.
+
+The rule step then:
+- for LOAD: sets `link.linkType` to the decided form and keeps the link;
+- for HOLD_BACK: holds the link back;
+- returns the kept links, the error facts, the warning facts (each with its link's systemId, so the orchestrator can leave out the warnings of a link whose row the DB refused), and the port intents of the kept control links.
+
+**Unit tests (`decideLinkCopies()`):** one test per row of the form table, and:
+- copies repeated in one place, nothing else wrong → LOAD with `MERGED_COPIES`;
+- the normal dangling link (one copy in each of its two subgraphs) → LOAD, no corrections;
+- the first use case does not hold A and B but a later one holds them and lists the pair → SG-pair form;
+- a pair listed only in the other direction → not listed, for a data link, a control link with an SG-pair copy, and a dangling-only control link;
+- control copies with the same intents in a different order → one payload; different intents, or the same intents with different heaps → two payloads and ARC-LINK-007;
+- different payloads together with an ARC-LINK-003, 008 or 013 error → that code, with both payloads;
+- copies repeated in one place plus an error → HOLD_BACK, and no warning is made.
+
+**Unit tests (`UsecaseContents`):** `holdBoth` and `listsPair`; the direction is checked; a pair counts only in a use case that holds both subgraphs; unmapped subgraphs are skipped.
 
 ---
 
@@ -1573,20 +1774,34 @@ No issue reaches the user today. A rule would never see the link, because no ent
 ```
 missing = []   // fixed words naming what cannot be found; the template turns them into text
 
-// Step 1: modules
-if source module instance not found:      missing.push('SOURCE_MODULE')
-if destination module instance not found: missing.push('DESTINATION_MODULE')
+// Step 1: modules — use getSpfModuleRef to get a full EntityRef with identity
+sourceModuleRef = foreignKeyMapper.getSpfModuleRef(sourceInstanceNaturalId)   // undefined if not found
+destModuleRef   = foreignKeyMapper.getSpfModuleRef(destInstanceNaturalId)     // undefined if not found
 
-// Step 2: ports — only for a module that was found (a port is looked up on its module)
-if source module found and source port not found:           missing.push('SOURCE_PORT')
-if destination module found and destination port not found: missing.push('DESTINATION_PORT')
+if !sourceModuleRef: missing.push('SOURCE_MODULE')
+if !destModuleRef:   missing.push('DESTINATION_MODULE')
+
+// Step 2: ports — only for a module that was found; use getSourceDataPortRef / getDestinationDataPortRef
+sourcePortRef = undefined
+destPortRef   = undefined
+if sourceModuleRef:
+  sourcePortRef = foreignKeyMapper.getSourceDataPortRef(sourceInstanceNaturalId, sourcePortNaturalId)
+  if !sourcePortRef: missing.push('SOURCE_PORT')
+if destModuleRef:
+  destPortRef = foreignKeyMapper.getDestinationDataPortRef(destInstanceNaturalId, destPortNaturalId)
+  if !destPortRef: missing.push('DESTINATION_PORT')
 
 // Step 3: subgraphs — only for a module that was found
-if source module found and its subgraph not found:      missing.push('SOURCE_SUBGRAPH')
-if destination module found and its subgraph not found: missing.push('DESTINATION_SUBGRAPH')
+if sourceModuleRef and its subgraph not found: missing.push('SOURCE_SUBGRAPH')
+if destModuleRef   and its subgraph not found: missing.push('DESTINATION_SUBGRAPH')
+
+// Step 4: name an endpoint whose subgraph is missing by its module, so the text can say "subgraph of <module>"
+if 'SOURCE_SUBGRAPH' in missing:      sourcePortRef = undefined
+if 'DESTINATION_SUBGRAPH' in missing: destPortRef   = undefined
 
 if missing is not empty:
-  uploadIssueFacts.push(newDataLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  uploadIssueFacts.push(newDataLinkEndpointNotFoundIssue(
+    fileIds, missing.join(','), { sourceModuleRef, sourcePortRef, destModuleRef, destPortRef }))
   keep the existing logWarn for each case
   return null   // no candidate is built
 ```
@@ -1601,17 +1816,38 @@ if missing is not empty:
 ```typescript
 // ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND = 'ARC-LINK-002'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {sourceInstanceId: number; sourcePortId: number; destinationInstanceId: number;
-//      destinationPortId: number; missing: string; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort?: DataPortRef; sourceModule?: SpfModuleRef;
+//       destinationPort?: DataPortRef; destinationModule?: SpfModuleRef },
+//     { sourceInstanceId?: number; sourcePortId?: number;
+//       destinationInstanceId?: number; destinationPortId?: number;
+//       missing: string; uploadIssueKey: string },
 //     {RESOLVE: Context}>
+// Per endpoint, at most one ref is set and at most one file ID stays in params (§5.8):
+//   module, port and subgraph found → portRef in relatedEntities; no file IDs in params
+//   module found, port not          → moduleRef in relatedEntities; portId in params
+//   module found, subgraph missing  → moduleRef in relatedEntities; portId in params (even if the port was found)
+//   module not found                → no ref; instanceId in params
 // missing: comma-separated words from SOURCE_MODULE, DESTINATION_MODULE, SOURCE_PORT,
 //   DESTINATION_PORT, SOURCE_SUBGRAPH, DESTINATION_SUBGRAPH
 {
   code: ISSUE_CODE.LINK_DATA_ENDPOINT_NOT_FOUND,
   severity: ERROR,
   category: BLOCKING,
-  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-002', dataLinkRecordKey(fileIds)) },
+  relatedEntities: {
+    ...(sourcePortRef ? { sourcePort: sourcePortRef }
+        : sourceModuleRef ? { sourceModule: sourceModuleRef } : {}),
+    ...(destPortRef   ? { destinationPort: destPortRef }
+        : destModuleRef   ? { destinationModule: destModuleRef } : {}),
+  },
+  params: {
+    ...(sourceModuleRef ? {} : { sourceInstanceId }),
+    ...(sourceModuleRef && !sourcePortRef ? { sourcePortId } : {}),
+    ...(destModuleRef   ? {} : { destinationInstanceId }),
+    ...(destModuleRef   && !destPortRef   ? { destinationPortId } : {}),
+    missing,
+    uploadIssueKey: buildUploadIssueKey('ARC-LINK-002', dataLinkRecordKey(fileIds)),
+  },
   fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
                  commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
   // no impactedEntity: the link is never created, so it has no systemId
@@ -1619,18 +1855,33 @@ if missing is not empty:
 ```
 
 **Templates:**
-- Message: `Data link from module instance ${hex(sourceInstanceId)} port ${hex(sourcePortId)} to module instance ${hex(destinationInstanceId)} port ${hex(destinationPortId)} was not loaded: ${describeMissing(missing)} cannot be found.` — `describeMissing` turns each word into text, for example `SOURCE_PORT` → "port 0x… on module instance 0x…".
+- Message: `Data link from [sourceEndpoint] to [destinationEndpoint] was not loaded: ${describeMissing(missing, refs)} cannot be found.`
+
+  `sourceEndpoint` resolves to the most specific name available:
+  - `sourcePort` set → `sourcePort.displayName` (port and module named together via `LinkEndpoint` identity)
+  - `sourceModule` set → `${sourceModule.displayName} port ${hex(sourcePortId)}`
+  - neither → `module instance ${hex(sourceInstanceId)}`
+
+  `destinationEndpoint` follows the same pattern with `destinationPort`, `destinationModule`, `destinationInstanceId`, `destinationPortId`.
+
+  `describeMissing` uses refs when the missing word implies the module was found (which is deterministic from the word itself):
+  - `SOURCE_MODULE` → `module instance ${hex(sourceInstanceId)}`
+  - `SOURCE_PORT` → `port ${hex(sourcePortId)} on ${sourceModule.displayName}`
+  - `SOURCE_SUBGRAPH` → `subgraph of ${sourceModule.displayName}`
+  - same pattern for `DESTINATION_*` words
+
 - `RESOLVE`: `Accept that this data link is not loaded and remove the issue.`
 
 **Unit tests** (`DataLinkBuilder`):
 - Modules, ports and subgraphs all found → candidate built, no issue
-- Source module missing → no candidate, one issue naming the source module instance
-- Destination module missing → no candidate, one issue naming the destination module instance
-- Both modules missing → one issue naming both module instances; no port or subgraph entries
-- Source port missing (module found) → no candidate, one issue naming the port and its module instance
-- Destination port missing (module found) → no candidate, one issue naming the port and its module instance
-- Source module's subgraph missing → no candidate, one issue naming the subgraph of the source module instance
-- Source module missing and destination port missing → one issue naming both
+- Source module missing → no candidate, one issue: `sourceInstanceId` in params, no source ref; the message names the source as `module instance 0x…` with no port
+- Destination module missing → no candidate, one issue: `destinationInstanceId` in params, no destination ref
+- Both modules missing → one issue: both instance IDs in params, no refs
+- Source port missing (module found) → no candidate, one issue: `sourceModule` in `relatedEntities`, `sourcePortId` in params
+- Destination port missing (module found) → no candidate, one issue: `destinationModule` in `relatedEntities`, `destinationPortId` in params
+- Source module + source port both found, destination module missing → one issue: `sourcePort` in `relatedEntities`, `destinationInstanceId` in params
+- Source module and port found, subgraph missing → no candidate, one issue: `sourceModule` in `relatedEntities`, no `sourcePort`, `sourcePortId` in params, `SOURCE_SUBGRAPH` in missing
+- Source module missing and destination port missing → one issue: `sourceInstanceId` in params, `destinationModule` in `relatedEntities`, `destinationPortId` in params
 - Same link record twice in the input, endpoint missing → one issue
 
 **Upload test:** an upload with a data link whose module instance is not in the file returns one ARC-LINK-002 issue in the response and stores it in `files.upload_issues`. The status stays `READY`, and a following `POST /validate` returns the issue with `blockedSave: true`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
@@ -1639,69 +1890,106 @@ if missing is not empty:
 
 ### 9.2 ARC-LINK-003 — Link Stored as Both a Dangling Link and an SG-Pair Link
 
-**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Upload issue type:** 2a — corrected during upload; 2 — when a use case holds both subgraphs but does not list the pair (§5.9.5)
 **Class:** `DanglingLinkDuplicatesSgPairRule`
 **File:** `packages/core/src/domain/validation/rules/link/dangling-link-duplicates-sg-pair.rule.ts`
-**Severity:** `ERROR`
+**Severity:** `WARNING` when corrected; `ERROR` when the pair is not listed
 **Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
 **Context profile:** `UploadValidationContext`
 **QACT Code:** E100
 **Description:** The file stores the same data or control link (same modules and ports) both as a dangling link in a subgraph and as an SG-pair link. The link must be one or the other.
-**Fix:** Yes — the user picks which one to keep
+**Fix:** None when corrected; "don't load" when the pair is not listed
 **DB Constraint:** Yes — the unique port index allows only one copy: (`sourcePortSystemId`, `destinationPortSystemId`) on `data_links`, (`nodeAPortSystemId`, `nodeBPortSystemId`) on `control_links`
 
-**Today:** the builder keeps the first copy (the dangling one, because subgraph link properties are read before the SG-pair data) and drops the SG-pair copy, only logging a count. The user gets no issue.
+**Before:** neither copy was inserted, and the user picked "keep as dangling link" or "keep as SG-pair link". When a use case holds both subgraphs, the create checks refuse the dangling form, so that option could never succeed; and when no use case holds both, the SG-pair form has no use case to belong to.
 
-**New behavior:** neither copy is inserted. The link is held back until the user applies one of the two fixes.
+**New behavior:** the use cases decide the form (§9, "How the link rules decide"). A and B are the link's two subgraphs.
+
+| Use cases | What the upload does | Fact |
+|---|---|---|
+| A use case holds A and B and lists the pair | Inserts the SG-pair link (`NORMAL`, or `EC`) and drops the dangling copies | `WARNING`, `correction: 'DROPPED_DANGLING_COPIES'` |
+| No use case holds A and B, and the dangling copies are complete | Inserts the dangling link (`INTER_USECASE`) and drops the SG-pair copy | `WARNING`, `correction: 'DROPPED_SG_PAIR_COPY'` |
+| A use case holds A and B, but no such use case lists the pair | Holds the link back | `ERROR`, `issueForm: 'PAIR_NOT_LISTED'`, option "don't load" |
+| No use case holds A and B, and a dangling copy is missing | Holds the link back | ARC-LINK-013 (§9.8), not this code |
+
+*Example:* use case U holds subgraphs A and B and lists the pair A→B. Data link L from a module in A to a module in B is stored as a dangling link in A and in B, and also in the SG-pair data under A→B. The upload inserts L once as a `NORMAL` link and stores an ARC-LINK-003 warning. If U did not list A→B, L would be held back with the "pair not listed" error.
+
+**Why "pair not listed" offers no insert option.** Keeping the SG-pair form would need the pair added to a use case, which the author did not write; the upload never changes a use case (§5.9.5). The dangling form is refused by the create checks while a use case holds both subgraphs. So the user either leaves the link out, or adds the pair to the use case in the designer and then creates the link.
+
+**Control links.** A warning is made only when every copy has the same payload. When the payloads differ and the form was decided, the link is held back with ARC-LINK-007 instead (§9.6). In the "pair not listed" case the payloads do not matter, because the only option is "don't load".
 
 **Algorithm:**
 
 ```
 For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
-  if classifyLinkCopies(candidate) === DANGLING_AND_SG_PAIR:
-    → emit issue
+  decision = the candidate's decision from context.dataLinkDecisions / controlLinkDecisions
+  if decision.outcome === LOAD and decision.corrections has DROPPED_DANGLING_COPIES or DROPPED_SG_PAIR_COPY:
+    → emit the warning
+  if decision.outcome === HOLD_BACK and decision.error.code === ARC-LINK-003:
+    → emit the error
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand` with its peers, ports and `heapId`):
+**Issue facts** (§5.8; data link shown — a control link uses `peer1Port` / `peer2Port`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR = 'ARC-LINK-003'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {linkKind: string; <the link's file IDs>; uploadIssueKey: string},
-//     {KEEP_AS_DANGLING: Context; KEEP_AS_SG_PAIR: Context}>
+//   CodeContext<
+//     { sourcePort?: DataPortRef; destinationPort?: DataPortRef;
+//       peer1Port?: ControlPortRef; peer2Port?: ControlPortRef;
+//       pairSubgraphs?: EntityRef<'Subgraph'>[] },
+//     { linkKind: string; issueForm: string; correction?: string; uploadIssueKey: string },
+//     { DONT_LOAD: Context }>
+// linkKind 'DATA' → sourcePort and destinationPort are set; 'CONTROL' → peer1Port and peer2Port are set.
+// issueForm 'CORRECTED' → WARNING, correction is set, no pairSubgraphs, no fix options.
+// issueForm 'PAIR_NOT_LISTED' → ERROR, pairSubgraphs is the SG-pair copy's source then destination
+//   subgraph, with identity from context.subgraphIdentities; one DONT_LOAD option.
+
+// Warning
+{
+  code: ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
+  severity: WARNING,
+  category: NON_BLOCKING,
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort },
+  params: { linkKind: 'DATA', issueForm: 'CORRECTED', correction: 'DROPPED_DANGLING_COPIES', uploadIssueKey },
+  fixOptions: [],
+}
+
+// Error
 {
   code: ISSUE_CODE.LINK_DANGLING_AND_SG_PAIR,
   severity: ERROR,
   category: BLOCKING,
-  params: { linkKind: 'DATA', ...fileIds, uploadIssueKey },
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     pairSubgraphs },
+  params: { linkKind: 'DATA', issueForm: 'PAIR_NOT_LISTED', uploadIssueKey },
   fixOptions: [
-    { id: 'keep-as-dangling-link', kind: 'KEEP_AS_DANGLING', commandType: 'CreateDataLinkCommand',
-      commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
-    { id: 'keep-as-sg-pair-link', kind: 'KEEP_AS_SG_PAIR', commandType: 'CreateDataLinkCommand',
-      commandPayload: { linkType: sgPairLinkType, ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'dont-load-link', kind: 'DONT_LOAD', commandType: 'ResolveUploadIssueCommand',
+      commandPayload: { uploadIssueKey }, requiredClientInputs: [] },
   ],
 }
-// linkEndpoints: the link's modules and ports from candidate.link, as strings
-// sgPairLinkType: data link — 'EC' when candidate.link.linkType is EC, otherwise 'NORMAL';
-//   control link — always 'NORMAL' (control links have no EC type)
 // uploadIssueKey: buildUploadIssueKey('ARC-LINK-003', recordKey), with the data or control record key
 ```
 
-**Templates:**
-- Message: `${Data|Control} link ${the link, named by its file IDs} was not loaded: the file stores it both as a dangling link and as an SG-pair link. Choose which one to keep.`
-- `KEEP_AS_DANGLING`: `Keep it as a dangling link (subgraph level).`
-- `KEEP_AS_SG_PAIR`: `Keep it as an SG-pair link (use-case level).`
-
-"Keep as dangling link" can be rejected by the create check `validateLinkType()` (`data-link-endpoint-validation.ts`; the control-link create handler has the same check) when both subgraphs are in the same use case. The fix then fails and the issue stays; the user picks the SG-pair option (§5.9.7).
+**Templates:** the link text is the type 2 form in "Link upload issue facts" (§9 intro).
+- `CORRECTED`, `DROPPED_DANGLING_COPIES`: `${Data|Control} link ${the link} was stored both as a dangling link and as an SG-pair link. It was loaded as an SG-pair link and its dangling copies were removed, because a use case holds both of its subgraphs and lists the pair.`
+- `CORRECTED`, `DROPPED_SG_PAIR_COPY`: `${Data|Control} link ${the link} was stored both as a dangling link and as an SG-pair link. It was loaded as a dangling link and its SG-pair copy was removed, because no use case holds both of its subgraphs.`
+- `PAIR_NOT_LISTED`: `${Data|Control} link ${the link} was not loaded: the file stores it both as a dangling link and as an SG-pair link, and a use case holds ${pairSubgraphs[0].displayName} and ${pairSubgraphs[1].displayName} but does not list the pair from ${pairSubgraphs[0].displayName} to ${pairSubgraphs[1].displayName}. To keep the link, add the pair to the use case, then create the link.`
+- `DONT_LOAD`: `Don't load the link.`
 
 **Unit tests:**
-- Normal dangling link (one copy in each of its two subgraphs) → no issue
-- SG-pair link only → no issue
-- Dangling data link copies plus an SG-pair copy → one issue with both fix options, linkTypes `INTER_USECASE` and `NORMAL`
-- Same, with an EC data link → the SG-pair fix uses `EC`
-- Dangling control link copies plus an SG-pair copy → one issue whose fixes use `CreateControlLinkCommand`, linkTypes `INTER_USECASE` and `NORMAL`
+- Normal dangling link (one copy in each of its two subgraphs) → no fact
+- SG-pair link only → no fact
+- Dangling data link copies plus an SG-pair copy, the pair listed → one warning, `DROPPED_DANGLING_COPIES`, no fix options; `sourcePort` and `destinationPort` in `relatedEntities`, no file IDs in params
+- Same, with no use case holding both subgraphs and complete dangling copies → one warning, `DROPPED_SG_PAIR_COPY`
+- Same, with a use case holding both subgraphs but not listing the pair → one error, `PAIR_NOT_LISTED`, `pairSubgraphs` set, only the `DONT_LOAD` option
+- The same three cases for a control link → `peer1Port` and `peer2Port` in `relatedEntities`
+- Control link copies with different payloads and the pair listed → no ARC-LINK-003 fact (ARC-LINK-007 instead)
+- A link held back by another code → no ARC-LINK-003 warning
 
-**Upload test:** an upload with a dangling data link that is also in the SG-pair data returns one ARC-LINK-003 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` and "keep as SG-pair link" removes the issue, and the link exists with `linkType NORMAL`; no session is left open.
+**Upload tests:**
+- A dangling data link that is also in the SG-pair data, the pair listed → the link is in `data_links` with `linkType NORMAL`; the ARC-LINK-003 warning is in the upload response and in a later `POST /validate`, and `blockedSave` is false.
+- The same with no use case holding both subgraphs → the link is in `data_links` with `linkType INTER_USECASE`, with the warning.
+- The same with a use case holding both subgraphs but not listing the pair → the link is not in `data_links`; one ARC-LINK-003 error. Fixing it with "don't load" removes the issue; no session is left open.
 
 ---
 
@@ -1735,25 +2023,39 @@ No issue reaches the user today. A rule would never see the link, because no ent
 ```
 missing = []   // fixed words naming what cannot be found; the template turns them into text
 
-// Step 1: modules
-if peer1 module instance not found: missing.push('PEER1_MODULE')
-if peer2 module instance not found: missing.push('PEER2_MODULE')
+// Step 1: modules — use getSpfModuleRef to get a full EntityRef with identity
+peer1ModuleRef = foreignKeyMapper.getSpfModuleRef(peer1InstanceNaturalId)   // undefined if not found
+peer2ModuleRef = foreignKeyMapper.getSpfModuleRef(peer2InstanceNaturalId)   // undefined if not found
 
-// Step 2: control ports — only for a module that was found (a port is looked up on its module)
-if peer1 module found and peer1 control port not found: missing.push('PEER1_PORT')
-if peer2 module found and peer2 control port not found: missing.push('PEER2_PORT')
+if !peer1ModuleRef: missing.push('PEER1_MODULE')
+if !peer2ModuleRef: missing.push('PEER2_MODULE')
+
+// Step 2: control ports — only for a module that was found; use getControlPortRef
+peer1PortRef = undefined
+peer2PortRef = undefined
+if peer1ModuleRef:
+  peer1PortRef = foreignKeyMapper.getControlPortRef(peer1InstanceNaturalId, peer1PortNaturalId)
+  if !peer1PortRef: missing.push('PEER1_PORT')
+if peer2ModuleRef:
+  peer2PortRef = foreignKeyMapper.getControlPortRef(peer2InstanceNaturalId, peer2PortNaturalId)
+  if !peer2PortRef: missing.push('PEER2_PORT')
 
 // Step 3: subgraphs — only for a module that was found
-if peer1 module found and its subgraph not found: missing.push('PEER1_SUBGRAPH')
-if peer2 module found and its subgraph not found: missing.push('PEER2_SUBGRAPH')
+if peer1ModuleRef and its subgraph not found: missing.push('PEER1_SUBGRAPH')
+if peer2ModuleRef and its subgraph not found: missing.push('PEER2_SUBGRAPH')
+
+// Step 4: name an endpoint whose subgraph is missing by its module, so the text can say "subgraph of <module>"
+if 'PEER1_SUBGRAPH' in missing: peer1PortRef = undefined
+if 'PEER2_SUBGRAPH' in missing: peer2PortRef = undefined
 
 if missing is not empty:
-  uploadIssueFacts.push(newControlLinkEndpointNotFoundIssue(fileIds, missing.join(',')))
+  uploadIssueFacts.push(newControlLinkEndpointNotFoundIssue(
+    fileIds, missing.join(','), { peer1ModuleRef, peer1PortRef, peer2ModuleRef, peer2PortRef }))
   logWarn control_link_endpoint_not_found
   return null   // no candidate is built
 ```
 
-- The module and port checks call `foreignKeyMapper.getSpfModuleSystemId()` and `foreignKeyMapper.getControlPortSystemId()` directly instead of the throwing helpers, so a missing endpoint is told apart from other errors. Other errors caught by the `catch` in `processControlLinkProperty()` stay log-only.
+- The module and port checks call `foreignKeyMapper.getSpfModuleRef()` and `foreignKeyMapper.getControlPortRef()` directly instead of the throwing helpers, so a missing endpoint is told apart from other errors. Other errors caught by the `catch` in `processControlLinkProperty()` stay log-only.
 - All checks run before returning, so one issue lists everything that is missing for that link.
 - The builder groups records with the same peers and ports into one candidate (see "Link candidates and the link rule step" in the §9 intro) before converting, so a link stored twice gives one issue.
 
@@ -1763,17 +2065,38 @@ if missing is not empty:
 ```typescript
 // ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND = 'ARC-LINK-004'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {peer1InstanceId: number; peer1PortId: number; peer2InstanceId: number;
-//      peer2PortId: number; missing: string; uploadIssueKey: string},
+//   CodeContext<
+//     { peer1Port?: ControlPortRef; peer1Module?: SpfModuleRef;
+//       peer2Port?: ControlPortRef; peer2Module?: SpfModuleRef },
+//     { peer1InstanceId?: number; peer1PortId?: number;
+//       peer2InstanceId?: number; peer2PortId?: number;
+//       missing: string; uploadIssueKey: string },
 //     {RESOLVE: Context}>
+// Per endpoint, at most one ref is set and at most one file ID stays in params (§5.8):
+//   module, port and subgraph found → portRef in relatedEntities; no file IDs in params
+//   module found, port not          → moduleRef in relatedEntities; portId in params
+//   module found, subgraph missing  → moduleRef in relatedEntities; portId in params (even if the port was found)
+//   module not found                → no ref; instanceId in params
 // missing: comma-separated words from PEER1_MODULE, PEER2_MODULE, PEER1_PORT,
 //   PEER2_PORT, PEER1_SUBGRAPH, PEER2_SUBGRAPH
 {
   code: ISSUE_CODE.LINK_CONTROL_ENDPOINT_NOT_FOUND,
   severity: ERROR,
   category: BLOCKING,
-  params: { ...fileIds, missing, uploadIssueKey: buildUploadIssueKey('ARC-LINK-004', controlLinkRecordKey(fileIds)) },
+  relatedEntities: {
+    ...(peer1PortRef ? { peer1Port: peer1PortRef }
+        : peer1ModuleRef ? { peer1Module: peer1ModuleRef } : {}),
+    ...(peer2PortRef ? { peer2Port: peer2PortRef }
+        : peer2ModuleRef ? { peer2Module: peer2ModuleRef } : {}),
+  },
+  params: {
+    ...(peer1ModuleRef ? {} : { peer1InstanceId }),
+    ...(peer1ModuleRef && !peer1PortRef ? { peer1PortId } : {}),
+    ...(peer2ModuleRef ? {} : { peer2InstanceId }),
+    ...(peer2ModuleRef && !peer2PortRef ? { peer2PortId } : {}),
+    missing,
+    uploadIssueKey: buildUploadIssueKey('ARC-LINK-004', controlLinkRecordKey(fileIds)),
+  },
   fixOptions: [{ id: 'resolve-upload-issue', kind: 'RESOLVE', commandType: 'ResolveUploadIssueCommand',
                  commandPayload: { uploadIssueKey }, requiredClientInputs: [] }],
   // no impactedEntity: the link is never created, so it has no systemId
@@ -1781,17 +2104,32 @@ if missing is not empty:
 ```
 
 **Templates:**
-- Message: `Control link between module instance ${hex(peer1InstanceId)} port ${hex(peer1PortId)} and module instance ${hex(peer2InstanceId)} port ${hex(peer2PortId)} was not loaded: ${describeMissing(missing)} cannot be found.`
+- Message: `Control link between [peer1Endpoint] and [peer2Endpoint] was not loaded: ${describeMissing(missing, refs)} cannot be found.`
+
+  `peer1Endpoint` resolves to the most specific name available:
+  - `peer1Port` set → `peer1Port.displayName` (port and module named together via `LinkEndpoint` identity)
+  - `peer1Module` set → `${peer1Module.displayName} port ${hex(peer1PortId)}`
+  - neither → `module instance ${hex(peer1InstanceId)}`
+
+  `peer2Endpoint` follows the same pattern with `peer2Port`, `peer2Module`, `peer2InstanceId`, `peer2PortId`.
+
+  `describeMissing` uses refs when the missing word implies the module was found:
+  - `PEER1_MODULE` → `module instance ${hex(peer1InstanceId)}`
+  - `PEER1_PORT` → `port ${hex(peer1PortId)} on ${peer1Module.displayName}`
+  - `PEER1_SUBGRAPH` → `subgraph of ${peer1Module.displayName}`
+  - same pattern for `PEER2_*` words
+
 - `RESOLVE`: `Accept that this control link is not loaded and remove the issue.`
 
 **Unit tests** (`ControlLinkBuilder`):
 - Modules, control ports and subgraphs all found → candidate built, no issue
-- Peer 1 module missing → no candidate, one issue naming peer 1's module instance
-- Peer 2 module missing → no candidate, one issue naming peer 2's module instance
-- Both modules missing → one issue naming both module instances; no port or subgraph entries
-- Peer 1 control port missing (module found) → no candidate, one issue naming the port and its module instance
-- Peer 2 module's subgraph missing → no candidate, one issue naming the subgraph of peer 2's module instance
-- Peer 1 module missing and peer 2 control port missing → one issue naming both
+- Peer 1 module missing → no candidate, one issue: `peer1InstanceId` in params, no peer 1 ref; the message names peer 1 as `module instance 0x…` with no port
+- Peer 2 module missing → no candidate, one issue: `peer2InstanceId` in params, no peer 2 ref
+- Both modules missing → one issue: both instance IDs in params, no refs
+- Peer 1 control port missing (module found) → no candidate, one issue: `peer1Module` in `relatedEntities`, `peer1PortId` in params
+- Peer 1 module + port both found, peer 2 module missing → one issue: `peer1Port` in `relatedEntities`, `peer2InstanceId` in params
+- Peer 2 module and port found, subgraph missing → no candidate, one issue: `peer2Module` in `relatedEntities`, no `peer2Port`, `peer2PortId` in params, `PEER2_SUBGRAPH` in missing
+- Peer 1 module missing and peer 2 control port missing → one issue: `peer1InstanceId` in params, `peer2Module` in `relatedEntities`, `peer2PortId` in params
 - Same link record twice in the input, endpoint missing → one issue
 
 **Upload test:** an upload with a control link whose peer module instance is not in the file returns one ARC-LINK-004 issue in the response and stores it in `files.upload_issues`. The status stays `READY`. Fixing it with `POST /upload-issues/fix` and the resolve option removes the issue without opening a session, and a following `POST /validate` no longer returns it.
@@ -1850,104 +2188,165 @@ For each controlLink in context.controlLinks:
 
 ### 9.5 ARC-LINK-006 — Same Data Link Stored Twice
 
-**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Upload issue type:** 2a — corrected during upload (§5.9.5)
 **Class:** `DuplicateDataLinkRule`
 **File:** `packages/core/src/domain/validation/rules/link/duplicate-data-link.rule.ts`
-**Severity:** `ERROR`
+**Severity:** `WARNING`
 **Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
 **Context profile:** `UploadValidationContext`
 **QACT Code:** E119
 **Description:** The same data link (same modules and ports) is stored more than once in one subgraph's link property or in one SG-pair.
-**Fix:** Yes — insert the link once
+**Fix:** None — the upload inserts the link once
 **DB Constraint:** Yes — the unique index on (`sourcePortSystemId`, `destinationPortSystemId`) allows only one copy
 
-**Today:** the builder keeps the first copy and drops the rest, only logging a count. The user gets no issue.
+**Before:** the link was held back, and its one fix option inserted it once with the link type of the first copy. When the link was dangling and a use case held both of its subgraphs, the create checks refused that fix every time, so the issue could never be cleared.
 
-**New behavior:** the link is held back until the user applies the fix. The copies are identical, so there is nothing to choose between.
+**New behavior:** data link copies carry nothing but the link itself, so repeated copies are always the same. The upload merges them (`MERGED_COPIES`) and stores a warning — but only when the link is inserted. The link's form is decided as for any link (§9, "How the link rules decide"); if that holds the link back, for example with ARC-LINK-008 or ARC-LINK-013, only that error is stored.
+
+*Example:* data link L from subgraph A to subgraph B is stored as a dangling link twice in A and once in B, and no use case holds both A and B. The upload inserts L once as `INTER_USECASE` and stores an ARC-LINK-006 warning. If a use case held both A and B, L would be held back with ARC-LINK-008 instead, and no ARC-LINK-006 warning would be stored.
+
+A normal dangling link has one copy in its source subgraph and one in its destination subgraph. Those are two different places, so they are not repeated copies.
 
 **Algorithm:**
 
 ```
 For each candidate in context.dataLinkCandidates:
-  if classifyLinkCopies(candidate) === REPEATED_IN_SAME_PLACE:
-    → emit issue
+  decision = context.dataLinkDecisions.get(candidate)
+  if decision.outcome === LOAD and decision.corrections has MERGED_COPIES:
+    place = findRepeatedPlace(candidate.copies)
+    → emit the warning
 ```
 
 **Issue fact** (§5.8):
 ```typescript
 // ISSUE_CODE.LINK_DATA_DUPLICATE = 'ARC-LINK-006'
 // IssueContextMap row:
-//   CodeContext<{placeSubgraphs: EntityRef<'Subgraph'>[]},
-//     {<the data link's file IDs>; copyCount: number; placeKind: string; uploadIssueKey: string},
-//     {INSERT_ONCE: Context}>
+//   CodeContext<
+//     { sourcePort: DataPortRef; destinationPort: DataPortRef;
+//       placeSubgraphs: EntityRef<'Subgraph'>[] },
+//     {copyCount: number; placeKind: string; uploadIssueKey: string}>
 // placeKind: 'SUBGRAPH' — placeSubgraphs is that one subgraph;
 //            'SUBGRAPH_PAIR' — placeSubgraphs is the pair's source and destination subgraphs.
 // Each subgraph reference has its identity filled in from context.subgraphIdentities (§5.9.5).
 {
   code: ISSUE_CODE.LINK_DATA_DUPLICATE,
-  severity: ERROR,
-  category: BLOCKING,
-  relatedEntities: { placeSubgraphs },
-  params: { ...fileIds, copyCount, placeKind,
+  severity: WARNING,
+  category: NON_BLOCKING,
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     placeSubgraphs },
+  params: { copyCount, placeKind,
             uploadIssueKey: buildUploadIssueKey('ARC-LINK-006', dataLinkRecordKey(fileIds)) },
-  fixOptions: [{ id: 'insert-link-once', kind: 'INSERT_ONCE', commandType: 'CreateDataLinkCommand',
-                 commandPayload: { linkType: candidate.link.linkType, ...linkEndpoints },
-                 requiredClientInputs: [] }],
+  fixOptions: [],
 }
 ```
 
-**Templates:**
-- Message: `Data link from module instance … port … to module instance … port … was not loaded: it is stored ${copyCount} times in ${placeKind === 'SUBGRAPH' ? `the link list of ${placeSubgraphs[0].displayName}` : `the SG-pair from ${placeSubgraphs[0].displayName} to ${placeSubgraphs[1].displayName}`}.` — for example "…stored 2 times in the link list of subgraph 'Playback' (0x00010001)."
-- `INSERT_ONCE`: `Load this data link once.`
+**Template:** `Data link from ${sourcePort.displayName} to ${destinationPort.displayName} was stored ${copyCount} times in ${placeKind === 'SUBGRAPH' ? `the link list of ${placeSubgraphs[0].displayName}` : `the SG-pair from ${placeSubgraphs[0].displayName} to ${placeSubgraphs[1].displayName}`}. It was loaded once.` — for example "…stored 2 times in the link list of subgraph 'Playback' (0x00010001). It was loaded once."
+
+The `INSERT_ONCE` fix kind and its template are removed.
 
 **Unit tests:**
-- One copy → no issue
-- Normal dangling link (one copy in each of its two subgraphs) → no issue
-- Two copies in the same subgraph → one issue with the insert-once fix
-- Two copies in the same SG-pair → one issue
-- Two copies in the same subgraph plus an SG-pair copy → ARC-LINK-003 only, no ARC-LINK-006 (classifier order)
+- One copy → no fact
+- Normal dangling link (one copy in each of its two subgraphs) → no fact
+- Two copies in the same subgraph, the link loaded → one warning, no fix options; `sourcePort`, `destinationPort` and `placeSubgraphs` in `relatedEntities`, no file IDs in params
+- Two copies in the same SG-pair → one warning
+- Two dangling copies in the same subgraph, and a use case holds both subgraphs → no ARC-LINK-006 fact (the link is held back with ARC-LINK-008)
 
-**Upload test:** an upload with the same data link twice in one subgraph returns one ARC-LINK-006 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` removes the issue, and the link exists once in `data_links`; no session is left open.
+**Upload test:** an upload with the same data link twice in one subgraph, nothing else wrong → the link is in `data_links` once; the ARC-LINK-006 warning is in the upload response and in a later `POST /validate`, and `blockedSave` is false.
 
 ---
 
 ### 9.6 ARC-LINK-007 — Same Control Link Stored Twice
 
-**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Upload issue type:** 2a — corrected during upload, when the copies have the same payload; 2 — when they differ (§5.9.5)
 **Class:** `DuplicateControlLinkRule`
 **File:** `packages/core/src/domain/validation/rules/link/duplicate-control-link.rule.ts`
-**Severity:** `ERROR`
+**Severity:** `WARNING` when corrected; `ERROR` when the copies differ
 **Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
 **Context profile:** `UploadValidationContext`
 **QACT Code:** E120
-**Description:** The same control link (same peers and ports, in either order) is stored more than once in one subgraph's link property or in one SG-pair.
-**Fix:** Yes — insert the link once
+**Description:** The same control link (same peers and ports, in either order) is stored more than once in one subgraph's link property or in one SG-pair, or its copies have different heap or intents.
+**Fix:** None when corrected; when the copies differ, one option per distinct payload, and "don't load"
 **DB Constraint:** Yes — the unique index on (`nodeAPortSystemId`, `nodeBPortSystemId`) allows only one copy
 
-**Today and new behavior:** the same as ARC-LINK-006 (§9.5), for control links.
+**Before:** the builder kept the heap and intents of the first copy and dropped the others' without telling the user. The link was held back only when two copies were in the same place, and its one fix option inserted it with the first copy's heap; the first copy's intents had already been stored on the ports.
+
+**New behavior:**
+- **Copies with the same payload, repeated in one place:** the same as ARC-LINK-006 (§9.5): the upload merges them and stores a warning when the link is inserted.
+- **Copies with different payloads** (wherever they are stored), and the form is decided: the link is held back with an ARC-LINK-007 error. The user picks the copy to keep, or leaves the link out. The upload never picks a payload by itself (§9, "How the link rules decide").
+- **Different payloads and a form error** (ARC-LINK-003, 008 or 013): that code's error is stored, with its insert options repeated per payload; no ARC-LINK-007 fact.
+
+*Example:* control link L between ports P and Q has two copies: heap 1 with intents {10}, and heap 1 with intents {20}. L is held back with an ARC-LINK-007 error and three options: keep the copy with intents 10, keep the copy with intents 20, or don't load. If the user picks the second, L is created with heap 1 and its ports get intents {20}.
 
 **Algorithm:**
 
 ```
 For each candidate in context.controlLinkCandidates:
-  if classifyLinkCopies(candidate) === REPEATED_IN_SAME_PLACE:
-    → emit issue
+  decision = context.controlLinkDecisions.get(candidate)
+  if decision.outcome === LOAD and decision.corrections has MERGED_COPIES:
+    → emit the warning (as ARC-LINK-006)
+  if decision.outcome === HOLD_BACK and decision.error.code === ARC-LINK-007:
+    → emit the error, with one KEEP_COPY option per decision.error.payloads entry
 ```
 
-**Issue fact** (§5.8): as ARC-LINK-006, with
-- `code: ISSUE_CODE.LINK_CONTROL_DUPLICATE` (`'ARC-LINK-007'`);
-- the control link's file IDs in `params`, and `controlLinkRecordKey(fileIds)` in the `uploadIssueKey`;
-- fix kind `INSERT_ONCE` with `CreateControlLinkCommand` and payload `{linkType: candidate.link.linkType, peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId, heapId}` (from `candidate.link`, IDs as strings).
+**Issue facts** (§5.8):
+```typescript
+// ISSUE_CODE.LINK_CONTROL_DUPLICATE = 'ARC-LINK-007'
+// IssueContextMap row:
+//   CodeContext<
+//     { peer1Port: ControlPortRef; peer2Port: ControlPortRef;
+//       placeSubgraphs?: EntityRef<'Subgraph'>[] },
+//     { issueForm: string; copyCount?: number; placeKind?: string;
+//       payloadCount?: number; uploadIssueKey: string },
+//     { KEEP_COPY: Context; DONT_LOAD: Context }>
+// issueForm 'CORRECTED' → WARNING; copyCount, placeKind and placeSubgraphs as ARC-LINK-006; no fix options.
+// issueForm 'COPIES_DIFFER' → ERROR; payloadCount is the number of distinct payloads.
 
-**Templates:** as ARC-LINK-006, with the control link message form of §9.3 and `INSERT_ONCE`: `Load this control link once.`
+// Error
+{
+  code: ISSUE_CODE.LINK_CONTROL_DUPLICATE,
+  severity: ERROR,
+  category: BLOCKING,
+  relatedEntities: { peer1Port: candidate.peer1Port, peer2Port: candidate.peer2Port },
+  params: { issueForm: 'COPIES_DIFFER', payloadCount: 2,
+            uploadIssueKey: buildUploadIssueKey('ARC-LINK-007', controlLinkRecordKey(fileIds)) },
+  fixOptions: [
+    { id: 'keep-copy-1', kind: 'KEEP_COPY', commandType: 'CreateControlLinkWithIntentsCommand',
+      commandPayload: { linkType: decision.linkType, ...linkEndpoints, heapId: '1', intentIds: '10' },
+      requiredClientInputs: [] },
+    { id: 'keep-copy-2', kind: 'KEEP_COPY', commandType: 'CreateControlLinkWithIntentsCommand',
+      commandPayload: { linkType: decision.linkType, ...linkEndpoints, heapId: '1', intentIds: '20' },
+      requiredClientInputs: [] },
+    { id: 'dont-load-link', kind: 'DONT_LOAD', commandType: 'ResolveUploadIssueCommand',
+      commandPayload: { uploadIssueKey }, requiredClientInputs: [] },
+  ],
+}
+// linkEndpoints: peerNodeASystemId, nodeAPortSystemId, peerNodeBSystemId, nodeBPortSystemId from
+//   candidate.link, as strings. The KEEP_COPY options are numbered in the file order of each
+//   payload's first copy.
+```
 
-**Unit tests:** as ARC-LINK-006, for control links; also two copies with the peers in the opposite order → one issue.
+**Templates:**
+- `CORRECTED`: as ARC-LINK-006, starting `Control link between ${peer1Port.displayName} and ${peer2Port.displayName} was stored …`.
+- `COPIES_DIFFER`: `Control link between ${peer1Port.displayName} and ${peer2Port.displayName} was not loaded: its copies have ${payloadCount} different heap and intent values. Choose which copy to keep.`
+- `KEEP_COPY`: `Keep the copy with heap ${heapId} and intents ${intentIds}.`
+- `DONT_LOAD`: `Don't load the link.`
 
-**Upload test:** as ARC-LINK-006, for a control link.
+**Unit tests:**
+- As ARC-LINK-006, for control links, with the same payload on every copy; also two copies with the peers in the opposite order → one warning
+- Two copies with different intents → one error with two `KEEP_COPY` options carrying each copy's heap and intents, and a `DONT_LOAD` option; `peer1Port` and `peer2Port` in `relatedEntities`
+- Two copies with the same intents in a different order or with a repeated ID → one payload; a warning if they are repeated in one place, otherwise no fact
+- Two copies with the same intents and different heaps → one error with two options
+- Different payloads with an ARC-LINK-008 or ARC-LINK-013 error → no ARC-LINK-007 fact
+
+**Upload tests:**
+- An upload with the same control link twice in one subgraph, same payload, nothing else wrong → the link is in `control_links` once, with the ARC-LINK-007 warning.
+- An upload with two copies of a control link with different intents → one ARC-LINK-007 error; the link is not in `control_links` and its ports have no intents from it. Fixing it with the second option → the link exists with the second copy's heap, its ports have the second copy's intents, the issue is gone, and no session is left open. Fixing it with "don't load" removes the issue only.
 
 ---
 
 ### 9.7 ARC-LINK-008 — Dangling Link Whose Two Subgraphs Are in the Same Use Case
+
+This code is used by two rules: the `SAVE_FILE` rule, described first, which checks the links and use cases in the DB; and an upload rule, described in "Upload shape" below, which checks the links and use cases in the file before anything is inserted. They are separate classes because they check different data: use cases can be edited after upload, and the `SAVE_FILE` rule must then see the edited data.
 
 **Class:** `DanglingLinkSameGkvRule`
 **File:** `packages/core/src/domain/validation/rules/link/dangling-link-same-gkv.rule.ts`
@@ -1980,8 +2379,8 @@ For each link in context.dataLinks, then each link in context.controlLinks:
 **Issue fact** (§5.8):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_SAME_USECASE = 'ARC-LINK-008'
-// IssueContextMap row:
-//   CodeContext<{sharedUsecases: EntityRef<'UseCase'>[]}, NoParams>
+// IssueContextMap row: shared with the upload shape, see "Upload shape" below.
+// This shape sets only impactedEntity, impactedUsecases and sharedUsecases.
 {
   code: ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
   severity: ERROR,
@@ -2009,6 +2408,89 @@ The link and the use cases are in the DB, so their names are read when the facts
 
 **E2E:** seed an `INTER_USECASE` data link and an `INTER_USECASE` control link whose two subgraphs are in the same use case. `POST /validate` with `SAVE_FILE` returns one ARC-LINK-008 issue for each and `blockedSave: true`.
 
+#### Upload shape
+
+**Upload issue type:** 2 — entity created, but a rule finds a problem (§5.9.5)
+**Class:** `DanglingLinkSameUsecaseUploadRule`
+**File:** `packages/core/src/domain/validation/rules/link/dangling-link-same-usecase-upload.rule.ts`
+**Severity:** `ERROR`
+**Groups:** `UPLOAD_FILE` — run by the upload rule step (§5.9.5), not by `POST /validate`
+**Context profile:** `UploadValidationContext`
+**Fix:** "keep as SG-pair link" when a use case lists the pair, and "don't load"
+
+**Why at upload too.** Every copy of the link in the file is dangling, but a use case in the file holds both of its subgraphs. Before this change, the upload inserted such a link as `INTER_USECASE`, which the create checks would refuse for the same link added by hand, and ARC-LINK-008 reported it only at save, with no fix. When the copies had another problem as well (for example the same copy twice in one subgraph, ARC-LINK-006), the link was held back with that other code, whose only fix inserted it as `INTER_USECASE` and was always refused. So the issue could never be cleared.
+
+The file does not say which form the author meant — the link records say dangling, the use case says the two subgraphs belong together — so the upload does not choose. It holds the link back and the user decides.
+
+*Example:* use case U holds subgraphs A and B and lists the pair A→B. Data link L from A to B is stored as a dangling link twice in A and not at all in B. L is held back with ARC-LINK-008 and two options: keep it as an SG-pair link, or don't load it. "Keep as dangling link" is not offered, because the create checks refuse it while U holds A and B. No ARC-LINK-006 warning is stored, because L is not inserted.
+
+**Which options are offered.**
+- **The pair is listed** (§9, "What use cases contain"): "keep as SG-pair link" (`NORMAL`, or `EC`), and "don't load".
+- **The pair is not listed:** "don't load" only. Keeping the SG-pair form would need the pair added to a use case, which the upload never does (§5.9.5). The message tells the user why, so they can add the pair in the designer and then create the link.
+- **A control link whose copies have different payloads:** "keep as SG-pair link" once per payload (when the pair is listed), and "don't load".
+
+**Algorithm:**
+
+```
+For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
+  decision = the candidate's decision
+  if decision.outcome === HOLD_BACK and decision.error.code === ARC-LINK-008:
+    → emit the upload-shape fact
+```
+
+**Issue fact** (§5.8; data link shown — a control link uses `peer1Port` / `peer2Port` and `CreateControlLinkWithIntentsCommand` with each payload's `heapId` and `intentIds`):
+```typescript
+// IssueContextMap row (shared by both shapes):
+//   CodeContext<
+//     { sharedUsecases?: EntityRef<'UseCase'>[];
+//       sourcePort?: DataPortRef; destinationPort?: DataPortRef;
+//       peer1Port?: ControlPortRef; peer2Port?: ControlPortRef;
+//       pairSubgraphs?: EntityRef<'Subgraph'>[] },
+//     { linkKind?: string; pairListed?: string; uploadIssueKey?: string },
+//     { KEEP_AS_SG_PAIR: Context; DONT_LOAD: Context }>
+// SAVE_FILE shape: impactedEntity and sharedUsecases are set; no params, no fix options.
+// Upload shape: uploadIssueKey is set (that is how the two are told apart); the ports and
+//   pairSubgraphs (the link's source then destination subgraph) are set; pairListed is 'YES' or 'NO'.
+{
+  code: ISSUE_CODE.LINK_DANGLING_SAME_USECASE,
+  severity: ERROR,
+  category: BLOCKING,
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     pairSubgraphs },
+  params: { linkKind: 'DATA', pairListed: 'YES',
+            uploadIssueKey: buildUploadIssueKey('ARC-LINK-008', dataLinkRecordKey(fileIds)) },
+  fixOptions: [
+    { id: 'keep-as-sg-pair-link', kind: 'KEEP_AS_SG_PAIR', commandType: 'CreateDataLinkCommand',
+      commandPayload: { linkType: decision.linkType, ...linkEndpoints }, requiredClientInputs: [] },
+    { id: 'dont-load-link', kind: 'DONT_LOAD', commandType: 'ResolveUploadIssueCommand',
+      commandPayload: { uploadIssueKey }, requiredClientInputs: [] },
+  ],
+}
+// decision.linkType: the SG-pair form, NORMAL or EC.
+// With pairListed 'NO', only the DONT_LOAD option is present.
+// A control link with several payloads has keep-as-sg-pair-link-1, -2, … in file order.
+```
+
+**Templates** (the upload shape; the link text is the type 2 form in "Link upload issue facts", §9 intro):
+- `pairListed: 'YES'`: `Dangling ${data|control} link ${the link} was not loaded: a use case holds both ${pairSubgraphs[0].displayName} and ${pairSubgraphs[1].displayName}, so it should be an SG-pair link. Choose how to load it.`
+- `pairListed: 'NO'`: `Dangling ${data|control} link ${the link} was not loaded: a use case holds both ${pairSubgraphs[0].displayName} and ${pairSubgraphs[1].displayName}, so it should be an SG-pair link, but no use case lists the pair from ${pairSubgraphs[0].displayName} to ${pairSubgraphs[1].displayName}. To keep the link, add the pair to the use case, then create the link.`
+- `KEEP_AS_SG_PAIR`: `Load it as an SG-pair link.` For a control link with several payloads: `Load it as an SG-pair link with heap ${heapId} and intents ${intentIds}.`
+- `DONT_LOAD`: `Don't load the link.`
+
+**Unit tests:**
+- Dangling data link with a copy in each subgraph, a use case holds both and lists the pair → one fact with `KEEP_AS_SG_PAIR` (`linkType NORMAL`) and `DONT_LOAD`; ports and `pairSubgraphs` in `relatedEntities`, no file IDs in params
+- Same, marked EC in the UI metadata → `KEEP_AS_SG_PAIR` uses `EC`
+- Same, the pair not listed (or listed only in the other direction) → only `DONT_LOAD`, `pairListed: 'NO'`
+- Dangling data link stored twice in one subgraph and missing in the other, a use case holds both → one ARC-LINK-008 fact, and no ARC-LINK-006 or ARC-LINK-013 fact
+- Dangling control link, a use case holds both and lists peer 1's subgraph → peer 2's subgraph → one fact using `CreateControlLinkWithIntentsCommand` with the copy's heap and intents
+- Dangling control link whose copies have two payloads → two `KEEP_AS_SG_PAIR` options and `DONT_LOAD`
+- No use case holds both subgraphs → no ARC-LINK-008 fact
+- No insert option in any fact is refused by the create checks for the file's use cases
+
+**Upload tests:**
+- A dangling data link stored twice in subgraph A, and a use case holds A and B and lists A→B → one ARC-LINK-008 issue; the link is not in `data_links`. Fixing it with "keep as SG-pair link" → the link exists with `linkType NORMAL`, the issue is gone, and no session is left open.
+- The same, but the use case does not list A→B → one ARC-LINK-008 issue with only "don't load"; fixing it removes the issue only.
+
 ---
 
 ### 9.8 ARC-LINK-013 — Dangling Link Missing a Copy
@@ -2028,28 +2510,43 @@ The link and the use cases are in the DB, so their names are read when the facts
 
 **New behavior:** the link is held back until the user applies a fix. If the user inserts it, the next save writes a data link into both subgraphs. For a control link this depends on the separate fix to the save code, which today does not write dangling control links at all.
 
+This code is used only when no use case holds both of the link's subgraphs. When a use case does hold both, a dangling link cannot be inserted at all, so the link gets ARC-LINK-008 instead (§9.7), whether or not a copy is missing. A link that also has an SG-pair copy gets this code when no use case holds both subgraphs and a dangling copy is missing (§9.2).
+
+*Example:* dangling data link L from subgraph A to subgraph B is stored only in A, and no use case holds both A and B. L is held back with ARC-LINK-013; "load the link" creates it as `INTER_USECASE`, which the create checks accept.
+
+**Control links.** The "load the link" option uses `CreateControlLinkWithIntentsCommand` with the copy's heap and intents (§9, "Link fix commands"). When the copies have different payloads, it is offered once per payload, in file order (`insert-dangling-link-1`, `-2`, …), followed by "don't load".
+
 **Algorithm:**
 
 ```
 For each candidate in context.dataLinkCandidates and context.controlLinkCandidates:
-  if classifyLinkCopies(candidate) === DANGLING_MISSING_COPY:
-    → emit issue naming the module instance whose subgraph has no copy
+  decision = the candidate's decision
+  if decision.outcome === HOLD_BACK and decision.error.code === ARC-LINK-013:
+    missingCopySubgraphs = the subgraphs among candidate.link.sourceSubgraphSystemId and
+      candidate.link.destSubgraphSystemId that hold no dangling copy, in that order
+    → emit issue naming those subgraphs
 ```
 
-**Issue fact** (§5.8; data link shown — a control link uses the control link `params` and `CreateControlLinkCommand`):
+**Issue fact** (§5.8; data link shown — a control link uses `peer1Port` / `peer2Port` and `CreateControlLinkWithIntentsCommand`):
 ```typescript
 // ISSUE_CODE.LINK_DANGLING_MISSING_COPY = 'ARC-LINK-013'
 // IssueContextMap row:
-//   CodeContext<NoRelated,
-//     {linkKind: string; <the link's file IDs>; missingCopies: string; uploadIssueKey: string},
+//   CodeContext<
+//     { sourcePort?: DataPortRef; destinationPort?: DataPortRef;
+//       peer1Port?: ControlPortRef; peer2Port?: ControlPortRef;
+//       missingCopySubgraphs: EntityRef<'Subgraph'>[] },
+//     {linkKind: string; uploadIssueKey: string},
 //     {INSERT_LINK: Context; DONT_LOAD: Context}>
-// missingCopies: comma-separated words from SOURCE, DESTINATION (data) or PEER1, PEER2 (control):
-//   the side whose module's subgraph has no copy
+// linkKind 'DATA' → sourcePort and destinationPort are set; 'CONTROL' → peer1Port and peer2Port are set.
+// missingCopySubgraphs: the subgraphs with no copy (one or two). Each reference has its identity
+//   filled in from context.subgraphIdentities (§5.9.5).
 {
   code: ISSUE_CODE.LINK_DANGLING_MISSING_COPY,
   severity: ERROR,
   category: BLOCKING,
-  params: { linkKind: 'DATA', ...fileIds, missingCopies, uploadIssueKey },
+  relatedEntities: { sourcePort: candidate.sourcePort, destinationPort: candidate.destinationPort,
+                     missingCopySubgraphs },
+  params: { linkKind: 'DATA', uploadIssueKey },
   fixOptions: [
     { id: 'insert-dangling-link', kind: 'INSERT_LINK', commandType: 'CreateDataLinkCommand',
       commandPayload: { linkType: 'INTER_USECASE', ...linkEndpoints }, requiredClientInputs: [] },
@@ -2060,16 +2557,18 @@ For each candidate in context.dataLinkCandidates and context.controlLinkCandidat
 ```
 
 **Templates:**
-- Message: `Dangling ${data|control} link ${the link, named by its file IDs} was not loaded: its copy in the subgraph of module instance ${…} is missing.` — one phrase per word in `missingCopies`.
+- Message: `Dangling ${data|control} link ${the link, named by its two ports} was not loaded: its copy in ${missingCopySubgraphs[0].displayName} is missing.` When both subgraphs have no copy: `its copies in ${missingCopySubgraphs[0].displayName} and ${missingCopySubgraphs[1].displayName} are missing.` The link text is the type 2 form in "Link upload issue facts" (§9 intro).
 - `INSERT_LINK`: `Load the link.`
 - `DONT_LOAD`: `Don't load the link.`
 
 **Unit tests:**
 - Dangling link with a copy in each of its two subgraphs → no issue
-- Dangling data link with a copy only in the source subgraph → one issue naming the destination module instance as missing
-- Dangling control link with a copy only in peer 2's subgraph → one issue
+- Dangling data link with a copy only in the source subgraph → one issue: `sourcePort` and `destinationPort` in `relatedEntities`, `missingCopySubgraphs` is the destination subgraph, no file IDs in params
+- Dangling control link with a copy only in its destination subgraph → one issue: `peer1Port` and `peer2Port` in `relatedEntities`, `missingCopySubgraphs` is the source subgraph
 - Subgraph-internal link (one copy) → no issue
 - SG-pair link (one copy) → no issue
+- Dangling data link with a copy only in the source subgraph, and a use case holds both subgraphs → no ARC-LINK-013 issue (ARC-LINK-008 instead)
+- Dangling control link with a copy only in one subgraph and two copies there with different payloads → one issue with two "load the link" options carrying each copy's heap and intents, and "don't load"
 
 **Upload test:** an upload with a dangling data link stored only in its source subgraph returns one ARC-LINK-013 issue; the link is not in `data_links`. Fixing it with `POST /upload-issues/fix` and "insert" removes the issue, and the link exists with `linkType INTER_USECASE`; fixing it with "don't load" removes the issue only. No session is left open in either case.
 
@@ -2407,9 +2906,9 @@ All fix commands emitted by P1 rules. A fix of a stored upload issue is run by `
 
 | Command Type | Emitted By | Endpoint | Payload Fields | Description |
 |---|---|---|---|---|
-| `ResolveUploadIssueCommand` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004, ARC-LINK-013 ("don't load the link"), every `ARC-INSERT-*` code | `/upload-issues/fix` | `uploadIssueKey: string` | Remove one stored upload issue, with no session (§5.9.7) |
-| `CreateDataLinkCommand` | ARC-LINK-003, ARC-LINK-006, ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` (strings) | Create a data link held back during upload; the runner removes its stored issue in the same transaction (§5.9.7) |
-| `CreateControlLinkCommand` | ARC-LINK-003, ARC-LINK-007, ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId` (strings) | Create a control link held back during upload; the runner removes its stored issue in the same transaction (§5.9.7) |
+| `ResolveUploadIssueCommand` | ARC-MOD-001, ARC-LINK-002, ARC-LINK-004, the "don't load the link" option of ARC-LINK-003, 007, 008 (upload shape) and 013, every `ARC-INSERT-*` code | `/upload-issues/fix` | `uploadIssueKey: string` | Remove one stored upload issue, with no session (§5.9.7) |
+| `CreateDataLinkCommand` | ARC-LINK-008 (upload shape), ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `sourceModuleSystemId`, `sourcePortSystemId`, `destinationModuleSystemId`, `destinationPortSystemId` (strings) | Create a data link held back during upload; the runner removes its stored issue in the same transaction (§5.9.7) |
+| `CreateControlLinkWithIntentsCommand` | ARC-LINK-007, ARC-LINK-008 (upload shape), ARC-LINK-013 | `/upload-issues/fix` | `linkType`, `peerNodeASystemId`, `nodeAPortSystemId`, `peerNodeBSystemId`, `nodeBPortSystemId`, `heapId`, `intentIds` (strings) | Create a control link held back during upload, then set its intents, with the checks of both handlers; the runner removes its stored issue in the same transaction (§5.9.7, §9 "Link fix commands") |
 | `DeleteControlLinkCommand` | ARC-LINK-005 | `/apply-fix` | `controlLinkSystemId: string` | Remove a control link by systemId |
 | `RemoveCkvsCommand` | ARC-MOD-005 | `/apply-fix` | `spfModuleSystemId: string`, `ckvSystemIds: string[]` | Remove CKV entries from a module |
 | `AddContainerPropertyWithDefaultCommand` | ARC-CON-001 (not emitted yet: blocked, §8.1) | `/apply-fix` | `containerSystemId`, `propertyDefinitionSystemId` | Add a missing container property with its default value |
@@ -2419,7 +2918,7 @@ All fix commands emitted by P1 rules. A fix of a stored upload issue is run by `
 | `AddKvToSubgraphCommand` | ARC-SG-006 | `/apply-fix` | `usecaseSystemId`, `missingValueDefinitionSystemIds[]`, `targetSubgraphSystemId` (client input) | Add missing KV entries to a subgraph to cover the use-case GKV |
 | `ConvertDanglingLinkToSgPairCommand` | ARC-LINK-008 | `/apply-fix` | `dataLinkSystemId`, `sourceSubgraphSystemId`, `destSubgraphSystemId` | Remove dangling link and create proper SG-pair connection |
 
-> **Note:** The upload fixes (`ResolveUploadIssueCommand`, and the existing `CreateDataLinkCommand` and `CreateControlLinkCommand` run by the upload-fix runner) are designed in §5.9.7. The other fix command handlers are implemented separately from the validation rules; they operate on DB state and will be designed as a follow-on. `ConvertDanglingLinkToSgPairCommand` does not exist yet, so ARC-LINK-008 emits no fix option until it is designed.
+> **Note:** The upload fixes (`ResolveUploadIssueCommand`, the existing `CreateDataLinkCommand`, and `CreateControlLinkWithIntentsCommand`, all run by the upload-fix runner) are designed in §5.9.7 and §9. The ARC-LINK-003, 006 and 007 warnings (type 2a, §5.9.1) have no fix command. The other fix command handlers are implemented separately from the validation rules; they operate on DB state and will be designed as a follow-on. `ConvertDanglingLinkToSgPairCommand` does not exist yet, so ARC-LINK-008 emits no fix option until it is designed.
 
 ---
 
@@ -2448,7 +2947,7 @@ Future-phase rules (ARC-MOD-022 through ARC-MOD-026, ARC-LINK-001) are implement
 
 **Upload issues are not registered in the engine** (§5.9.1):
 - Type 1 (ARC-MOD-001, ARC-LINK-002, ARC-LINK-004) are created by the builders.
-- Type 2 rules (ARC-LINK-003, 006, 007, 013) are listed in `UPLOAD_RULES` and called by the upload rule step (§5.9.5).
+- Type 2 and 2a rules (ARC-LINK-003, 006, 007, the ARC-LINK-008 upload shape, 013) are listed in `UPLOAD_RULES` and called by the upload rule step (§5.9.5). The ARC-LINK-008 `SAVE_FILE` rule stays registered in the engine above.
 - Type 3 (`ARC-INSERT-*`) are created by the upload's insert step (§5.9.6).
 
 ---
@@ -2470,7 +2969,7 @@ Each rule has a companion spec file at the same path as the rule file, with `.sp
 
 **Upload issues** (§5.9.1):
 - **Type 1** (ARC-MOD-001, ARC-LINK-002, ARC-LINK-004): tested through the builder that creates them, with the cases listed in §7.1, §9.1 and §9.3. The stub `missing-definition.rule.spec.ts` is deleted.
-- **Type 2** (ARC-LINK-003, 006, 007, 013): rule unit tests with a hand-made `UploadValidationContext`, plus unit tests for `classifyLinkCopies()` covering each result and the order between them (§9).
+- **Types 2 and 2a** (ARC-LINK-003, 006, 007, the ARC-LINK-008 upload shape, 013): rule unit tests with a hand-made `UploadValidationContext` holding decisions, plus unit tests for `decideLinkCopies()` and `UsecaseContents` covering every row of the form table and the payload step (§9, "How the link rules decide").
 - **Each upload issue** also needs one upload test, listed in its section, and its fix command tests (§5.9.7).
 
 ### Integration test — `findDefinitionsByFile()`
@@ -2495,16 +2994,18 @@ packages/core/src/domain/validation/rules/
     container-property-parse.rule.ts    (ARC-CON-002)
     container-property-parse.rule.spec.ts
   link/
-    dangling-link-duplicates-sg-pair.rule.ts  (ARC-LINK-003, upload type 2)
+    dangling-link-duplicates-sg-pair.rule.ts  (ARC-LINK-003, upload types 2 and 2a)
     dangling-link-duplicates-sg-pair.rule.spec.ts
     control-link-intent-validity.rule.ts  (ARC-LINK-005, SAVE_FILE, blocked)
     control-link-intent-validity.rule.spec.ts
-    duplicate-data-link.rule.ts          (ARC-LINK-006, upload type 2)
+    duplicate-data-link.rule.ts          (ARC-LINK-006, upload type 2a)
     duplicate-data-link.rule.spec.ts
-    duplicate-control-link.rule.ts       (ARC-LINK-007, upload type 2)
+    duplicate-control-link.rule.ts       (ARC-LINK-007, upload types 2 and 2a)
     duplicate-control-link.rule.spec.ts
     dangling-link-same-gkv.rule.ts       (ARC-LINK-008, SAVE_FILE)
     dangling-link-same-gkv.rule.spec.ts
+    dangling-link-same-usecase-upload.rule.ts  (ARC-LINK-008, upload type 2)
+    dangling-link-same-usecase-upload.rule.spec.ts
     dangling-link-missing-copy.rule.ts   (ARC-LINK-013, upload type 2)
     dangling-link-missing-copy.rule.spec.ts
   subgraph/
@@ -2526,7 +3027,8 @@ Upload-time support code (§5.9, §5.9.5, §7.1, §9):
 packages/core/src/domain/validation/upload/
   upload-issue-key.ts             (uploadIssueKey builders, §5.9.3)
   upload-link-candidate.ts        (link candidates and their copies, §9)
-  link-copy-classifier.ts         (classifyLinkCopies, §9)
+  link-copy-decision.ts           (decideLinkCopies, LinkCopyDecision, §9)
+  usecase-contents.ts             (UsecaseContents, §9)
   upload-build-issue.factory.ts   (type 1 issue facts: ARC-MOD-001, ARC-LINK-002, ARC-LINK-004)
 packages/core/src/application/file-operations/upload-file/services/
   upload-rules.ts            (UPLOAD_RULES, §5.9.5)

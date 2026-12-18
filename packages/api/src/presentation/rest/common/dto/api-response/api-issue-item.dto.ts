@@ -70,8 +70,7 @@ export type ApiIssueParams = Record<string, ParamValue>;
  * `ApiResult<T>.issues[]` and by error responses.
  *
  * `toApiIssueItem` projects both rendered issues and legacy issues to this
- * shape. Extra fields on `ValidationIssue` (`name`, `defaultSeverity`) are
- * deliberately not projected.
+ * shape.
  */
 export class ApiIssueItem {
   @ApiProperty({

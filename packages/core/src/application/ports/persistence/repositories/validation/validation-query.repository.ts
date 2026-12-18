@@ -10,7 +10,7 @@ import type {DataLink} from '../../../../../domain/entities/usecase-data/links/d
 import type {ControlLink} from '../../../../../domain/entities/usecase-data/links/control-link.js';
 import type {SpfModuleDefinition} from '../../../../../domain/entities/definitions/spf-module/spf-module-definition.js';
 import type {ValidationPreferences} from '../../../../../domain/validation/validation-preferences.js';
-import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
+import type {Issue} from '../../../../issues/issue.js';
 import type {Container} from '../../../../../domain/entities/usecase-data/container/container.js';
 import type {PropertyDefinition} from '../../../../../domain/entities/definitions/common/entities/property-definition.js';
 
@@ -38,10 +38,6 @@ export interface ValidationQueryRepository {
   ): Promise<PropertyDefinition[]>;
   /** Returns stored preferences for the file, or EMPTY_PREFERENCES if none exist. */
   getPreferences(fileSystemId: number): Promise<ValidationPreferences>;
-  /**
-   * Returns the DATA_LOSS issues stored in files.data_loss_issues.
-   * Returns an empty array if the file has no stored DATA_LOSS issues
-   * (i.e., open_status is READY or data_loss_issues is NULL).
-   */
-  findStoredDataLossIssues(fileSystemId: number): Promise<ValidationIssue[]>;
+  /** The file's stored upload issues, already rendered at upload; empty when there are none. */
+  findStoredUploadIssues(fileSystemId: number): Promise<Issue[]>;
 }

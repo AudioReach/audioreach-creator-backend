@@ -349,7 +349,7 @@ Replaces ad-hoc "synthetic ValidationIssue" fabrication in bulk-inserters with a
 // insert-failure-codes.ts
 export const INSERT_FAILURE = {
   ModuleDuplicateInstanceId: {
-    code: 'ARC-INSERT-MOD-001',
+    code: 'ARC-INSERT-MOD',
     name: 'Module Insert Failed — Duplicate Instance ID',
     entityType: ISSUE_ENTITY_TYPE.SpfModule,
   },
@@ -359,7 +359,7 @@ export const INSERT_FAILURE = {
     entityType: ISSUE_ENTITY_TYPE.SpfModule,
   },
   DataLinkDuplicate: {
-    code: 'ARC-INSERT-LINK-001',
+    code: 'ARC-INSERT-LINK',
     name: 'Data Link Insert Failed — Duplicate',
     entityType: ISSUE_ENTITY_TYPE.DataLink,
   },

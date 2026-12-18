@@ -25,8 +25,8 @@ export interface ArcDbFileRow extends EntityBaseRow {
    */
   lastReservedId: number;
   openStatus: FileOpenStatus;
-  /** JSON array of ValidationIssue[] — null when no DATA_LOSS issues exist. */
-  dataLossIssues: string | null;
+  /** Rendered upload issues of all three types as a JSON array of `Issue`; null when there are none. */
+  uploadIssues: string | null;
 
   // ACDB Header Information (required - all ACDB files have headers)
   headerVersion: number;
@@ -80,8 +80,8 @@ export const ArcDbFileSchema = new EntitySchema<ArcDbFileRow>({
       nullable: false,
       default: 'LOADING',
     },
-    dataLossIssues: {
-      name: 'data_loss_issues',
+    uploadIssues: {
+      name: 'upload_issues',
       type: 'text',
       nullable: true,
     },

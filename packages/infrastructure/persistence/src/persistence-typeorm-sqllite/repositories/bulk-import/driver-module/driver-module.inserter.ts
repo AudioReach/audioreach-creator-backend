@@ -10,7 +10,7 @@ import type {
   DkvData,
   IdGenerationPort,
 } from '@arc/core';
-import {okBulkInsert, BinaryUtils} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert, BinaryUtils} from '@arc/core';
 import type {BulkInserter} from '../common/bulk-inserter.interface.js';
 import {
   BatchInserter,
@@ -40,8 +40,6 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
   async insert(modules: DriverModule[]): Promise<BulkInsertResult> {
     if (modules.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(modules.map(m => [m.systemId, m]));
-
     const rootStep = await this.insertDriverModules(modules);
 
     const activeModules = modules.filter(
@@ -68,12 +66,7 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
       ...paramStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      bySystemId,
-      m =>
-        `DriverModule (definitionSystemId=${BinaryUtils.toHexString(m.definitionSystemId)}, systemId=${m.systemId})`,
-    );
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertDriverModules(
@@ -96,7 +89,6 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: module.systemId,
-        entityLabel: 'DriverModule',
         failedRowJson: `(definitionSystemId=${BinaryUtils.toHexString(module.definitionSystemId)}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -137,7 +129,7 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'DKV',
+        part: INSERT_FAILURE_PART.DKV,
         failedRowJson: `(definitionSystemId=${BinaryUtils.toHexString(ctx.module.definitionSystemId)}, dkvSystemId=${ctx.dkv.systemId}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -216,7 +208,7 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
           }
           rawFailures.push({
             systemId: module.systemId,
-            entityLabel: 'DKV Values',
+            part: INSERT_FAILURE_PART.DKV,
             failedRowJson: `(definitionSystemId=${BinaryUtils.toHexString(module.definitionSystemId)}, dkvSystemId=${dkv.systemId}) Rows: ${JSON.stringify(dkvRows)}`,
             dbError: error instanceof Error ? error.message : String(error),
           });
@@ -271,7 +263,7 @@ export class DriverModuleInserter implements BulkInserter<DriverModule> {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: ctx.module.systemId,
-        entityLabel: 'DKV Parameter',
+        part: INSERT_FAILURE_PART.DKV_DATA,
         failedRowJson: `(definitionSystemId=${BinaryUtils.toHexString(ctx.module.definitionSystemId)}, dkvSystemId=${ctx.dkv.systemId}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };

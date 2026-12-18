@@ -19,4 +19,17 @@ export class CreateDataLinkCommand extends BaseCommand {
   ) {
     super();
   }
+
+  /** Constructs from a stored fix option commandPayload merged with clientInputs. */
+  static fromPayload(
+    payload: Readonly<Record<string, unknown>>,
+  ): CreateDataLinkCommand {
+    return new CreateDataLinkCommand(
+      (payload.linkType as DataLinkType | undefined) ?? DATA_LINK_TYPE.Normal,
+      (payload.sourceModuleSystemId as string | undefined) ?? '',
+      (payload.sourcePortSystemId as string | undefined) ?? '',
+      (payload.destinationModuleSystemId as string | undefined) ?? '',
+      (payload.destinationPortSystemId as string | undefined) ?? '',
+    );
+  }
 }

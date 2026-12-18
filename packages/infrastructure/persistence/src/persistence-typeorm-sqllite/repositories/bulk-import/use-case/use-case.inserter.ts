@@ -5,7 +5,7 @@
 
 import type {EntityManager} from 'typeorm';
 import type {BulkInsertResult, IdGenerationPort, UseCase} from '@arc/core';
-import {okBulkInsert} from '@arc/core';
+import {INSERT_FAILURE_PART, okBulkInsert} from '@arc/core';
 import {
   BatchInserter,
   BatchInserterWithoutRetry,
@@ -41,8 +41,6 @@ export class UseCaseInserter {
   async insert(items: UseCase[]): Promise<BulkInsertResult> {
     if (items.length === 0) return okBulkInsert();
 
-    const bySystemId = new Map(items.map(i => [i.systemId, i]));
-
     const rootStep = await this.insertUseCaseRows(items);
     const activeItems = items.filter(
       i => !rootStep.failedEntityIds.has(i.systemId),
@@ -63,11 +61,7 @@ export class UseCaseInserter {
       ...categoryStep.rawFailures,
     ];
 
-    return groupRawFailures(
-      allRawFailures,
-      bySystemId,
-      uc => `UseCase (systemId=${uc.systemId}, aliasId=${uc.aliasId})`,
-    );
+    return groupRawFailures(allRawFailures, rootStep.failedEntityIds);
   }
 
   private async insertUseCaseRows(items: UseCase[]): Promise<StepResult> {
@@ -93,7 +87,6 @@ export class UseCaseInserter {
       const row = rows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'UseCase',
         failedRowJson: `(systemId=${item.systemId}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -140,7 +133,7 @@ export class UseCaseInserter {
         const item = items.find(i => i.systemId === row.usecaseSystemId)!;
         rawFailures.push({
           systemId: item.systemId,
-          entityLabel: 'UsecaseGkvValues',
+          part: INSERT_FAILURE_PART.GKV,
           failedRowJson: `(systemId=${item.systemId}) Row: ${JSON.stringify(row)}`,
           dbError: error instanceof Error ? error.message : String(error),
         });
@@ -180,7 +173,7 @@ export class UseCaseInserter {
       const row = allRows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'UseCaseSubgraph',
+        part: INSERT_FAILURE_PART.SUBGRAPH,
         failedRowJson: `(systemId=${item.systemId}, subgraphSystemId=${row.subgraphSystemId}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -220,7 +213,7 @@ export class UseCaseInserter {
       const row = allRows.find(r => r.systemId === error.systemId)!;
       return {
         systemId: item.systemId,
-        entityLabel: 'UseCaseSubgraphPair',
+        part: INSERT_FAILURE_PART.SUBGRAPH_CONNECTION,
         failedRowJson: `(systemId=${item.systemId}, sourceSg=${row.sourceSubgraphSystemId}, destSg=${row.destSubgraphSystemId}) Row: ${JSON.stringify(row)}`,
         dbError: error.message,
       };
@@ -281,7 +274,7 @@ export class UseCaseInserter {
         for (const item of items.filter(i => i.categories?.includes(name))) {
           upsertFailures.push({
             systemId: item.systemId,
-            entityLabel: 'UseCaseCategory',
+            part: INSERT_FAILURE_PART.CATEGORY,
             failedRowJson: `(category='${name}')`,
             dbError,
           });
@@ -335,7 +328,7 @@ export class UseCaseInserter {
         const item = ownerByJoinSystemId.get(row.systemId)!;
         rawFailures.push({
           systemId: item.systemId,
-          entityLabel: 'UseCaseCategory',
+          part: INSERT_FAILURE_PART.CATEGORY,
           failedRowJson: JSON.stringify(row),
           dbError: error instanceof Error ? error.message : String(error),
         });

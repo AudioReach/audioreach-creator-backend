@@ -9,20 +9,20 @@ import {
   FILE_OPEN_STATUS,
   type FileOpenStatus,
 } from '../../../../src/domain/entities/usecase-data/project/arc-db-file.js';
-import type {ValidationIssue} from '../../../../src/domain/validation/issue.js';
+import type {LegacyIssue} from '../../../../src/shared/issues/index.js';
 
 describe('AcknowledgeDataLossHandler', () => {
   it('calls updateFileStatus with READY and empty issues', async () => {
     let capturedFileSystemId: number | undefined;
     let capturedOpenStatus: FileOpenStatus | undefined;
-    let capturedIssues: ValidationIssue[] | undefined;
+    let capturedIssues: LegacyIssue[] | undefined;
 
     const mockUow = {
       getProjectRepository: () => ({
         updateFileStatus: async (
           fileSystemId: number,
           openStatus: FileOpenStatus,
-          issues: ValidationIssue[],
+          issues: LegacyIssue[],
         ) => {
           capturedFileSystemId = fileSystemId;
           capturedOpenStatus = openStatus;
