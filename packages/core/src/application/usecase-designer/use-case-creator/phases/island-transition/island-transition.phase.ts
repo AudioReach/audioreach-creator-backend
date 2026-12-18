@@ -19,6 +19,7 @@ import type {
 } from '../../contracts/routing-state.js';
 import {USECASE_TOPOLOGY_DECISION_KIND as TOPOLOGY_DECISION_KIND} from '../../contracts/routing-state.js';
 import {directedPairKey} from '../../shared/usecase-topology.js';
+import {effectiveExistingUsecasesWithManualEdits} from '../../shared/effective-usecase-catalog.js';
 import {
   buildEffectiveGraph,
   findMdfBridgePath,
@@ -228,7 +229,10 @@ export class IslandTransitionPhase {
     const effectiveGraph = buildEffectiveGraph(context.input.graphSnapshot);
     const eligibleIslandUsecases = sortedBySystemId(
       collectIslandTransitionCandidates(
-        context.input.graphSnapshot.committedUsecases,
+        effectiveExistingUsecasesWithManualEdits(
+          context.input.graphSnapshot.committedUsecases,
+          context.input.activeManualUsecaseEdits,
+        ),
         topologyChangeAnalysis.decisions,
       ).filter(usecase =>
         isUsecaseWithinEffectiveScope(

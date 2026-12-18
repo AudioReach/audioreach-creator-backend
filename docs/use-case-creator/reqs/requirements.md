@@ -402,7 +402,11 @@ when a standalone normalization analyzer recognizes a valid rewrite.
   LINKED only when every required relationship has direct or scoped MDF-only
   directed support; partial coverage yields no partial promotion.
 - **GKV ownership:** duplicate generated topologies collapse; one GKV choice covers
-  all distinct competitors. Selecting replaces existing identity; merge-all
+  all distinct competitors. Selecting replaces the existing topology while retaining
+  its owner ID, GKV, alias and categories; it creates a fresh owner only when none
+  exists. Obsolete memberships/directed pairs are removed, shared ones retained,
+  and selected missing relationships added. Type, references and SGKV assignments
+  come from the selected topology. Merge-all
   preserves an existing owner when present and does not invent links between
   disjoint alternatives. KEEP_EXISTING is available only with an existing owner
   and creates no new UC or topology change. It records a session-scoped
@@ -427,6 +431,9 @@ when a standalone normalization analyzer recognizes a valid rewrite.
 - **Repeated routing:** accepted manual edits survive rerouting; all current-session
   automatic actions, even staged ones, are replaced. Regenerated IDs need not be
   stable. A failed invocation restores prior pending state through rollback.
+  Existing-owner maintenance uses effective manual topology rather than obsolete
+  committed membership/pairs. Ordinary committed deletion impacts still require
+  the owner selection prescribed by FR-DEL-02.
 
 | Case | Given / when | Required outcome |
 | --- | --- | --- |

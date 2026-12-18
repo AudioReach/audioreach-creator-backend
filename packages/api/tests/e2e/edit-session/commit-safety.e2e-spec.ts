@@ -13,11 +13,27 @@ import {
   CHANGE_OPERATION,
   CHANGE_STATUS,
   DATA_LINK_TYPE,
+  CONTROL_LINK_TYPE,
   SOURCE,
   USECASE_TYPE,
+  UseCase,
 } from '@arc/core';
 import {DataSourceProvider} from '../../../src/infrastructure-wrapper/database/providers/data-source-provider.js';
 import {setupE2ETest, teardownE2ETest} from '../helpers/e2e-test-setup.js';
+import {SameGkvCollisionResolutionStager} from '../../../../core/src/application/usecase-designer/use-case-creator/resolve-same-gkv-collision/same-gkv-collision-resolution-stager.js';
+import {SameGkvCollisionService} from '../../../../core/src/application/usecase-designer/use-case-creator/phases/classification/same-gkv-collision.service.js';
+import {
+  createAutoRoutingInput,
+  emptyGraphEdits,
+} from '../../../../core/src/application/usecase-designer/use-case-creator/contracts/routing-input.js';
+import {
+  USECASE_CANDIDATE_KIND,
+  type AutoUsecaseCandidate,
+} from '../../../../core/src/application/usecase-designer/use-case-creator/contracts/routing-state.js';
+import {TypeOrmUsecaseRepository} from '../../../../infrastructure/persistence/src/persistence-typeorm-sqllite/repositories/usecase/use-case.repository.js';
+import {PendingChangeWriter} from '../../../../infrastructure/persistence/src/persistence-typeorm-sqllite/services/pending-change-writer.js';
+import {PendingChangeCache} from '../../../../infrastructure/persistence/src/persistence-typeorm-sqllite/services/pending-change-cache.js';
+import {EditActionsQueryService} from '../../../../infrastructure/persistence/src/persistence-typeorm-sqllite/queries/edit-session/edit-actions-query-service.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -270,6 +286,289 @@ describe('E2E: commit safety checks', () => {
     relatedEntities?: {subgraphs?: {systemId: string}[]};
     fixOptions?: {commandType: string; commandPayload: object}[];
   }
+
+  it('replaces an existing owner, accepts its original ID on retry, and commits selected SGKVs', async () => {
+    const ctx = await openProject();
+    const selectedLink = await oneWayLink(ctx.fileSystemId);
+    const links = (await dataSource.getRepository('DataLink').find({
+      where: {
+        fileSystemId: ctx.fileSystemId,
+        linkType: DATA_LINK_TYPE.Normal,
+      },
+    })) as Link[];
+    const selectedEnds = new Set([
+      selectedLink.sourceSubgraphSystemId,
+      selectedLink.destSubgraphSystemId,
+    ]);
+    const oldLink = links.find(
+      link =>
+        link.sourceSubgraphSystemId !== link.destSubgraphSystemId &&
+        !selectedEnds.has(link.sourceSubgraphSystemId) &&
+        !selectedEnds.has(link.destSubgraphSystemId),
+    );
+    if (!oldLink) throw new Error('Fixture has no disjoint old data path');
+    const owner = newIslandUsecase(ctx.fileSystemId, oldLink);
+    const other = newIslandUsecase(ctx.fileSystemId, oldLink);
+    // A second effective owner keeps the rejected old path covered after replacement.
+    for (const row of [...owner.rows, ...other.rows])
+      await dataSource.getRepository(row.targetTable).insert({
+        systemId: row.targetSystemId,
+        ...row.newValue,
+        ...(row.targetTable === 'UseCase' &&
+        row.aggregateId === other.usecaseSystemId
+          ? {type: USECASE_TYPE.Linked}
+          : {}),
+      });
+    const usecaseSystemId = owner.usecaseSystemId;
+    const valueSystemId = await unusedValue(
+      ctx.fileSystemId,
+      selectedLink.sourceSubgraphSystemId,
+    );
+    const value = await dataSource
+      .getRepository('ValueDefinition')
+      .findOneByOrFail({systemId: valueSystemId});
+    await dataSource.getRepository('UsecaseGkvValues').insert({
+      systemId: seedId(),
+      usecaseSystemId,
+      valueDefSystemId: valueSystemId,
+    });
+    const categorySystemId = seedId();
+    await dataSource
+      .getRepository('UseCaseCategory')
+      .insert({systemId: categorySystemId, name: 'session-b-replacement'});
+    await dataSource.getRepository('UseCaseCategoryJoin').insert({
+      systemId: seedId(),
+      useCaseSystemId: usecaseSystemId,
+      categorySystemId,
+    });
+    const base = await dataSource
+      .getRepository('UseCase')
+      .findOneByOrFail({systemId: usecaseSystemId});
+    const gkvBefore = await dataSource
+      .getRepository('UsecaseGkvValues')
+      .find({where: {usecaseSystemId}});
+    const categoriesBefore = await dataSource
+      .getRepository('UseCaseCategoryJoin')
+      .find({where: {useCaseSystemId: usecaseSystemId}});
+    const sgkvBefore = await count('Sgkv', {
+      subgraphSystemId: selectedLink.sourceSubgraphSystemId,
+    });
+    const existing = new UseCase({
+      systemId: usecaseSystemId,
+      fileSystemId: ctx.fileSystemId,
+      alias: base.alias,
+      aliasId: base.aliasId,
+      categories: ['session-b-replacement'],
+      type: USECASE_TYPE.Island,
+      keyVector: {valueSystemIds: [valueSystemId]},
+      subgraphSystemIds: [
+        oldLink.sourceSubgraphSystemId,
+        oldLink.destSubgraphSystemId,
+      ],
+      subgraphPairs: [
+        {
+          sourceSubgraphSystemId: oldLink.sourceSubgraphSystemId,
+          destSubgraphSystemId: oldLink.destSubgraphSystemId,
+        },
+      ],
+    });
+    const candidate: AutoUsecaseCandidate = {
+      kind: USECASE_CANDIDATE_KIND.Auto,
+      path: {
+        subgraphSystemIds: [
+          selectedLink.sourceSubgraphSystemId,
+          selectedLink.destSubgraphSystemId,
+        ],
+        termination: 'NATURAL_LEAF',
+        ecBoundaryLinkId: null,
+      },
+      sgkvAssignment: new Map([
+        [
+          selectedLink.sourceSubgraphSystemId,
+          {
+            keyValues: [
+              {
+                keyDefSystemId: value.keySystemId,
+                valueDefSystemId: valueSystemId,
+              },
+            ],
+          },
+        ],
+        [selectedLink.destSubgraphSystemId, {keyValues: []}],
+      ]),
+      gkv: [
+        {keyDefSystemId: value.keySystemId, valueDefSystemId: valueSystemId},
+      ],
+      controlLinkPairs: [],
+    };
+    const group = new SameGkvCollisionService().createGroup({
+      gkvValueSystemIds: [valueSystemId],
+      candidates: [candidate],
+      existingUsecase: existing,
+      manualOverrides: [],
+    });
+    const alternative = group.alternatives.find(item => item.kind === 'NEW');
+    if (!alternative) throw new Error('Missing selected alternative');
+    const controlLinks = await dataSource.getRepository('ControlLink').find({
+      where: {
+        fileSystemId: ctx.fileSystemId,
+        linkType: CONTROL_LINK_TYPE.Normal,
+      },
+    });
+    const context = {
+      session: {
+        sessionId: ctx.sessionId,
+        fileSystemId: ctx.fileSystemId,
+        projectId: ctx.projectId,
+        mode: 'DESIGNER' as const,
+      },
+      groupId: 'session-b',
+    };
+    const changes = await dataSource.transaction(async manager => {
+      const ids = {getNextId: async () => seedId()};
+      const repo = new TypeOrmUsecaseRepository(
+        new PendingChangeWriter(
+          new EditActionsQueryService(manager),
+          new PendingChangeCache(),
+        ),
+        manager,
+        {getWriteContext: () => context} as never,
+        ids as never,
+      );
+      return new SameGkvCollisionResolutionStager().stage(
+        group,
+        {
+          mode: 'SELECT_CANDIDATE',
+          collisionId: group.collisionId,
+          alternativeId: alternative.alternativeId,
+        },
+        createAutoRoutingInput({
+          fileSystemId: ctx.fileSystemId,
+          selectedUsecases: [existing],
+          selection: {
+            selectedUsecaseSystemIds: [usecaseSystemId],
+            activeSubgraphs: [],
+          },
+          activeManualUsecaseEdits: [],
+          graphSnapshot: {
+            subgraphs: [
+              ...new Set([...existing.subgraphSystemIds, ...selectedEnds]),
+            ].map(systemId => ({
+              subgraph: {systemId, sgkvs: []},
+              requestedSgkvs: [],
+            })),
+            committedUsecases: [existing],
+            sessionEdits: emptyGraphEdits(),
+            mdf: {effective: new Set(), deleted: new Set()},
+            routableDataLinks: [
+              {...selectedLink, linkType: DATA_LINK_TYPE.Normal},
+            ],
+            overlayDataLinks: [
+              {...oldLink, linkType: DATA_LINK_TYPE.Normal},
+              {...selectedLink, linkType: DATA_LINK_TYPE.Normal},
+            ],
+            overlayControlLinks: controlLinks,
+            routableControlLinks: controlLinks,
+          },
+        } as never),
+        {getUsecaseRepository: () => repo} as never,
+        {
+          getNextId: async () => {
+            throw new Error('Replacement must retain its root ID');
+          },
+        } as never,
+      );
+    });
+    expect(changes).toEqual([
+      expect.objectContaining({
+        systemId: usecaseSystemId,
+        operation: CHANGE_OPERATION.Update,
+        source: SOURCE.Manual,
+      }),
+    ]);
+    expect(
+      (await editActions(ctx.sessionId)).filter(
+        row => row.targetTable === 'UseCase',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        targetSystemId: usecaseSystemId,
+        operation: CHANGE_OPERATION.Update,
+        source: SOURCE.Manual,
+      }),
+    ]);
+    const retry = await post(`${ctx.projectId}/create-usecases`, {
+      usecaseSystemIds: [String(usecaseSystemId)],
+      activeSubgraphs: [
+        {
+          systemId: String(selectedLink.sourceSubgraphSystemId),
+          valueSystemIds: [[String(valueSystemId)]],
+        },
+        {
+          systemId: String(selectedLink.destSubgraphSystemId),
+          valueSystemIds: [[]],
+        },
+      ],
+      includedDataLinkSystemIds: [String(selectedLink.systemId)],
+      includedControlLinkSystemIds: [],
+    });
+    expect([201, 422]).toContain(retry.status);
+    expect(retry.body.errorCode).not.toBe('ENTITY_NOT_FOUND');
+    expect(
+      (await editActions(ctx.sessionId)).find(
+        row => row.changeId === changes[0].changeId,
+      )?.source,
+    ).toBe(SOURCE.Manual);
+    await post(`${ctx.projectId}/commit-changes`).expect(200);
+    expect(
+      await dataSource
+        .getRepository('UseCase')
+        .findOneByOrFail({systemId: usecaseSystemId}),
+    ).toMatchObject({
+      systemId: usecaseSystemId,
+      alias: base.alias,
+      aliasId: base.aliasId,
+      type: USECASE_TYPE.Linked,
+    });
+    const members = await dataSource
+      .getRepository('UseCaseSubgraph')
+      .find({where: {usecaseSystemId}});
+    expect(
+      members.map(row => row.subgraphSystemId).sort((a, b) => a - b),
+    ).toEqual([...selectedEnds].sort((a, b) => a - b));
+    expect(
+      await dataSource
+        .getRepository('UseCaseSubgraphPair')
+        .find({where: {usecaseSystemId}}),
+    ).toEqual([
+      expect.objectContaining({
+        sourceSubgraphSystemId: selectedLink.sourceSubgraphSystemId,
+        destSubgraphSystemId: selectedLink.destSubgraphSystemId,
+      }),
+    ]);
+    expect(
+      await dataSource
+        .getRepository('UsecaseGkvValues')
+        .find({where: {usecaseSystemId}}),
+    ).toEqual(gkvBefore);
+    expect(
+      await dataSource
+        .getRepository('UseCaseCategoryJoin')
+        .find({where: {useCaseSystemId: usecaseSystemId}}),
+    ).toEqual(categoriesBefore);
+    expect(
+      await count('Sgkv', {
+        subgraphSystemId: selectedLink.sourceSubgraphSystemId,
+      }),
+    ).toBe(sgkvBefore + 1);
+    expect(
+      (await editActions(ctx.sessionId)).filter(
+        row =>
+          row.aggregateId === usecaseSystemId &&
+          row.changeStatus === CHANGE_STATUS.Staged,
+      ),
+    ).toEqual([]);
+  }, 120_000);
 
   it('consumes a Keep confirmation on commit, retains it on failure, and discards it normally', async () => {
     const ctx = await openProject();

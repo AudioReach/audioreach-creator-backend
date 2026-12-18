@@ -440,18 +440,23 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
     options?: EditOptions,
   ): Promise<UsecaseChangeRef | null> {
     const {session} = this.uow.getWriteContext();
+    const writeOptions = await this.typeWriteOptions(
+      ucSystemId,
+      session.sessionId,
+      options,
+    );
     const changeId = await this.writer.writeDelta(
       {
         targetTable: ENTITY_NAMES.UseCase,
         targetSystemId: ucSystemId,
         aggregateId: ucSystemId,
         delta: {type: newType},
-        // Keep automatic promotion separate from a references-only MANUAL Keep
-        // root. The default accumulator would merge the type into that root and
-        // replace its source, causing automatic cleanup to discard the choice.
+        // A references-only Keep root does not own type, so request a separate slot.
+        // If a MANUAL root already owns type, the reducer reuses that root despite
+        // this fieldGroup; typeWriteOptions protects its source in that case.
         // Manual calls retain their existing accumulation behavior.
         ...(options?.source === SOURCE.AutoRouting ? {fieldGroup: 'type'} : {}),
-        ...options,
+        ...writeOptions,
       },
       session.sessionId,
       this.manager,
@@ -558,6 +563,10 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
       newType !== undefined &&
       referencedComponents === undefined &&
       sgkvAssignments === undefined;
+    // Type-only structural writes need the same ownership protection as changeType.
+    const writeOptions = typeOnlyAutomaticUpdate
+      ? await this.typeWriteOptions(ucSystemId, sessionId, options)
+      : options;
     return this.writer.writeDelta(
       {
         targetTable: ENTITY_NAMES.UseCase,
@@ -565,11 +574,59 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
         aggregateId: ucSystemId,
         delta: usecaseDelta,
         ...(typeOnlyAutomaticUpdate ? {fieldGroup: 'type'} : {}),
-        ...options,
+        ...writeOptions,
       },
       sessionId,
       this.manager,
     );
+  }
+
+  /**
+   * Preserves MANUAL ownership when derived type maintenance reuses a routing root.
+   * A requested `fieldGroup: 'type'` is not a guarantee of a separate edit row:
+   * the reducer first finds any existing row whose payload already contains type.
+   * A replacement root owns type and dependencies, so the reducer updates that
+   * root and normally makes the latest writer its source. Passing AUTO_ROUTING
+   * would relabel the whole root, allowing the next automatic cleanup to delete
+   * the manual choice, dependency references and SGKV assignments with it.
+   * Keep roots contain references only, so their promotion still gets a separate
+   * AUTO_ROUTING type slot. This protects ownership without blocking promotion
+   * or changing the existing root's change ID or staged/unstaged status.
+   */
+  private async typeWriteOptions(
+    ucSystemId: number,
+    sessionId: number,
+    options: EditOptions | undefined,
+  ): Promise<EditOptions | undefined> {
+    // Only automatic maintenance can accidentally take over a MANUAL type owner.
+    if (options?.source !== SOURCE.AutoRouting) return options;
+    // No status filter: STAGED and UNSTAGED manual roots both retain ownership.
+    const roots = await new EditActionsQueryService(this.manager).query({
+      sessionId, // Only edits in the current session.
+      aggregateId: ucSystemId, // Only edits grouped under this usecase.
+      targetTable: ENTITY_NAMES.UseCase, // Root edits, not membership/pair edits.
+      source: SOURCE.Manual, // User-authored edits, not automatic proposals.
+      operations: [CHANGE_OPERATION.Update], // Updates, not CREATE/DELETE actions.
+    });
+    const ownedType = roots.some(row => {
+      const payload = row.newValue;
+      return (
+        // The action must target this usecase itself.
+        row.targetSystemId === ucSystemId &&
+        // Accumulated root payload, not a separate named-field slot.
+        row.fieldPath === null &&
+        // Safely inspect a non-null object payload; arrays are not root payloads.
+        payload !== null &&
+        typeof payload === 'object' &&
+        !Array.isArray(payload) &&
+        // Already owns type; a references-only Keep confirmation does not.
+        Object.hasOwn(payload, 'type') &&
+        // Require well-formed routing dependencies, not an unrelated type edit.
+        // This checks payload shape; dependency validation checks entity existence.
+        parseReferencedComponents(payload as Record<string, unknown>) !== null
+      );
+    });
+    return ownedType ? {...options, source: SOURCE.Manual} : options;
   }
 
   private toChangeRef(

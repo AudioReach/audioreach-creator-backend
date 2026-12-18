@@ -18,6 +18,7 @@ import type {
 } from '../../contracts/routing-state.js';
 import type {TopologyImpactInventory} from './topology-impact-inventory.js';
 import {RoutingIssueFactory} from '../../issues/routing-issue-factory.js';
+import {effectiveExistingUsecasesWithManualEdits} from '../../shared/effective-usecase-catalog.js';
 import {DeletionReconstructionService} from './deletion-reconstruction.service.js';
 import {ManualMdfPrecedenceService} from './manual-mdf-precedence.service.js';
 import {MdfExpansionAnalyzer} from './mdf-expansion-analyzer.js';
@@ -73,8 +74,12 @@ export class TopologyChangeAnalysisPhase {
 
     // Phase 2 reads no graph topology or UC catalog after snapshot construction. Legacy
     // EC Rule B makes one bounded SGKV baseline lookup through the supplied repository.
+    const effectiveUsecases = effectiveExistingUsecasesWithManualEdits(
+      context.input.graphSnapshot.committedUsecases,
+      context.input.activeManualUsecaseEdits,
+    );
     const {inventory, analysis} = analyzeTopologyChanges(
-      context.input.graphSnapshot,
+      {...context.input.graphSnapshot, committedUsecases: effectiveUsecases},
       this.mdfExpansionAnalyzer,
       this.mdfCollapseAnalyzer,
     );
@@ -84,14 +89,37 @@ export class TopologyChangeAnalysisPhase {
     const affectedUsecaseSystemIds = deriveAffectedUsecaseSystemIds(
       draft.decisions,
     );
+    // Pending replacements change maintenance topology, but must not bypass
+    // FR-DEL-02 selection checks for ordinary impacts on the committed owner.
+    const hasManualExistingEdits = context.input.activeManualUsecaseEdits.some(
+      edit =>
+        edit.usecase !== null &&
+        effectiveUsecases.some(
+          usecase => usecase.systemId === edit.usecase?.systemId,
+        ),
+    );
+    const committedGateAnalysis = hasManualExistingEdits
+      ? this.applyManualPrecedence(
+          context,
+          analyzeTopologyChanges(
+            context.input.graphSnapshot,
+            this.mdfExpansionAnalyzer,
+            this.mdfCollapseAnalyzer,
+          ).analysis,
+        )
+      : draft;
+    const gateAffectedUsecaseSystemIds = new Set([
+      ...affectedUsecaseSystemIds,
+      ...deriveAffectedUsecaseSystemIds(committedGateAnalysis.decisions),
+    ]);
     const {selection} = context.input;
     const gateFailure = validateAutomaticDeletionGate({
       ...(selection.selectedUsecaseSystemIds !== undefined && {
         selectedUsecaseSystemIds: new Set(selection.selectedUsecaseSystemIds),
       }),
-      affectedUsecaseSystemIds,
-      affectedUsecases: context.input.graphSnapshot.committedUsecases.filter(
-        usecase => affectedUsecaseSystemIds.has(usecase.systemId),
+      affectedUsecaseSystemIds: gateAffectedUsecaseSystemIds,
+      affectedUsecases: effectiveUsecases.filter(usecase =>
+        gateAffectedUsecaseSystemIds.has(usecase.systemId),
       ),
       activeSubgraphSystemIds: new Set(
         selection.activeSubgraphs.map(subgraph => subgraph.systemId),

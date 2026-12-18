@@ -342,24 +342,224 @@ describe('SameGkvCollisionResolutionStager', () => {
     });
   });
 
-  it('deletes an existing UC before creating the selected candidate', async () => {
+  it('replaces an existing UC topology without replacing its identity or metadata', async () => {
     const deleteUsecase = jest.fn(async () => ({systemId: 55, changeId: 56}));
     const create = jest.fn(async () => ({systemId: 900, changeId: 901}));
+    const applyStructuralChange = jest.fn(async () => ({
+      systemId: 55,
+      changeId: 57,
+    }));
+    const getNextId = jest.fn(async () => 900);
     const selected = candidate([10, 20]);
-    const group = collisionGroup([selected], existing([30, 40]));
+    const retained = existing([30, 40]);
+    retained.alias = 'existing-owner';
+    retained.aliasId = 7;
+    retained.categories = ['voice'];
+    const before = JSON.stringify(retained);
+    const group = collisionGroup([selected], retained);
 
+    const changes = await new SameGkvCollisionResolutionStager().stage(
+      group,
+      select(group, selected),
+      input([
+        {
+          systemId: 1,
+          sourceSubgraphSystemId: 10,
+          destSubgraphSystemId: 20,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+        {
+          systemId: 2,
+          sourceSubgraphSystemId: 30,
+          destSubgraphSystemId: 40,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+      ]),
+      {
+        getUsecaseRepository: () => ({
+          delete: deleteUsecase,
+          create,
+          applyStructuralChange,
+        }),
+      } as never,
+      {getNextId} as never,
+    );
+
+    expect(applyStructuralChange).toHaveBeenCalledWith(
+      55,
+      {
+        removedSgSystemIds: [30, 40],
+        addedSgSystemIds: [10, 20],
+        removedPairs: [{sourceSubgraphSystemId: 30, destSubgraphSystemId: 40}],
+        addedPairs: [{sourceSubgraphSystemId: 10, destSubgraphSystemId: 20}],
+        newType: USECASE_TYPE.Linked,
+      },
+      {source: SOURCE.Manual},
+      {
+        sgSystemIds: [10, 20],
+        dataLinkSystemIds: [1],
+        controlLinkSystemIds: [],
+      },
+      [
+        {subgraphSystemId: 10, valueDefinitionSystemIds: [100]},
+        {subgraphSystemId: 20, valueDefinitionSystemIds: []},
+      ],
+    );
+    expect(changes).toEqual([
+      {systemId: 55, changeId: 57, operation: 'UPDATE', source: SOURCE.Manual},
+    ]);
+    expect(JSON.stringify(retained)).toBe(before);
+    expect(deleteUsecase).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(getNextId).not.toHaveBeenCalled();
+  });
+
+  it('retains shared members and pairs while removing obsolete replacement topology', async () => {
+    const selected = candidate([10, 20, 40]);
+    const group = collisionGroup([selected], existing([10, 20, 30]));
+    const applyStructuralChange = jest.fn(async () => ({
+      systemId: 55,
+      changeId: 57,
+    }));
     await new SameGkvCollisionResolutionStager().stage(
       group,
       select(group, selected),
-      input(),
-      {
-        getUsecaseRepository: () => ({delete: deleteUsecase, create}),
-      } as never,
-      {getNextId: jest.fn(async () => 900)} as never,
+      input([
+        {
+          systemId: 1,
+          sourceSubgraphSystemId: 10,
+          destSubgraphSystemId: 20,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+        {
+          systemId: 2,
+          sourceSubgraphSystemId: 20,
+          destSubgraphSystemId: 40,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+      ]),
+      {getUsecaseRepository: () => ({applyStructuralChange})} as never,
+      {getNextId: jest.fn()} as never,
     );
+    expect(applyStructuralChange).toHaveBeenCalledWith(
+      55,
+      {
+        removedSgSystemIds: [30],
+        addedSgSystemIds: [40],
+        removedPairs: [{sourceSubgraphSystemId: 20, destSubgraphSystemId: 30}],
+        addedPairs: [{sourceSubgraphSystemId: 20, destSubgraphSystemId: 40}],
+        newType: USECASE_TYPE.Linked,
+      },
+      {source: SOURCE.Manual},
+      expect.objectContaining({sgSystemIds: [10, 20, 40]}),
+      expect.any(Array),
+    );
+  });
 
-    expect(deleteUsecase).toHaveBeenCalledWith(55, {source: SOURCE.Manual});
-    expect(create).toHaveBeenCalledTimes(1);
+  it('replaces a directed pair with its reverse and references only the selected direction', async () => {
+    const selected = candidate([20, 10]);
+    const group = collisionGroup([selected], existing([10, 20]));
+    const applyStructuralChange = jest.fn(async () => ({
+      systemId: 55,
+      changeId: 57,
+    }));
+    await new SameGkvCollisionResolutionStager().stage(
+      group,
+      select(group, selected),
+      input([
+        {
+          systemId: 1,
+          sourceSubgraphSystemId: 10,
+          destSubgraphSystemId: 20,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+        {
+          systemId: 2,
+          sourceSubgraphSystemId: 20,
+          destSubgraphSystemId: 10,
+          linkType: DATA_LINK_TYPE.Normal,
+        },
+      ]),
+      {getUsecaseRepository: () => ({applyStructuralChange})} as never,
+      {getNextId: jest.fn()} as never,
+    );
+    expect(applyStructuralChange).toHaveBeenCalledWith(
+      55,
+      {
+        removedSgSystemIds: [],
+        addedSgSystemIds: [],
+        removedPairs: [{sourceSubgraphSystemId: 10, destSubgraphSystemId: 20}],
+        addedPairs: [{sourceSubgraphSystemId: 20, destSubgraphSystemId: 10}],
+        newType: USECASE_TYPE.Linked,
+      },
+      {source: SOURCE.Manual},
+      {
+        sgSystemIds: [10, 20],
+        dataLinkSystemIds: [2],
+        controlLinkSystemIds: [],
+      },
+      expect.any(Array),
+    );
+  });
+
+  it('retains selected control-link dependencies using subgraph IDs during replacement', async () => {
+    const selected = candidate([10, 20, 30], new Map([[10, [100]]]), [
+      {sourceSubgraphSystemId: 10, destSubgraphSystemId: 30},
+    ]);
+    const group = collisionGroup([selected], existing([40, 50]));
+    const applyStructuralChange = jest.fn(async () => ({
+      systemId: 55,
+      changeId: 57,
+    }));
+    await new SameGkvCollisionResolutionStager().stage(
+      group,
+      select(group, selected),
+      input(
+        [
+          {
+            systemId: 1,
+            sourceSubgraphSystemId: 10,
+            destSubgraphSystemId: 20,
+            linkType: DATA_LINK_TYPE.Normal,
+          },
+          {
+            systemId: 2,
+            sourceSubgraphSystemId: 20,
+            destSubgraphSystemId: 30,
+            linkType: DATA_LINK_TYPE.Normal,
+          },
+        ],
+        [
+          {
+            systemId: 3,
+            peerNodeASystemId: 3000,
+            peerNodeBSystemId: 1000,
+            sourceSubgraphSystemId: 30,
+            destSubgraphSystemId: 10,
+          },
+          {
+            systemId: 4,
+            peerNodeASystemId: 4000,
+            peerNodeBSystemId: 5000,
+            sourceSubgraphSystemId: 40,
+            destSubgraphSystemId: 50,
+          },
+        ],
+      ),
+      {getUsecaseRepository: () => ({applyStructuralChange})} as never,
+      {getNextId: jest.fn()} as never,
+    );
+    expect(applyStructuralChange).toHaveBeenCalledWith(
+      55,
+      expect.objectContaining({newType: USECASE_TYPE.Linked}),
+      {source: SOURCE.Manual},
+      {
+        sgSystemIds: [10, 20, 30],
+        dataLinkSystemIds: [1, 2],
+        controlLinkSystemIds: [3],
+      },
+      expect.any(Array),
+    );
   });
 
   it('KEEP_EXISTING confirms only the existing topology without changing content', async () => {

@@ -35,3 +35,18 @@ export function effectiveUsecasesWithManualEdits(
     (left, right) => left.systemId - right.systemId,
   );
 }
+
+/** Existing-owner maintenance uses current MANUAL topology, not a stale baseline. */
+export function effectiveExistingUsecasesWithManualEdits(
+  committedUsecases: readonly UseCase[],
+  activeManualUsecaseEdits: readonly ActiveManualUsecaseEdit[],
+): readonly UseCase[] {
+  const existingIds = new Set(
+    committedUsecases.map(usecase => usecase.systemId),
+  );
+  // CREATE roots have no committed baseline and retain their own staging path.
+  return effectiveUsecasesWithManualEdits(
+    committedUsecases,
+    activeManualUsecaseEdits,
+  ).filter(usecase => existingIds.has(usecase.systemId));
+}
