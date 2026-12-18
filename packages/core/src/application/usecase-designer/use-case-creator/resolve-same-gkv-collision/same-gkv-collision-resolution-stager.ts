@@ -8,6 +8,7 @@ import type {IdGenerationPort} from '../../../ports/id-generation/id-generation.
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
 import type {
   ReferencedComponents,
+  StructuralDelta,
   UsecaseChangeRef,
 } from '../../../ports/persistence/repositories/usecase/usecase.repository.js';
 import type {KvPair} from '../../../ports/persistence/repositories/shared/kv-pair.js';
@@ -313,25 +314,59 @@ function descriptor(
       };
 }
 
-function retainedComponentReferences(
+function topologyComponentReferences(
   input: AutoRoutingInput,
-  existing: UseCase,
+  subgraphSystemIds: readonly number[],
+  subgraphPairs: readonly SubgraphPair[],
 ): ReferencedComponents {
   const references = componentReferences(
     input,
-    existing.subgraphSystemIds,
-    existing.subgraphPairs,
+    subgraphSystemIds,
+    subgraphPairs,
   );
-  const pairs = new Set(
-    existing.subgraphPairs.map(pair => unorderedPairKeyOf(pair)),
-  );
+  const pairKeys = new Set(subgraphPairs.map(pair => unorderedPairKeyOf(pair)));
   return {
     ...references,
-    // Control peers are module IDs; use the subgraphs of the retained pair.
+    // Control peers are module IDs; topology pairs identify their subgraphs.
     controlLinkSystemIds: input.graphSnapshot.overlayControlLinks
-      .filter(link => pairs.has(unorderedPairKeyOf(link)))
+      .filter(link => pairKeys.has(unorderedPairKeyOf(link)))
       .map(link => link.systemId)
       .sort((left, right) => left - right),
+  };
+}
+
+function replacementDelta(
+  existing: UseCase,
+  candidate: RoutedUsecaseCandidate,
+  selectedPairs: readonly SubgraphPair[],
+  routableDataLinks: readonly DataLink[],
+): StructuralDelta {
+  const existingSgIds = new Set(existing.subgraphSystemIds);
+  const selectedSgIds = new Set(candidate.path.subgraphSystemIds);
+  const existingPairKeys = new Set(
+    existing.subgraphPairs.map(pair => directedPairKeyOf(pair)),
+  );
+  const selectedPairKeys = new Set(
+    selectedPairs.map(pair => directedPairKeyOf(pair)),
+  );
+  return {
+    removedSgSystemIds: existing.subgraphSystemIds.filter(
+      systemId => !selectedSgIds.has(systemId),
+    ),
+    addedSgSystemIds: candidate.path.subgraphSystemIds.filter(
+      systemId => !existingSgIds.has(systemId),
+    ),
+    removedPairs: existing.subgraphPairs.filter(
+      pair => !selectedPairKeys.has(directedPairKeyOf(pair)),
+    ),
+    addedPairs: selectedPairs.filter(
+      pair => !existingPairKeys.has(directedPairKeyOf(pair)),
+    ),
+    newType: computeUsecaseType(
+      candidate.path.subgraphSystemIds,
+      selectedPairs,
+      routableDataLinks,
+    ),
   };
 }
 
@@ -353,7 +388,11 @@ export class SameGkvCollisionResolutionStager {
         existing.systemId,
         {},
         options,
-        retainedComponentReferences(input, existing),
+        topologyComponentReferences(
+          input,
+          existing.subgraphSystemIds,
+          existing.subgraphPairs,
+        ),
       );
       const change = descriptor(ref, CHANGE_OPERATION.Update);
       return change === null ? [] : [change];
@@ -375,11 +414,44 @@ export class SameGkvCollisionResolutionStager {
     }
 
     const sgkvAdditions = collectUsecaseSgkvAdditions([candidate]);
-    const references = componentReferences(
-      input,
-      candidate.path.subgraphSystemIds,
-      selectedPairs,
-    );
+    // Dependency IDs for this topology, not instructions to change graph components.
+    // Save them on the MANUAL root so routing/commit validation can detect a later
+    // session edit deleting a subgraph or link that this usecase depends on.
+    // Usecase membership and pair changes are written separately.
+    const references =
+      selection.mode === COLLISION_RESOLUTION_MODE.SelectCandidate
+        ? topologyComponentReferences(
+            input,
+            candidate.path.subgraphSystemIds,
+            selectedPairs,
+          )
+        : componentReferences(
+            input,
+            candidate.path.subgraphSystemIds,
+            selectedPairs,
+          );
+
+    if (
+      existing !== null &&
+      selection.mode === COLLISION_RESOLUTION_MODE.SelectCandidate
+    ) {
+      // Same-GKV replacement keeps the owner and its metadata; only the selected
+      // memberships/pairs, derived type and dependency/SGKV payload are staged.
+      const ref = await repository.applyStructuralChange(
+        existing.systemId,
+        replacementDelta(
+          existing,
+          candidate,
+          selectedPairs,
+          input.graphSnapshot.routableDataLinks,
+        ),
+        options,
+        references,
+        sgkvAdditions,
+      );
+      const change = descriptor(ref, CHANGE_OPERATION.Update);
+      return change === null ? [] : [change];
+    }
 
     if (
       existing !== null &&
@@ -431,12 +503,6 @@ export class SameGkvCollisionResolutionStager {
       );
     }
 
-    const changes: UsecaseChangeDescriptor[] = [];
-    if (existing !== null) {
-      const deleted = await repository.delete(existing.systemId, options);
-      const deleteDescriptor = descriptor(deleted, CHANGE_OPERATION.Delete);
-      if (deleteDescriptor) changes.push(deleteDescriptor);
-    }
     const systemId = await idGeneration.getNextId(input.fileSystemId);
     const created = await repository.create(
       asUseCase(candidate, input.fileSystemId, systemId, input, selectedPairs),
@@ -444,8 +510,7 @@ export class SameGkvCollisionResolutionStager {
       references,
       sgkvAdditions,
     );
-    const createDescriptor = descriptor(created, CHANGE_OPERATION.Create);
-    if (createDescriptor) changes.push(createDescriptor);
-    return changes;
+    const change = descriptor(created, CHANGE_OPERATION.Create);
+    return change === null ? [] : [change];
   }
 }

@@ -19,6 +19,10 @@ request preparation through Phase 12. Each page explains inputs, helper calls,
 intermediate state, failure behavior, examples and debugging tests. This page
 owns API usage; the phase pages explain implementation details.
 
+For same-GKV replacement, follow the
+[code walkthrough](issue-261-replacement-code-walkthrough.md), including the
+repository's type-field storage and MANUAL source-preservation checks.
+
 ## What is available
 
 All routes below are under `/arc-api/v1/projects/:projectId`. Authenticate using
@@ -176,7 +180,9 @@ Submit an option unchanged:
 ```
 
 Current collision modes are `SELECT_CANDIDATE`, `KEEP_EXISTING` (if an existing
-alternative exists), and `MERGE_ALL`. Selecting replaces existing identity;
+alternative exists), and `MERGE_ALL`. Selecting replaces an existing owner's
+topology but retains its ID, GKV, alias and categories; without an owner it creates
+a new usecase. Continue selecting the same ID after replacement;
 merging updates it when present. Choices are replayed against current state and
 can become stale. Do not synthesize candidate IDs/payloads. Fixes are MANUAL edits
 that still need successful commit. A keep choice does not create another same-GKV

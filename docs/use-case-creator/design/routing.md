@@ -182,7 +182,7 @@ stale. It does not run the ordinary Phase 11/12 path for a single fix.
 | Wire mode | Effect |
 | --- | --- |
 | `KEEP_EXISTING` | Requires an existing alternative; records a session-scoped MANUAL/STAGED root UPDATE confirmation without changing identity, GKV, members, pairs, type, alias or categories. |
-| `SELECT_CANDIDATE` | Selects a current new alternative; deletes existing if present and creates a fresh-identity MANUAL UC. |
+| `SELECT_CANDIDATE` | Replaces an existing owner's topology with the selected alternative as a MANUAL UPDATE, retaining its ID, GKV, alias and categories. Creates a fresh MANUAL UC only when no owner exists. |
 | `MERGE_ALL` | Unions candidates and existing topology; updates existing identity when present, otherwise creates a MANUAL UC. Deduplicates data directions/control relationships. |
 
 The [stager](../../../packages/core/src/application/usecase-designer/use-case-creator/resolve-same-gkv-collision/same-gkv-collision-resolution-stager.ts)
@@ -204,6 +204,15 @@ source, while the confirmation remains a MANUAL root action. Rerouting can repor
 a real promotion UPDATE for the same usecase ID; it does not re-emit the confirmation
 as a new update. Automatic cleanup replaces the generated proposal, not the Keep
 decision. Commit-time direction normalization and safety validation still run.
+
+Selection removes obsolete memberships and directed pairs, retains shared ones,
+and adds only the selected topology's missing relationships. Graph components are
+not deleted. Type and SGKV/dependency payloads come from the selected candidate;
+control-link dependencies use subgraph endpoints rather than peer module IDs.
+Maintenance phases evaluate the effective MANUAL replacement, not obsolete
+committed topology. Ordinary committed deletion impacts still enforce FR-DEL-02.
+Derived type maintenance preserves a dependency-bearing MANUAL root that already
+owns its type field; references-only Keep roots still use a separate AUTO type slot.
 
 ## Tests and investigation
 

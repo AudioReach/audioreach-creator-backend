@@ -47,6 +47,11 @@ import {
 import {ENTITY_TYPE} from '@arc/core';
 import {IslandTransitionPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/island-transition/island-transition.phase.js';
 import {RoutingChangeStagingPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/routing-change-staging/routing-change-staging.phase.js';
+import {TopologyChangeAnalysisPhase} from '../../../../../../core/src/application/usecase-designer/use-case-creator/phases/topology-change-analysis/topology-change-analysis.phase.js';
+import {TypeOrmCommitProjectionQuery} from '../../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-commit-projection.query.js';
+import {TypeOrmApplyChangesService} from '../../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-apply-changes.service.js';
+import {TypeOrmDiscardChangesService} from '../../../../src/persistence-typeorm-sqllite/services/apply-changes/typeorm-discard-changes.service.js';
+import {ApplyEditActionReducer} from '../../../../src/persistence-typeorm-sqllite/services/apply-changes/apply-edit-action-reducer.js';
 import {EditActionSchema} from '../../../../src/persistence-typeorm-sqllite/entity-schema/edit-session/edit-action.schema.js';
 import {TypeOrmSessionRepository} from '../../../../src/persistence-typeorm-sqllite/repositories/session/typeorm-session.repository.js';
 import {SameGkvCollisionResolutionStager} from '../../../../../../core/src/application/usecase-designer/use-case-creator/resolve-same-gkv-collision/same-gkv-collision-resolution-stager.js';
@@ -1090,6 +1095,70 @@ describe('TypeOrmUsecaseRepository (integration)', () => {
   // ── changeType ───────────────────────────────────────────────────────────────
 
   describe('changeType', () => {
+    it.each([
+      [USECASE_TYPE.Island, CHANGE_STATUS.Staged],
+      [USECASE_TYPE.Linked, CHANGE_STATUS.Staged],
+      [USECASE_TYPE.Island, CHANGE_STATUS.Unstaged],
+      [USECASE_TYPE.Linked, CHANGE_STATUS.Unstaged],
+    ] as const)(
+      'keeps a manual replacement authoritative during derived type maintenance (%s, %s)',
+      async (initialType, changeStatus) => {
+        await seedUseCase(ds, 1000, 1, 'replacement', USECASE_TYPE.Island);
+        await linkSg(ds, 1000, SG_ID_1);
+        await linkSg(ds, 1000, SG_ID_2);
+        const references = {
+          sgSystemIds: [SG_ID_1, SG_ID_2],
+          dataLinkSystemIds: [],
+          controlLinkSystemIds: [],
+        };
+        await qr.startTransaction();
+        try {
+          const repo = makeRepo(qr.manager, sessionId);
+          const replaced = await repo.applyStructuralChange(
+            1000,
+            {newType: initialType},
+            {source: SOURCE.Manual},
+            references,
+            [],
+          );
+          await new TypeOrmSessionRepository(
+            qr.manager,
+          ).updateChangeStatusByAggregateIds(sessionId, [1000], changeStatus);
+          const maintained = await repo.changeType(1000, USECASE_TYPE.Linked, {
+            source: SOURCE.AutoRouting,
+          });
+          expect(maintained).toEqual(
+            initialType === USECASE_TYPE.Linked ? null : replaced,
+          );
+          const roots = await qr.manager
+            .getRepository(EditActionSchema)
+            .find({where: {sessionId}});
+          expect(roots).toEqual([
+            expect.objectContaining({
+              changeId: replaced?.changeId,
+              source: SOURCE.Manual,
+              changeStatus,
+              newValue: {
+                type: USECASE_TYPE.Linked,
+                referencedComponents: references,
+                sgkvAssignments: [],
+              },
+            }),
+          ]);
+          await new TypeOrmSessionRepository(
+            qr.manager,
+            makeWriter(qr.manager),
+          ).deleteEditActionsBySource(sessionId, SOURCE.AutoRouting);
+          expect(await qr.manager.getRepository(EditActionSchema).count()).toBe(
+            1,
+          );
+          await qr.commitTransaction();
+        } finally {
+          if (qr.isTransactionActive) await qr.rollbackTransaction();
+        }
+      },
+    );
+
     it('stores an automatic type update separately from the manual Keep confirmation', async () => {
       await seedUseCase(ds, 1000, 1, 'kept', USECASE_TYPE.Island);
       await linkSg(ds, 1000, SG_ID_1);
@@ -1307,6 +1376,323 @@ describe('TypeOrmUsecaseRepository (integration)', () => {
   // ── applyStructuralChange ────────────────────────────────────────────────────
 
   describe('applyStructuralChange', () => {
+    it.each(['commit', 'discard'] as const)(
+      'SELECT_CANDIDATE replaces topology and preserves owner metadata through %s',
+      async completion => {
+        await seedUseCase(ds, 1000, 1, 'selected-owner', USECASE_TYPE.Island);
+        await seedUseCase(ds, 1100, 2, 'other-owner', USECASE_TYPE.Linked);
+        for (const ucId of [1000, 1100]) {
+          await linkSg(ds, ucId, SG_ID_1);
+          await linkSg(ds, ucId, SG_ID_2);
+          await linkPair(ds, ucId, SG_ID_1, SG_ID_2);
+        }
+        await seedSubgraph(ds, 600);
+        await seedSubgraph(ds, 601);
+        await getTestRepository(KeyDefinitionSchema).save({
+          systemId: 700,
+          fileSystemId: FILE_ID,
+          naturalId: 700,
+          name: 'replacement-key',
+        });
+        await getTestRepository(ValueDefinitionSchema).save({
+          systemId: 701,
+          keySystemId: 700,
+          naturalId: 701,
+          name: 'replacement-value',
+        });
+        await ds.manager.getRepository(ENTITY_NAMES.UsecaseGkvValues).insert({
+          systemId: nextRelationshipId++,
+          usecaseSystemId: 1000,
+          valueDefSystemId: 701,
+        });
+        await ds.manager
+          .getRepository(ENTITY_NAMES.UseCaseCategory)
+          .insert({systemId: 800, name: 'voice'});
+        await ds.manager
+          .getRepository(ENTITY_NAMES.UseCaseCategoryJoin)
+          .insert({
+            systemId: 801,
+            useCaseSystemId: 1000,
+            categorySystemId: 800,
+          });
+        const before = await makeRepo(ds.manager, sessionId).findUseCases(
+          FILE_ID,
+          [1000, 1100],
+        );
+        const owner = before.items.find(uc => uc.systemId === 1000);
+        if (!owner) throw new Error('Missing seeded owner');
+        expect(owner.categories).toEqual(['voice']);
+        const gkvBefore = await ds.manager
+          .getRepository(ENTITY_NAMES.UsecaseGkvValues)
+          .find({where: {usecaseSystemId: 1000}});
+        const categoryBefore = await ds.manager
+          .getRepository(ENTITY_NAMES.UseCaseCategoryJoin)
+          .find({where: {useCaseSystemId: 1000}});
+        const candidate: AutoUsecaseCandidate = {
+          kind: USECASE_CANDIDATE_KIND.Auto,
+          path: {
+            subgraphSystemIds: [600, 601],
+            termination: 'NATURAL_LEAF',
+            ecBoundaryLinkId: null,
+          },
+          sgkvAssignment: new Map([
+            [600, {keyValues: [{keyDefSystemId: 700, valueDefSystemId: 701}]}],
+            [601, {keyValues: []}],
+          ]),
+          gkv: [{keyDefSystemId: 700, valueDefSystemId: 701}],
+          controlLinkPairs: [],
+        };
+        const group = new SameGkvCollisionService().createGroup({
+          gkvValueSystemIds: [701],
+          candidates: [candidate],
+          existingUsecase: owner,
+          manualOverrides: [],
+        });
+        const alternative = group.alternatives.find(
+          item => item.kind === 'NEW',
+        );
+        if (!alternative) throw new Error('Missing selected alternative');
+        const selection = {
+          selectedUsecaseSystemIds: [1000],
+          activeSubgraphs: [],
+        };
+        const links = [
+          {
+            systemId: 900,
+            sourceSubgraphSystemId: SG_ID_1,
+            destSubgraphSystemId: SG_ID_2,
+            linkType: 'NORMAL',
+          },
+          {
+            systemId: 901,
+            sourceSubgraphSystemId: 600,
+            destSubgraphSystemId: 601,
+            linkType: 'NORMAL',
+          },
+        ];
+        const snapshot = {
+          subgraphs: [SG_ID_1, SG_ID_2, 600, 601].map(systemId => ({
+            subgraph: {systemId, sgkvs: []},
+            requestedSgkvs: [],
+          })),
+          mdf: {effective: new Set(), deleted: new Set()},
+          routableDataLinks: links,
+          overlayDataLinks: links,
+          committedDataLinks: links,
+          routableControlLinks: [],
+          overlayControlLinks: [],
+          committedUsecases: before.items,
+          sessionEdits: {
+            addedSgs: [],
+            deletedSgs: [],
+            addedDataLinks: [],
+            deletedDataLinks: [],
+            addedControlLinks: [],
+            deletedControlLinks: [],
+          },
+        };
+        await qr.startTransaction();
+        let changes;
+        try {
+          changes = await new SameGkvCollisionResolutionStager().stage(
+            group,
+            {
+              mode: 'SELECT_CANDIDATE',
+              collisionId: group.collisionId,
+              alternativeId: alternative.alternativeId,
+            },
+            createAutoRoutingInput({
+              fileSystemId: FILE_ID,
+              selection,
+              selectedUsecases: [owner],
+              graphSnapshot: snapshot,
+              activeManualUsecaseEdits: [],
+            } as never),
+            {
+              getUsecaseRepository: () => makeRepo(qr.manager, sessionId),
+            } as never,
+            {
+              getNextId: async () => {
+                throw new Error('Replacement must not allocate a root ID');
+              },
+            } as never,
+          );
+          await qr.commitTransaction();
+        } finally {
+          if (qr.isTransactionActive) await qr.rollbackTransaction();
+        }
+        const rows = await ds.manager.getRepository(EditActionSchema).find();
+        const roots = rows.filter(
+          row => row.targetTable === ENTITY_NAMES.UseCase,
+        );
+        expect(roots).toEqual([
+          expect.objectContaining({
+            targetSystemId: 1000,
+            operation: CHANGE_OPERATION.Update,
+            source: SOURCE.Manual,
+            changeStatus: CHANGE_STATUS.Staged,
+          }),
+        ]);
+        expect(changes).toEqual([
+          {
+            systemId: 1000,
+            changeId: roots[0].changeId,
+            operation: CHANGE_OPERATION.Update,
+            source: SOURCE.Manual,
+          },
+        ]);
+        expect(roots[0].newValue).toEqual({
+          type: USECASE_TYPE.Linked,
+          referencedComponents: {
+            sgSystemIds: [600, 601],
+            dataLinkSystemIds: [901],
+            controlLinkSystemIds: [],
+          },
+          sgkvAssignments: [
+            {subgraphSystemId: 600, valueDefinitionSystemIds: [701]},
+            {subgraphSystemId: 601, valueDefinitionSystemIds: []},
+          ],
+        });
+        const fresh = makeRepo(ds.manager, sessionId);
+        const updated = await fresh.findUseCases(FILE_ID, [1000]);
+        expect(updated.failed).toEqual([]);
+        expect(updated.items[0]).toMatchObject({
+          systemId: 1000,
+          alias: owner.alias,
+          aliasId: owner.aliasId,
+          categories: owner.categories,
+          keyVector: owner.keyVector,
+          type: USECASE_TYPE.Linked,
+          subgraphSystemIds: [600, 601],
+          subgraphPairs: [
+            {sourceSubgraphSystemId: 600, destSubgraphSystemId: 601},
+          ],
+        });
+        const details = await fresh.findUseCaseChangeDetails(FILE_ID, changes);
+        expect(details).toEqual([
+          expect.objectContaining({
+            systemId: 1000,
+            operation: CHANGE_OPERATION.Update,
+            before: expect.any(Object),
+            after: expect.any(Object),
+          }),
+        ]);
+        const context = makeUow(sessionId).getWriteContext();
+        const projection = await new TypeOrmCommitProjectionQuery(
+          ds.manager,
+          context,
+        ).load();
+        expect(projection.stagedUsecaseSystemIds).toEqual({
+          created: [],
+          updated: [1000],
+          deleted: [],
+        });
+        expect(projection.stagedSgkvAssignments).toEqual(
+          roots[0].newValue.sgkvAssignments,
+        );
+        const sessions = new TypeOrmSessionRepository(
+          ds.manager,
+          makeWriter(ds.manager),
+        );
+        for (let rerun = 0; rerun < 2; rerun++) {
+          await sessions.deleteEditActionsBySource(
+            sessionId,
+            SOURCE.AutoRouting,
+          );
+          const activeManualUsecaseEdits =
+            await fresh.findActiveManualUseCaseEdits(FILE_ID);
+          expect(activeManualUsecaseEdits).toHaveLength(1);
+          const routing = new RoutingContext(
+            createAutoRoutingInput({
+              fileSystemId: FILE_ID,
+              selection,
+              selectedUsecases: updated.items,
+              graphSnapshot: snapshot,
+              activeManualUsecaseEdits,
+            } as never),
+          );
+          routing.kvResolutions = {
+            perSg: new Map(),
+            ucFilteredBaseline: new Map(),
+          };
+          expect(
+            (await new TopologyChangeAnalysisPhase().run(routing, {} as never))
+              .kind,
+          ).toBe('OK');
+          routing.usecaseCandidates.automaticCandidates.push(candidate);
+          expect((await new ClassificationPhase().run(routing)).kind).toBe(
+            'OK',
+          );
+          expect(routing.sameGkvCollisionGroups).toEqual([]);
+          expect(new IslandTransitionPhase().run(routing).kind).toBe('OK');
+          expect(routing.islandTransitions).toEqual([]);
+          await new RoutingChangeStagingPhase().run(
+            routing,
+            {getUsecaseRepository: () => fresh} as never,
+            {} as never,
+          );
+          expect(routing.emittedUcChanges).toEqual([]);
+          await new OrphanValidationPhase().run(routing, {
+            findOrphanSubsystemSystemIds: async () => [],
+          } as never);
+          expect(routing.orphanCandidates).toEqual([]);
+        }
+        await qr.startTransaction();
+        try {
+          const sessionRepository = new TypeOrmSessionRepository(
+            qr.manager,
+            makeWriter(qr.manager),
+          );
+          if (completion === 'commit')
+            await new TypeOrmApplyChangesService(
+              context,
+              qr.manager,
+              new EditActionsQueryService(qr.manager),
+              new ApplyEditActionReducer(qr.manager),
+              sessionRepository,
+            ).apply();
+          else
+            await new TypeOrmDiscardChangesService(
+              context,
+              sessionRepository,
+            ).discard();
+          await qr.commitTransaction();
+        } finally {
+          if (qr.isTransactionActive) await qr.rollbackTransaction();
+        }
+        const completed = await makeRepo(ds.manager, sessionId).findUseCases(
+          FILE_ID,
+          [1000],
+        );
+        expect(completed.failed).toEqual([]);
+        expect(completed.items[0]).toMatchObject({
+          systemId: 1000,
+          alias: owner.alias,
+          aliasId: owner.aliasId,
+          categories: owner.categories,
+          keyVector: owner.keyVector,
+          subgraphSystemIds:
+            completion === 'commit' ? [600, 601] : owner.subgraphSystemIds,
+        });
+        expect(await ds.manager.getRepository(EditActionSchema).count()).toBe(
+          0,
+        );
+        expect(
+          await ds.manager
+            .getRepository(ENTITY_NAMES.UsecaseGkvValues)
+            .find({where: {usecaseSystemId: 1000}}),
+        ).toEqual(gkvBefore);
+        expect(
+          await ds.manager
+            .getRepository(ENTITY_NAMES.UseCaseCategoryJoin)
+            .find({where: {useCaseSystemId: 1000}}),
+        ).toEqual(categoryBefore);
+        expect(
+          await ds.manager.getRepository(ENTITY_NAMES.Subgraph).count(),
+        ).toBe(4);
+      },
+    );
+
     it.each([
       [false, USECASE_TYPE.Linked],
       [true, USECASE_TYPE.Linked],

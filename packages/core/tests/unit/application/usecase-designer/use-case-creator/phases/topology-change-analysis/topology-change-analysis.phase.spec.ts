@@ -31,6 +31,7 @@ import type {
 } from '../../../../../../../src/application/ports/persistence/repositories/subgraph/subgraph.repository.js';
 import {CONFIGURATION_INCLUDES} from '../../../../../../../src/application/ports/persistence/query-services/configuration-includes.js';
 import {findSubgraphsWithSgkvs} from '../../helpers/routing-reads.js';
+import type {ActiveManualUsecaseEdit} from '../../../../../../../src/application/ports/persistence/repositories/usecase/usecase.repository.js';
 
 type UsecaseType = 'EC' | 'ISLAND' | 'LINKED';
 
@@ -57,6 +58,7 @@ interface FixtureOptions {
     Record<number, readonly (readonly number[])[]>
   >;
   readonly sgkvs?: readonly SgkvEntry[];
+  readonly activeManualUsecaseEdits?: readonly ActiveManualUsecaseEdit[];
 }
 
 function usecase(
@@ -183,7 +185,7 @@ function createFixture(options: FixtureOptions = {}) {
       committedDataLinks,
       sessionEdits,
     },
-    activeManualUsecaseEdits: [],
+    activeManualUsecaseEdits: [...(options.activeManualUsecaseEdits ?? [])],
   };
   const input =
     options.mode === 'MANUAL'
@@ -210,6 +212,93 @@ function runAnalysis(
 
 describe('TopologyChangeAnalysisPhase', () => {
   const service = new TopologyChangeAnalysisPhase();
+
+  it('does not apply old deletion impacts to a manual replacement topology', async () => {
+    const committed = usecase(
+      1,
+      [10, 20],
+      [{sourceSubgraphSystemId: 10, destSubgraphSystemId: 20}],
+    );
+    const replacement = usecase(
+      1,
+      [30, 40],
+      [{sourceSubgraphSystemId: 30, destSubgraphSystemId: 40}],
+    );
+    const oldLink = dataLink(101, 10, 20);
+    const selectedLink = dataLink(102, 30, 40);
+    const fixture = createFixture({
+      usecases: [committed],
+      selectedUsecases: [replacement],
+      mdfSubgraphIds: [],
+      deletedSgs: [10],
+      deletedDataLinks: [oldLink],
+      committedDataLinks: [oldLink, selectedLink],
+      overlayDataLinks: [selectedLink],
+      requestedSubgraphSystemIds: [30, 40],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          operation: 'UPDATE',
+          usecase: replacement,
+          referencedComponents: {
+            sgSystemIds: [30, 40],
+            dataLinkSystemIds: [102],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+    });
+    expect((await runAnalysis(service, fixture)).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.topologyChangeAnalysis).toEqual({
+      affectedUsecaseSystemIds: new Set(),
+      decisions: [],
+    });
+  });
+
+  it('does not normalize an obsolete committed pair through MDF after manual replacement', async () => {
+    const committed = usecase(
+      1,
+      [10, 20],
+      [{sourceSubgraphSystemId: 10, destSubgraphSystemId: 20}],
+    );
+    const replacement = usecase(
+      1,
+      [30, 40],
+      [{sourceSubgraphSystemId: 30, destSubgraphSystemId: 40}],
+    );
+    const oldLink = dataLink(101, 10, 20);
+    const links = [
+      dataLink(102, 30, 40),
+      dataLink(103, 10, 15),
+      dataLink(104, 15, 20),
+    ];
+    const fixture = createFixture({
+      usecases: [committed],
+      selectedUsecases: [],
+      mdfSubgraphIds: [15],
+      deletedDataLinks: [oldLink],
+      committedDataLinks: [oldLink],
+      overlayDataLinks: links,
+      requestedSubgraphSystemIds: [30, 40],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          operation: 'UPDATE',
+          usecase: replacement,
+          referencedComponents: {
+            sgSystemIds: [30, 40],
+            dataLinkSystemIds: [102],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+    });
+    expect((await runAnalysis(service, fixture)).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.topologyChangeAnalysis).toEqual({
+      affectedUsecaseSystemIds: new Set(),
+      decisions: [],
+    });
+  });
 
   it('builds committed impact with SG > data-link > control-link precedence', async () => {
     const currentUsecase = usecase(

@@ -47,6 +47,11 @@ confirmation remains in its root slot and the automatic type-only update uses th
 both source actions into one physical type UPDATE and consume their staged IDs.
 An unstaged promotion is not applied or consumed when the confirmation commits.
 
+A selected replacement is a real MANUAL topology UPDATE and already owns its type
+field. Later derived type maintenance reuses that field without converting the
+dependency-bearing root to AUTO_ROUTING; its existing staged/unstaged status is
+preserved. This prevents cleanup from erasing the selected topology or SGKV payload.
+
 When commit-time ISLAND normalization stages pair-direction corrections, it reuses
 an existing staged manual root carrying dependency references instead of creating a
 conflicting empty whole-row marker. Real direction/type corrections are still

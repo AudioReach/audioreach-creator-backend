@@ -172,6 +172,113 @@ function runPhase(fixture: ReturnType<typeof createFixture>) {
 }
 
 describe('IslandTransitionPhase', () => {
+  it('uses a linked manual replacement instead of the obsolete committed island', () => {
+    const committed = usecase(
+      1,
+      [1, 2],
+      [{sourceSubgraphSystemId: 1, destSubgraphSystemId: 2}],
+    );
+    const replacement = usecase(
+      1,
+      [3, 4],
+      [{sourceSubgraphSystemId: 3, destSubgraphSystemId: 4}],
+      USECASE_TYPE.Linked,
+    );
+    const fixture = createFixture({
+      usecases: [committed],
+      subgraphIds: [1, 2, 3, 4],
+      routableDataLinks: [dataLink(101, 1, 2), dataLink(102, 3, 4)],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          operation: 'UPDATE',
+          usecase: replacement,
+          referencedComponents: {
+            sgSystemIds: [3, 4],
+            dataLinkSystemIds: [102],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+      topologyChangeAnalysis: {
+        affectedUsecaseSystemIds: new Set(),
+        decisions: [],
+      },
+    });
+    expect(runPhase(fixture).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.islandTransitions).toEqual([]);
+  });
+
+  it('promotes the effective manual island replacement without touching obsolete pairs', () => {
+    const committed = usecase(
+      1,
+      [1, 2],
+      [{sourceSubgraphSystemId: 1, destSubgraphSystemId: 2}],
+    );
+    const replacement = usecase(
+      1,
+      [3, 4],
+      [{sourceSubgraphSystemId: 3, destSubgraphSystemId: 4}],
+    );
+    const fixture = createFixture({
+      usecases: [committed],
+      subgraphIds: [1, 2, 3, 4],
+      routableDataLinks: [dataLink(101, 2, 1), dataLink(102, 3, 4)],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          operation: 'UPDATE',
+          usecase: replacement,
+          referencedComponents: {
+            sgSystemIds: [3, 4],
+            dataLinkSystemIds: [102],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+      topologyChangeAnalysis: {
+        affectedUsecaseSystemIds: new Set(),
+        decisions: [],
+      },
+    });
+    expect(runPhase(fixture).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.islandTransitions).toEqual([
+      {
+        usecase: replacement,
+        directionCorrections: [],
+        addedSubgraphSystemIds: [],
+        addedPairs: [],
+      },
+    ]);
+  });
+
+  it('does not emit an UPDATE transition for a session-created manual island', () => {
+    const created = usecase(
+      9,
+      [3, 4],
+      [{sourceSubgraphSystemId: 3, destSubgraphSystemId: 4}],
+    );
+    const fixture = createFixture({
+      usecases: [],
+      subgraphIds: [3, 4],
+      routableDataLinks: [dataLink(102, 3, 4)],
+      activeManualUsecaseEdits: [
+        {
+          changeId: 7,
+          operation: 'CREATE',
+          usecase: created,
+          referencedComponents: {
+            sgSystemIds: [3, 4],
+            dataLinkSystemIds: [102],
+            controlLinkSystemIds: [],
+          },
+        },
+      ],
+    });
+    expect(runPhase(fixture).kind).toBe(RESULT_KIND.Ok);
+    expect(fixture.context.islandTransitions).toEqual([]);
+  });
+
   it('allows a Keep-confirmed ISLAND and another eligible usecase to be promoted', () => {
     const kept = usecase(
       1,
