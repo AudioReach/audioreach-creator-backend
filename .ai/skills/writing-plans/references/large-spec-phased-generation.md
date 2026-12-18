@@ -55,7 +55,7 @@ Each subagent prompt must include:
 
 ## Step 4 — Batching rules
 
-Run subagents in **foreground** (never `run_in_background: true` — background agents queue silently and show 0 tokens).
+Run subagents in the **foreground** and wait for each batch. If your agent can run subagents in the background, do not use that here: background agents can queue silently and report no output.
 
 Send 2–3 independent chapters as parallel calls in a single message. Wait for the batch to complete before sending the next batch. Run a chapter sequentially only when its types depend on output from a prior chapter.
 

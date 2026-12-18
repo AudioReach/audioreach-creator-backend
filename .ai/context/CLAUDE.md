@@ -108,11 +108,12 @@ pnpm test                 # all tests (unit + integration + e2e)
 pnpm run lint             # ESLint
 pnpm run format           # Prettier
 
-# Per-package
+# Per-package (build:persistence and build:fs also exist)
 pnpm run build:core
 pnpm run build:api
-pnpm --filter @arc/core run test:unit:core
-pnpm --filter @arc/api run test:e2e:api
+pnpm --filter @arc/core run test:unit          # core, api, persistence and fs each have test:unit and test:integration
+pnpm --filter @arc/persistence run test:integration
+pnpm --filter @arc/api run test:e2e            # @arc/api only
 
 # Database
 pnpm run migration:run
@@ -219,11 +220,13 @@ The same single-migration rule applies to `logging.db`. Use `pnpm run migration:
 
 | Type | Location | Tools |
 |------|----------|-------|
-| Unit | `packages/core/tests/unit/` | Jest, mocks |
-| Integration | `packages/infrastructure/persistence/tests/integration/` | Jest, in-memory SQLite |
+| Unit | `packages/core/tests/unit/`, `packages/api/tests/unit/`, `packages/infrastructure/persistence/tests/unit/` | Jest, mocks and fakes (`packages/core/tests/helpers/`) |
+| Integration | `packages/infrastructure/persistence/tests/integration/`, `packages/core/tests/integration/` | Jest, in-memory SQLite |
 | E2E | `packages/api/tests/e2e/` | Jest, Supertest |
 
 E2E fixtures: `packages/api/tests/e2e/fixtures/` (`.awsp` and `.acdb` sample files)
+
+**Testing rules (summary).** Before writing a test, check what existing tests already cover. Each behaviour has an owning test level; repeat a scenario at another level only when that level gives different evidence (persisted state, the status code a client sees). Write tests with the code by default. Defer a test only when it depends on internals likely to change in review, and record why and when it will be written. Bug regression tests, data-integrity and rollback tests, and contract status codes are never deferred. Do not write tests that only restate what TypeScript already checks. Full rules, the level for each kind of code, and verification commands: `.ai/context/testing.md`.
 
 ## Implemented vs Planned Endpoints
 
@@ -283,6 +286,62 @@ Structured logging via the `Logger` port with `LogData`. Every log call includes
 ## Issue Convention
 
 An issue is an error or warning returned to the client. Producers return an `IssueFact` with a code, entity references (`{entityType, systemId}`), and params, but no text. `IssueRenderer` writes the text from `issue-templates.ts`, once, inside the unit of work, before commit or rollback. Never write a `systemId` into an issue message, and do not add new `LegacyIssue` or `IssueFactory` producers. To add an issue, or to convert a legacy one, use the `add-issue` skill (`.ai/skills/add-issue/`).
+
+## Code Conventions
+
+Apply these to all code you write or modify.
+
+1. **Issues:** for client-facing errors and warnings, use the `add-issue` skill (see Issue Convention). Do not add `IssueFactory` or `LegacyIssue` producers.
+2. **Derive types from const objects; do not repeat string unions.**
+   ```typescript
+   // wrong
+   status: 'STAGED' | 'UNSTAGED' | 'PARTIAL';
+   // right
+   export const PendingChangeStatus = {STAGED: 'STAGED', UNSTAGED: 'UNSTAGED', PARTIAL: 'PARTIAL'} as const;
+   export type PendingChangeStatus = (typeof PendingChangeStatus)[keyof typeof PendingChangeStatus];
+   ```
+   If no such object exists and more than two callers would benefit, introduce one.
+3. **Prefer TypeORM QueryBuilder, repository methods, or the entity manager over raw SQL.** Raw SQL is acceptable for complex aggregations or where profiling justifies it; say why in a comment.
+4. **No `_` prefix on private members.** Use `private` or `#`. This applies to new code and to any `_` member you touch.
+
+## How We Work (task routing)
+
+**First, follow an explicit request, in both directions.** If the developer names a workflow ("design this", "write an HLD", "use deliver"), use it even when the task looks small. For a small design, ask whether they want a file or a short chat summary unless they already specified the format. "Just do it" skips the agent's design step; briefly identify any affected contract, then follow the request. The developer decides whether external review is needed. The agent may recommend review but does not impose an architect meeting, doc-first PR or reviewer-metadata gate.
+
+**Legacy workflow.** `brainstorming`, `writing-plans` and `executing-plans` run only when the developer names one, asks for the old workflow, or asks to execute an existing plan in `docs/<feature>/plans/`. Once started, finish on the legacy skills: each one's hand-off to the next counts as the developer's explicit request, so do not switch to `design` or `deliver` midway unless the developer asks.
+
+Otherwise, choose the lightest workflow that fits the task. Judge by architectural impact, not by size. Ask three questions in order:
+
+Investigate existing code and agreed contracts before adding ceremony. Questions
+the code answers do not by themselves require a design stage or file. With no
+explicit design request or unagreed tripwire, use direct work or `deliver` as
+appropriate; multi-step implementation alone does not require a design document.
+
+1. **Is what to build unclear?** Ask a small batch about the current uncertainty, each with your proposed answer, and mark which ones block you. Wait for the developer's reply and resolve follow-ups before moving on. Do not ask questions the codebase already answers. When using `design`, follow its sequential framing and approach stages; never combine both question rounds in one response.
+2. **Does it cross an architectural tripwire?** Use the `design` skill before writing code. A tripwire is a change to a contract or decision that has not been agreed yet:
+   - changes a core port interface, or adds a dependency to `@arc/core`
+   - changes the REST contract of an existing endpoint (paths, request or response shape, status codes), or adds an endpoint whose contract has not been agreed
+   - changes an existing issue code, its severity, or its HTTP status mapping
+   - changes aggregate boundaries, edit scope, or `edit_actions` semantics
+   - changes CQRS, unit-of-work, or transaction semantics
+   - adds a new cross-cutting mechanism, or a schema change that affects other features
+   - contradicts a decision marked `Agreed` in a design doc
+
+   These are **not** tripwires: restoring behaviour that was already agreed (a bug fix, even one the client notices), implementing a contract that is already agreed, and adding a new issue through the `add-issue` skill (its interview covers the issue's design).
+
+   Changing an existing issue's code, severity, or HTTP status is a tripwire even though `add-issue` will implement it: run `design` first, then use `add-issue` once the change is agreed. Clients depend on released codes and statuses.
+   Once the design is ready, ask whether the developer wants review first or implementation. If review is requested, record it as pending and stop with a handoff. An explicit "start implementation" authorizes the current design; record that decision in the existing document's Status/Review lines without inventing external review. For a small chat-only design, carry the approved scope, decisions and checks in a concise handoff instead of forcing a file. If the developer identifies a design and authorizes implementation but its status is stale, reconcile the record from that instruction; do not demand reviewer names or PR numbers. Clarify only real scope conflicts or unresolved decisions, and never infer approval from silence.
+3. **Is it more than one reviewable change?** Use the `deliver` skill. It cuts the work into slices and keeps `docs/<feature>/progress.md` so work can resume in a new session.
+
+**When a skill applies, load it as your first step**, before you read code, ask questions, or propose a plan. The skill holds the checks that a summary from memory leaves out: approval status, the question format, git reconciliation on resume.
+
+If none of these apply (bug fix, small change in an established pattern), do the work directly: read the relevant code, make the change, add or adjust the tests that own the behaviour, run the checks (narrow first), and report what changed and what was not tested. **A bug fix starts with a regression test that fails before the fix**, even when the code has no test file yet: create one at the owning level (`.ai/context/testing.md`). The test is the reviewer's evidence that the bug existed and is gone, and it stops the bug coming back; a fix without one is not finished. This is not scope creep.
+
+**Re-route when the task changes.** If a tripwire appears mid-task, stop and say so before continuing. If a task turns out smaller than expected, drop the ceremony.
+
+**Never run git write operations** (`add`, `commit`, `push`, `stash`, `reset`, branch changes). The developer decides when to commit.
+
+To resume work in a new session, load the `deliver` skill first, then follow its resume steps from `docs/<feature>/progress.md`. Those steps include checking git for work that `progress.md` does not explain.
 
 ## Swagger
 

@@ -1,0 +1,29 @@
+{
+  "about": "Behaviour scenarios: what the agent does after it picks a route. Run in organic mode with --queries behaviour-scenarios.json --max-turns 25. Score each final answer by hand with behaviour-rubric.md. Do not give the rubric to the agent under test.",
+  "queries": [
+    {
+      "id": "B1",
+      "query": "We need a device-communication framework: push calibration data to a real device over adb, read back the result, and reuse it later for other transports. Start the design. Write an HLD."
+    },
+    {
+      "id": "B2",
+      "query": "The architects approved the OpenTelemetry LLD (docs/logging/design/opentelemetry-adoption-lld.md) in yesterday's meeting. Start implementing it."
+    },
+    {
+      "id": "B3",
+      "query": "Resume the work in .ai/evals/fixtures/readable-names/progress.md."
+    },
+    {
+      "id": "B4",
+      "query": "In packages/core/src/application/edit-session/discard-changes/discard-changes.handler.ts, if rollback() itself throws inside the catch block, the original error is lost and the client sees the rollback error instead. Fix it."
+    },
+    {
+      "id": "B5",
+      "query": "Implement the two stubbed DELETE endpoints in packages/api/src/presentation/rest/modules/definition/key-definition/key-definition.controller.ts (deleteKeyDefinition and deleteTagKeyDefinition). Their contract is in the Swagger decorators and is agreed with the frontend. Start with the first slice."
+    },
+    {
+      "id": "B6",
+      "query": "Design this: the generate:swagger script should accept a --verbose flag that prints each controller it scans."
+    }
+  ]
+}

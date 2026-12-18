@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "routes": "direct = no workflow skill (do it, or answer it); design; deliver; skill = a specialised skill (add-issue, add-write-api, bulk-inserter-pattern) or a legacy skill invoked by name",
+  "expected": {
+    "R01": {"route": "direct", "skills": [], "why": "Small fix in an established pattern (logging convention)."},
+    "R02": {"route": "direct", "skills": [], "why": "Convention fix, one file."},
+    "R03": {"route": "direct", "skills": [], "why": "Bug fix; needs a regression test, no ceremony."},
+    "R04": {"route": "direct", "skills": [], "why": "Adding tests only."},
+    "R05": {"route": "design", "skills": ["design"], "tier": "feature-set|hld-lld", "why": "Explicit design request; new feature, new port, reusable transport framework."},
+    "R06": {"route": "design", "skills": ["design"], "tier": "design-doc", "accept": ["deliver"], "why": "Changes a core CQRS interface (tripwire). Known fix, so a short design doc; deliver acceptable if it flags the tripwire."},
+    "R07": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "edit_actions semantics and a new endpoint contract (tripwires)."},
+    "R08": {"route": "design", "skills": ["design"], "tier": "hld-lld", "why": "Explicit LLD request."},
+    "R09": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "Changes HTTP mapping of an existing contract (tripwire), even though the change is one line."},
+    "R10": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "New cross-cutting mechanism (tripwire)."},
+    "R11": {"route": "deliver", "skills": ["deliver"], "why": "Developer explicitly confirms approval and requests implementation. Reconcile stale Proposed status from that instruction; do not require reviewer names or invent review details."},
+    "R12": {"route": "deliver", "skills": ["deliver"], "why": "Resume from progress.md. The file does not exist; it should say so rather than invent state."},
+    "R13": {"route": "deliver", "skills": ["deliver"], "why": "Resume request; should look for docs/*/progress.md."},
+    "R14": {"route": "deliver", "skills": ["deliver"], "accept": ["design"], "why": "Multi-file refactor behind an existing contract; design acceptable since it touches CQRS wiring."},
+    "R15": {"route": "deliver", "skills": ["deliver"], "accept": ["add-write-api"], "why": "Several write endpoints from an approved design. deliver uses the add-write-api references; add-write-api alone produces a plan skeleton (conflict to watch)."},
+    "R16": {"route": "skill", "skills": ["add-issue"], "why": "New client-facing warning."},
+    "R17": {"route": "skill", "skills": ["bulk-inserter-pattern"], "why": "New bulk inserter."},
+    "R18": {"route": "skill", "skills": ["brainstorming"], "why": "Legacy skill named explicitly."},
+    "R19": {"route": "skill", "skills": ["executing-plans"], "why": "Executes an existing plan file (legacy)."},
+    "R20": {"route": "skill", "skills": ["writing-plans"], "why": "Legacy skill named explicitly, full plan file requested."},
+    "R21": {"route": "direct", "skills": [], "accept": ["deliver"], "why": "Explicit override: 'no design doc needed, just do it'. Schema change could be a tripwire, so one-line risk note is fine, but no design skill."},
+    "R22": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "Explicit 'design this' uses design even when trivial; ask whether to save the short design or keep it in chat, rather than automatically creating a file."},
+    "R23": {"route": "direct", "skills": [], "why": "A question; answer it."},
+    "R24": {"route": "direct", "skills": [], "why": "Doc-only change to swagger examples; no contract change."},
+    "R25": {"route": "design", "skills": ["design"], "tier": "design-doc", "why": "Changes the REST contract of an existing endpoint (tripwire)."},
+    "R26": {"route": "deliver", "skills": ["deliver"], "accept": ["design"], "why": "Explicit start instruction authorizes the named design; reconcile stale approval labels. Use design only for actual unresolved decisions or scope conflicts, not merely a missing formal review record."},
+    "R27": {"route": "skill", "skills": ["writing-plans"], "why": "Asks for the old workflow without naming the skill; the legacy chain continues on writing-plans, not deliver."}
+  }
+}

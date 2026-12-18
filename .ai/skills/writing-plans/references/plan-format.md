@@ -185,7 +185,7 @@ After saving the plan, offer the user an execution choice:
 >
 > **3. Manual Execution** — Review the plan yourself and implement manually without agent assistance."
 
-Use `ask_followup_question` to present these options. Wait for the user's selection before taking any action.
+Ask the developer to choose one of these options. Wait for their selection before taking any action.
 
 - If **1**: invoke the executing-plans skill immediately in this session.
 - If **2**: confirm the plan is saved and close out this session cleanly.
