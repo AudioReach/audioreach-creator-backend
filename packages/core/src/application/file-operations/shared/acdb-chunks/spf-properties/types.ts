@@ -110,6 +110,8 @@ export interface ControlLink {
   heapId: number;
   /** Array of intent IDs for this control link */
   intents: number[];
+  /** Property ids in file order (repeats kept); set only by the file parsers */
+  propertyIds?: number[];
 }
 
 /**

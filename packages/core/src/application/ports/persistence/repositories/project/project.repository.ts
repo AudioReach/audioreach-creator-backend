@@ -34,6 +34,8 @@ export interface FileHeaderData {
   awspVersionMinor: number;
   awspAcdbFilePath: string;
   awspEacFilePath: string;
+  /** PPTC persistent parameter ids as a JSON number array, in file order. */
+  persistentParamIds: string;
 }
 
 export interface ProjectRepository {

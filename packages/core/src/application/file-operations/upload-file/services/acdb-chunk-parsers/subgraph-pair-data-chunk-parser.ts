@@ -293,6 +293,7 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
       pos += BinaryUtils.SIZEOF_UINT32;
 
       const properties = new Map<number, Uint8Array>();
+      const propertyIds: number[] = [];
       for (let m = 0; m < numProps; m++) {
         const propId = BinaryUtils.readUint32(view, pos);
         pos += BinaryUtils.SIZEOF_UINT32;
@@ -305,6 +306,7 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
           );
         }
         properties.set(propId, data.slice(pos, pos + propSize));
+        propertyIds.push(propId);
         pos += propSize;
       }
 
@@ -328,6 +330,7 @@ export class SubgraphPairDataChunkParser extends BaseChunkParser<SubgraphPairDat
         isInterGraph: false, // Subgraph pair connections are intra-graph
         heapId,
         intents,
+        propertyIds,
       });
     }
 

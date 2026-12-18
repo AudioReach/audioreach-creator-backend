@@ -16,7 +16,7 @@ import type {
   JsonObject,
 } from '../../../../shared/types/json-types.js';
 import type {FileDifference} from '../dto/verify-saved-files.dto.js';
-import {added, keyed, modified, removed} from './file-difference.js';
+import {added, hex, keyed, modified, removed} from './file-difference.js';
 
 /**
  * Result of comparing two AWSP files at the raw JSON level.
@@ -44,12 +44,14 @@ export interface AwspComparisonResult {
  * its raw header JSON is compared, not the schema-parsed one); everything
  * after that is read as plain JSON and diffed structurally.
  *
- * Arrays whose elements all have an `id` are matched by `id` as a multiset
- * (repeated ids count), with one `order` difference when the shared ids
- * appear in another order; ids are compared exactly as written. Other
- * arrays are compared by index. `JSON.parse` keeps the last of repeated
- * object keys and rounds integers above 2^53; the save serializer produces
- * neither.
+ * ui-metadata arrays whose order the database does not store (payloadMap,
+ * usecases, modules, data links, cal views, subsystem children, switch
+ * links) are matched by natural key with no order check. Other arrays whose
+ * elements all have an `id` are matched by `id` as a multiset (repeated ids
+ * count), with one `order` difference when the shared ids appear in another
+ * order; ids are compared exactly as written. Other arrays are compared by
+ * index. `JSON.parse` keeps the last of repeated object keys and rounds
+ * integers above 2^53; the save serializer produces neither.
  */
 export async function compareAwspFiles(
   fileSystem: FileSystemPort,
@@ -317,10 +319,150 @@ function isKeyedEntity(v: JsonValue): v is JsonObject {
   return isPlainObject(v) && 'id' in v;
 }
 
+/** A field's value as key text: strings as written, anything else as JSON. */
+function fieldText(entity: JsonObject, field: string): string {
+  const value = entity[field];
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value) ?? '-';
+}
+
 /** The entity's `id`, exactly as written (no case or format folding). */
 function entityId(entity: JsonObject): string {
-  const id = entity['id'];
-  return typeof id === 'string' ? id : JSON.stringify(id);
+  return fieldText(entity, 'id');
+}
+
+const HEX_TOKEN_PATTERN = /0x[0-9a-f]+/gi;
+
+/**
+ * A key-value string as a format-independent key: the hex (key, value) pairs
+ * as numbers, sorted. `[0xK: 0xV] [0xK: 0xV]` and `[0xK, 0xV, 0xK, 0xV]`
+ * give the same key, so a format change shows as a `keyValue` difference on
+ * the matched element and not as one element removed and another added.
+ */
+function keyValueKey(entity: JsonObject, field: string): string {
+  const text = entity[field];
+  if (typeof text !== 'string') return JSON.stringify(text) ?? '-';
+  const tokens = (text.match(HEX_TOKEN_PATTERN) ?? []).map(t =>
+    Number.parseInt(t, 16),
+  );
+  const pairs: string[] = [];
+  for (let i = 0; i + 1 < tokens.length; i += 2) {
+    pairs.push(`${hex(tokens[i])}=${hex(tokens[i + 1])}`);
+  }
+  if (tokens.length % 2 === 1) pairs.push(`${hex(tokens.at(-1) ?? 0)}=?`);
+  return pairs.toSorted((x, y) => x.localeCompare(y)).join(',');
+}
+
+function tupleKey(fields: readonly string[]): (entity: JsonObject) => string {
+  return entity => fields.map(field => fieldText(entity, field)).join(',');
+}
+
+/** How one array's elements are matched between the two files. */
+interface ArrayMatchRule {
+  /** Key label used in difference paths: `path[label=key]`. */
+  label: string;
+  keyOf: (entity: JsonObject) => string;
+  /** Report one `order` difference when shared keys appear in another order. */
+  ordered: boolean;
+}
+
+const LINK_FIELDS = [
+  'sourceId',
+  'sourcePortId',
+  'destinationId',
+  'destinationPortId',
+] as const;
+const META_LINK_FIELDS = [
+  'sourceId',
+  'sourcePortId',
+  'sourceType',
+  'destinationId',
+  'destinationPortId',
+  'destinationType',
+] as const;
+
+const linkRule: ArrayMatchRule = {
+  label: 'link',
+  keyOf: tupleKey(LINK_FIELDS),
+  ordered: false,
+};
+const metaLinkRule: ArrayMatchRule = {
+  label: 'link',
+  keyOf: tupleKey(META_LINK_FIELDS),
+  ordered: false,
+};
+const instanceRule: ArrayMatchRule = {
+  label: 'instanceId',
+  keyOf: entity => fieldText(entity, 'instanceId'),
+  ordered: false,
+};
+
+/**
+ * ui-metadata arrays whose order the database does not store, keyed by
+ * their path with the `[...]` element keys removed. Their elements are
+ * matched by a natural key and their order is not compared. Ids stay
+ * exact as written, so a hex/number format change still shows.
+ */
+const UNORDERED_ARRAY_RULES: ReadonlyMap<string, ArrayMatchRule> = new Map([
+  // Written in first-use order over the modules, whose order is not stored.
+  ['ui-metadata.payloadMap', {label: 'id', keyOf: entityId, ordered: false}],
+  [
+    'ui-metadata.usecases',
+    {
+      label: 'keyValue',
+      keyOf: entity => keyValueKey(entity, 'keyValue'),
+      ordered: false,
+    },
+  ],
+  ['ui-metadata.modules', instanceRule],
+  [
+    'ui-metadata.modules.calViewUiPersistences',
+    {
+      label: 'calKeyValue',
+      keyOf: entity => keyValueKey(entity, 'calKeyValue'),
+      ordered: false,
+    },
+  ],
+  ['ui-metadata.dataLinks', linkRule],
+  [
+    'ui-metadata.subsystems.children',
+    {
+      label: 'child',
+      keyOf: tupleKey(['type', 'id']),
+      ordered: false,
+    },
+  ],
+  ['ui-metadata.switches.modules', instanceRule],
+  ['ui-metadata.switches.dataLinks', linkRule],
+  ['ui-metadata.switches.controlLinks', linkRule],
+  ['ui-metadata.switches.dataLinks.metaLinks', metaLinkRule],
+  ['ui-metadata.switches.controlLinks.metaLinks', metaLinkRule],
+]);
+
+const ID_RULE: ArrayMatchRule = {label: 'id', keyOf: entityId, ordered: true};
+
+/** A path without its `[...]` element keys (keys may hold brackets). */
+function pathShape(path: string): string {
+  let depth = 0;
+  let shape = '';
+  for (const char of path) {
+    if (char === '[') depth++;
+    else if (char === ']') depth = Math.max(0, depth - 1);
+    else if (depth === 0) shape += char;
+  }
+  return shape;
+}
+
+function arrayMatchRule(
+  path: string,
+  a: JsonValue[],
+  b: JsonValue[],
+): ArrayMatchRule | undefined {
+  const all = [...a, ...b];
+  const rule = UNORDERED_ARRAY_RULES.get(pathShape(path));
+  if (rule && all.every(v => isPlainObject(v))) return rule;
+  const byId = a.length > 0 && b.length > 0 && all.every(v => isKeyedEntity(v));
+  return byId ? ID_RULE : undefined;
 }
 
 function diffIndexedArray(
@@ -344,12 +486,15 @@ function diffIndexedArray(
 }
 
 /**
- * Diff two JSON arrays. When every element on both sides is an object with
- * an `id` field, elements are matched by `id` as a multiset (repeated ids
- * count), plus one `order` difference when the shared ids appear in another
- * order — `id` is the natural key every AWSP definition block schema uses
- * (see `*.schema.ts` under shared/awsp-serializers/v1/definitions/).
- * Otherwise falls back to index-based comparison.
+ * Diff two JSON arrays. Elements are matched by key as a multiset (repeated
+ * keys count) when a rule applies:
+ * - the ui-metadata arrays in {@link UNORDERED_ARRAY_RULES}, by their natural
+ *   key, with no order check;
+ * - otherwise, when every element on both sides is an object with an `id`
+ *   field, by `id`, plus one `order` difference when the shared ids appear
+ *   in another order — `id` is the natural key every AWSP definition block
+ *   schema uses (see `*.schema.ts` under shared/awsp-serializers/v1/definitions/).
+ * Other arrays are compared by index.
  */
 function diffJsonArray(
   domain: string,
@@ -358,23 +503,19 @@ function diffJsonArray(
   b: JsonValue[],
   differences: FileDifference[],
 ): void {
-  const byId =
-    a.length > 0 &&
-    b.length > 0 &&
-    a.every(v => isKeyedEntity(v)) &&
-    b.every(v => isKeyedEntity(v));
-
-  if (!byId) {
+  const rule = arrayMatchRule(path, a, b);
+  if (!rule) {
     diffIndexedArray(domain, path, a, b, differences);
     return;
   }
 
-  const groupsA = groupById(a);
-  const groupsB = groupById(b);
+  const groupsA = groupByKey(a, rule.keyOf);
+  const groupsB = groupByKey(b, rule.keyOf);
+  const itemPath = (key: string) => keyed(path, `${rule.label}=${key}`);
   for (const [key, itemsA] of groupsA) {
     diffIdGroup(
       domain,
-      keyed(path, `id=${key}`),
+      itemPath(key),
       itemsA,
       groupsB.get(key) ?? [],
       differences,
@@ -382,24 +523,28 @@ function diffJsonArray(
   }
   for (const [key, itemsB] of groupsB) {
     if (!groupsA.has(key))
-      diffIdGroup(domain, keyed(path, `id=${key}`), [], itemsB, differences);
+      diffIdGroup(domain, itemPath(key), [], itemsB, differences);
   }
+  if (!rule.ordered) return;
 
-  const orderA = [...a]
-    .map(el => entityId(el as JsonObject))
+  const orderA = a
+    .map(el => rule.keyOf(el as JsonObject))
     .filter(k => groupsB.has(k));
-  const orderB = [...b]
-    .map(el => entityId(el as JsonObject))
+  const orderB = b
+    .map(el => rule.keyOf(el as JsonObject))
     .filter(k => groupsA.has(k));
   if (orderA.join('|') !== orderB.join('|')) {
     differences.push(modified(domain, `${path}.order`, orderA, orderB));
   }
 }
 
-function groupById(items: JsonValue[]): Map<string, JsonValue[]> {
+function groupByKey(
+  items: JsonValue[],
+  keyOf: (entity: JsonObject) => string,
+): Map<string, JsonValue[]> {
   const groups = new Map<string, JsonValue[]>();
   for (const item of items) {
-    const key = entityId(item as JsonObject);
+    const key = keyOf(item as JsonObject);
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   return groups;

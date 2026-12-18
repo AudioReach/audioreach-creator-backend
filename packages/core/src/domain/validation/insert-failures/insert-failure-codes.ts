@@ -83,6 +83,11 @@ export const INSERT_FAILURE = {
     name: 'Container Insert Failed',
     entityType: ENTITY_TYPE.Container,
   },
+  ContainerWithoutSubgraphModulesNotKept: {
+    code: 'ARC-INSERT-CTR-002',
+    name: 'Container Without Modules In Subgraph Not Kept',
+    entityType: ENTITY_TYPE.Container,
+  },
   SpfModuleInsertFailed: {
     code: 'ARC-INSERT-MOD-001',
     name: 'SPF Module Insert Failed',
@@ -147,6 +152,11 @@ export const INSERT_FAILURE = {
   SpfParameterNotImported: {
     code: 'ARC-INSERT-SG-003',
     name: 'SPF Parameter Not Imported',
+    entityType: ENTITY_TYPE.Subgraph,
+  },
+  HwAccelSubgraphInfoNotDerived: {
+    code: 'ARC-INSERT-SG-004',
+    name: 'Hardware Acceleration Info Not Derived From Definitions',
     entityType: ENTITY_TYPE.Subgraph,
   },
 } as const satisfies Record<

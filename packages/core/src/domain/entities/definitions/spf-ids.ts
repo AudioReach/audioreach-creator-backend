@@ -25,6 +25,8 @@ export const PARAM_ID_MODULE_CTRL_LINK = 0x08_00_10_61;
 // VCPM Parameter IDs
 export const SPF_VCPM_PARAM_ID_CAL_KEYS = 0x08_00_11_c1;
 export const PARAM_ID_VOICE_SG_CONFIG = 0x08_00_11_62;
+/** Inner param of PARAM_ID_VOICE_SG_CONFIG: the SG's voice-tagged modules */
+export const PARAM_ID_VOICE_SG_TAGGED_MODULES = 0x08_00_11_b2;
 export const PARAM_ID_VOICE_CAL_TBL = 0x08_00_11_63;
 
 // Module Property IDs

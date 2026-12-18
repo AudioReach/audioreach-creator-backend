@@ -126,8 +126,8 @@ export class TypeOrmBulkImportRepository implements BulkImportRepository {
 
     if (rows.length === 0) return;
 
-    // Silently ignore unique constraint violations: SPF module inserter may
-    // have already inserted some of these (port, intentId) pairs.
+    // Rows are inserted in link order; system ids keep that order so the
+    // save can write each link's intents back in file order.
     await BatchInserter.insert<IntentRow>(this.manager, IntentSchema, rows);
   }
 

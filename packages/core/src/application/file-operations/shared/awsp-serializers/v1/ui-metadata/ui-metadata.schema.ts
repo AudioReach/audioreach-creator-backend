@@ -108,7 +108,8 @@ export const SwitchDataLinkSchema = z.object({
   sourcePortId: HexIdSchema,
   destinationId: HexIdSchema,
   destinationPortId: HexIdSchema,
-  metaLinks: z.array(SwitchConnectionSchema).optional().default([]),
+  // No default: absent and [] must stay distinguishable (round-trip).
+  metaLinks: z.array(SwitchConnectionSchema).optional(),
 });
 
 export const SwitchControlLinkSchema = z.object({
@@ -116,7 +117,8 @@ export const SwitchControlLinkSchema = z.object({
   sourcePortId: HexIdSchema,
   destinationId: HexIdSchema,
   destinationPortId: HexIdSchema,
-  metaLinks: z.array(SwitchConnectionSchema).optional().default([]),
+  // No default: absent and [] must stay distinguishable (round-trip).
+  metaLinks: z.array(SwitchConnectionSchema).optional(),
 });
 
 export const SwitchModuleInfoSchema = z.object({
@@ -131,9 +133,10 @@ export const SwitchPersistenceSchema = z.object({
   inputPort: SwitchDataPortsInfoSchema.optional(),
   outputPort: SwitchDataPortsInfoSchema.optional(),
   controlPort: SwitchControlPortsInfoSchema.optional(),
-  dataLinks: z.array(SwitchDataLinkSchema).optional().default([]),
-  controlLinks: z.array(SwitchControlLinkSchema).optional().default([]),
-  modules: z.array(SwitchModuleInfoSchema).optional().default([]),
+  // No defaults: absent and [] must stay distinguishable (round-trip).
+  dataLinks: z.array(SwitchDataLinkSchema).optional(),
+  controlLinks: z.array(SwitchControlLinkSchema).optional(),
+  modules: z.array(SwitchModuleInfoSchema).optional(),
 });
 
 // ===== SRS Metadata Schemas =====
@@ -197,6 +200,13 @@ export type SrsMetadataPersistenceData = z.infer<
 >;
 export type UiMetadataData = z.infer<typeof UiMetadataSchema>;
 
+const HEX_TOKEN = /^(?:0x)?[0-9a-f]+$/i;
+
+/**
+ * Parses a ui-metadata key/value string: one bracket per pair,
+ * `[0xK: 0xV] [0xK: 0xV]` (the 0x prefix is optional).
+ * @throws Error when a bracket is not a single hex `key: value` pair.
+ */
 export function parseKeyValueString(
   kv: string,
 ): {keyId: number; valueId: number}[] {
@@ -207,12 +217,15 @@ export function parseKeyValueString(
   let match: RegExpExecArray | null;
   while ((match = bracketRegex.exec(kv)) !== null) {
     const parts = match[1].split(':').map(s => s.trim());
-    if (parts.length !== 2) continue;
-    const keyId = Number.parseInt(parts[0], 16);
-    const valueId = Number.parseInt(parts[1], 16);
-    if (!Number.isNaN(keyId) && !Number.isNaN(valueId)) {
-      results.push({keyId, valueId});
+    if (parts.length !== 2 || !parts.every(p => HEX_TOKEN.test(p))) {
+      throw new Error(
+        `ui-metadata key/value '${kv}': bracket '[${match[1]}]' is not a single hex 'key: value' pair`,
+      );
     }
+    results.push({
+      keyId: Number.parseInt(parts[0], 16),
+      valueId: Number.parseInt(parts[1], 16),
+    });
   }
   return results;
 }

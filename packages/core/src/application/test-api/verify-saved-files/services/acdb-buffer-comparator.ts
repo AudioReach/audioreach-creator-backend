@@ -10,6 +10,7 @@ import {
   ACDB_RAW_CHUNK_TYPES,
   PARSED_CHUNK_TYPES,
 } from '../../../file-operations/shared/constants/chunk-types.js';
+import type {HwAccelSubgraphInfoChunk} from '../../../file-operations/shared/acdb-chunks/hw-accel-subgraph-info-chunk.js';
 import type {GkvAliasChunk} from '../../../file-operations/shared/acdb-chunks/gkv-alias-chunk.js';
 import type {HeaderChunk} from '../../../file-operations/shared/acdb-chunks/header-chunk.js';
 import type {UsecaseDataChunk} from '../../../file-operations/shared/acdb-chunks/usecase-data-chunk.js';
@@ -70,9 +71,11 @@ export interface AcdbComparisonResult {
  *
  * Compared domains: header, usecase/GKV data, subgraph data (SPF
  * properties), audio, voice and driver calibration, tag data, tagged module
- * map, subgraph pair data and GKV aliases. The raw chunk list is compared
- * too (presence, count and order), and chunks no parser decodes are compared
- * byte for byte, so a chunk the save drops can never pass silently.
+ * map, subgraph pair data, GKV aliases and HASI (hardware-accelerated
+ * params per subgraph). The raw chunk list is compared
+ * too (presence and count; chunk order carries no meaning and is not
+ * compared), and chunks no parser decodes are compared byte for byte, so a
+ * chunk the save drops can never pass silently.
  *
  * Collections are compared as multisets (duplicates count), and collections
  * whose order the file preserves also get an `order` difference.
@@ -88,12 +91,18 @@ export async function compareAcdbBuffers(
     orchestrator.parseACDBBytes(savedBuffer),
   ]);
 
+  const originalInfo = orchestrator.parseAcdbFile(originalBuffer);
+  const savedInfo = orchestrator.parseAcdbFile(savedBuffer);
   const differences = [
     ...compareChunkInventory(
-      orchestrator.parseAcdbFile(originalBuffer),
-      orchestrator.parseAcdbFile(savedBuffer),
+      originalInfo,
+      savedInfo,
       originalBuffer,
       savedBuffer,
+    ),
+    ...compareGlobalProperties(
+      decodeGlobalProperties(originalInfo, originalBuffer, original),
+      decodeGlobalProperties(savedInfo, savedBuffer, saved),
     ),
     ...compareHeader(original, saved),
     ...compareUsecaseData(original, saved),
@@ -105,6 +114,7 @@ export async function compareAcdbBuffers(
     ...compareTaggedModuleMap(original, saved),
     ...compareSubgraphPairData(original, saved),
     ...compareGkvAliases(original, saved),
+    ...compareHwAccelSubgraphInfo(original, saved),
   ];
 
   return {differences, unsupportedDomainNotes: []};
@@ -228,11 +238,10 @@ function orderDifference<T>(
 }
 
 /**
- * Compare two ordered lists of ids: each id only on one side (counting
- * repeats) is `removed`/`added` at `path[id]`, and a reordering of the
- * shared ids is one `modified` at `path.order`.
+ * Compare two lists of ids as multisets: each id only on one side (counting
+ * repeats) is `removed`/`added` at `path[id]`. Order is not compared.
  */
-function compareLists(
+function compareIdSets(
   domain: string,
   path: string,
   a: readonly string[],
@@ -244,8 +253,6 @@ function compareLists(
     a,
     b,
     id => id,
-    () => [],
-    joinPath(path, 'order'),
   );
 }
 
@@ -436,14 +443,17 @@ function compareUsecaseData(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
     (path, ucA, ucB) => {
       const pairs = (uc: typeof ucA): string[] =>
         uc.sgPairList.map(p => `${hex(p.source)}:${hex(p.destination)}`);
+      // Order is not compared: the save writes its own deterministic
+      // topological order, and the original's tie-breaking (the per-usecase
+      // order in which subgraphs were added) is not stored.
       return [
-        ...compareLists(
+        ...compareIdSets(
           domain,
           joinPath(path, 'sgList'),
           ucA.sgList.map(id => hex(id)),
           ucB.sgList.map(id => hex(id)),
         ),
-        ...compareLists(
+        ...compareIdSets(
           domain,
           joinPath(path, 'sgPairList'),
           pairs(ucA),
@@ -492,7 +502,6 @@ function compareContainerConfig(
     c => hex(c.containerId),
     (containerPath, cA, cB) =>
       compareByteMaps(domain, containerPath, cA.properties, cB.properties),
-    joinPath(configPath, 'order'),
   );
 }
 
@@ -528,9 +537,7 @@ function compareModuleList(
                   hex(mB.moduleId),
                 ),
               ],
-        joinPath(infoPath, 'moduleOrder'),
       ),
-    joinPath(listPath, 'order'),
   );
 }
 
@@ -551,7 +558,6 @@ function compareModuleProperties(
     c => `instance=${hex(c.spfModuleInstanceId)}`,
     (configPath, cA, cB) =>
       compareRawProperties(domain, configPath, cA.properties, cB.properties),
-    joinPath(path, 'modulePropertiesOrder'),
   );
 }
 
@@ -570,7 +576,11 @@ function controlLinkKey(l: {
   peer2InstanceId: number;
   peer2PortId: number;
 }): string {
-  return `${hex(l.peer1InstanceId)}:${hex(l.peer1PortId)}<->${hex(l.peer2InstanceId)}:${hex(l.peer2PortId)}`;
+  // SPF control links are peer-to-peer (peer1/peer2 carry no direction) and
+  // the DB stores them undirected, so the key ignores peer order.
+  const peer1 = `${hex(l.peer1InstanceId)}:${hex(l.peer1PortId)}`;
+  const peer2 = `${hex(l.peer2InstanceId)}:${hex(l.peer2PortId)}`;
+  return peer1 <= peer2 ? `${peer1}<->${peer2}` : `${peer2}<->${peer1}`;
 }
 
 function compareDataLinks(
@@ -661,18 +671,31 @@ function compareSpfProperties(
   ];
 }
 
+interface ControlLinkPropertyView {
+  heapId: number;
+  intents: readonly number[];
+  propertyIds?: readonly number[];
+}
+
 /**
  * A control link's decoded properties. The parsers fail on a missing heap or
  * malformed intents property, so these two cover what the file carries.
- * Intents keep their order.
+ * Intents keep their order. propertyOrder also catches added, dropped or
+ * reordered property ids.
  */
 function compareControlLinkProperties(
   domain: string,
   path: string,
-  a: {heapId: number; intents: readonly number[]},
-  b: {heapId: number; intents: readonly number[]},
+  a: ControlLinkPropertyView,
+  b: ControlLinkPropertyView,
 ): FileDifference[] {
   return [
+    ...compareStringLists(
+      domain,
+      joinPath(path, 'propertyOrder'),
+      (a.propertyIds ?? []).map(v => hex(v)),
+      (b.propertyIds ?? []).map(v => hex(v)),
+    ),
     ...compareScalar(
       domain,
       joinPath(path, 'heapId'),
@@ -1407,8 +1430,8 @@ type SubgraphPairEntry = SubgraphPairDataChunk['subgraphPairs'][0];
 type SubgraphPairControlLink = SubgraphPairEntry['controlLinks'][0];
 
 /**
- * Directed: the file stores peer1/peer2 in a fixed order, so a saved link
- * with its peers swapped is reported (removed + added).
+ * The pair (src->dst) placement is directed; the link's peer order is not
+ * (see controlLinkKey).
  */
 function pairControlLinkKey(cl: SubgraphPairControlLink): string {
   return controlLinkKey(cl);
@@ -1505,27 +1528,23 @@ function compareGkvAliases(a: ParsedAcdb, b: ParsedAcdb): FileDifference[] {
 /**
  * Chunks that hold no offsets into other chunks and that no semantic
  * comparison above covers. Their bytes are compared exactly. Any chunk id
- * the backend does not know (e.g. PPTC, SGIT) is compared the same way.
+ * the backend does not know (e.g. PPTC) is compared the same way.
  */
 const RAW_COMPARED_CHUNKS = new Set<string>([
   ACDB_RAW_CHUNK_TYPES.MODULE_MANAGER,
   ACDB_RAW_CHUNK_TYPES.BOOTUP_LOADING,
+  ACDB_RAW_CHUNK_TYPES.SG_IID_MAP,
+  ACDB_RAW_CHUNK_TYPES.PERSISTENT_PIDS,
 ]);
-
-/**
- * Unknown chunks that hold POOL offsets, so their bytes cannot be compared
- * across files; only their presence and order are. They need an upload
- * parser (and a semantic comparison) before the save can preserve them.
- */
-const OFFSET_BEARING_UNKNOWN_CHUNKS = new Set<string>(['HASI', 'GPRO']);
 
 const KNOWN_CHUNK_IDS = new Set<string>(Object.values(ACDB_RAW_CHUNK_TYPES));
 
 /**
- * Compare the file header and the raw chunk list: every chunk id (with
- * repeats) and the chunk order. The parsers look chunks up by id, so a
- * chunk no parser reads, or a second copy of a chunk, is invisible to the
- * semantic comparison; this makes it visible.
+ * Compare the file header and the raw chunk list: every chunk id, with
+ * repeats. The parsers look chunks up by id, so a chunk no parser reads, or
+ * a second copy of a chunk, is invisible to the semantic comparison; this
+ * makes it visible. Chunk order is not compared: readers locate chunks by
+ * id, so the order carries no meaning.
  */
 function compareChunkInventory(
   infoA: AcdbFileInfo,
@@ -1541,7 +1560,7 @@ function compareChunkInventory(
       hex(infoA.fileType),
       hex(infoB.fileType),
     ),
-    ...compareLists(
+    ...compareIdSets(
       domain,
       'chunks',
       infoA.chunks.map(c => c.type),
@@ -1552,9 +1571,7 @@ function compareChunkInventory(
   const payload = (bytes: Uint8Array, c: AcdbFileInfo['chunks'][0]) =>
     bytes.subarray(c.offset, c.offset + c.length);
   const rawCompared = (c: AcdbFileInfo['chunks'][0]): boolean =>
-    RAW_COMPARED_CHUNKS.has(c.type) ||
-    (!KNOWN_CHUNK_IDS.has(c.type) &&
-      !OFFSET_BEARING_UNKNOWN_CHUNKS.has(c.type));
+    RAW_COMPARED_CHUNKS.has(c.type) || !KNOWN_CHUNK_IDS.has(c.type);
   differences.push(
     ...diffKeyed(
       domain,
@@ -1567,14 +1584,163 @@ function compareChunkInventory(
     ).filter(d => d.kind === 'modified'),
   );
 
-  // HEAD: the parser stops after oemInfo, so trailing padding is only
-  // visible in the chunk length.
   const headA = infoA.chunks.find(c => c.type === ACDB_RAW_CHUNK_TYPES.HEADER);
   const headB = infoB.chunks.find(c => c.type === ACDB_RAW_CHUNK_TYPES.HEADER);
   if (headA && headB) {
     differences.push(
-      ...compareScalar(domain, 'headerLength', headA.length, headB.length),
+      ...compareHeaderTrailer(
+        domain,
+        headerTrailer(payload(bytesA, headA)),
+        headerTrailer(payload(bytesB, headB)),
+      ),
     );
   }
   return differences;
+}
+
+/**
+ * HEAD layout: headerVersion(4), version(4), codecCount(4), codecCount x
+ * {id, major, minor}(12), modifiedDate(4), oemSize(4), oem bytes. The
+ * parser stops after the oem bytes, so anything after them is returned
+ * here.
+ */
+function headerTrailer(head: Uint8Array): Uint8Array {
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const codecCount = view.getUint32(8, true);
+  const oemSizeOffset = 12 + codecCount * 12 + 4;
+  if (oemSizeOffset + 4 > head.length) {
+    throw new Error(
+      `HEAD chunk (${head.length} bytes) is too short for ${codecCount} codecs`,
+    );
+  }
+  const oemEnd = oemSizeOffset + 4 + view.getUint32(oemSizeOffset, true);
+  if (oemEnd > head.length) {
+    throw new Error(
+      `HEAD chunk (${head.length} bytes) ends inside the oem info (ends at ${oemEnd})`,
+    );
+  }
+  return head.subarray(oemEnd);
+}
+
+/**
+ * Bytes after the HEAD oem info. Zero padding of any length (including
+ * none) on both sides is equivalent; otherwise the trailers must match
+ * exactly.
+ */
+function compareHeaderTrailer(
+  domain: string,
+  a: Uint8Array,
+  b: Uint8Array,
+): FileDifference[] {
+  const allZero = (bytes: Uint8Array) => bytes.every(byte => byte === 0);
+  if (allZero(a) && allZero(b)) return [];
+  return comparePayload(domain, 'headerTrailer', a, b);
+}
+
+// ── Global properties (GPRO) ─────────────────────────────────────────────
+
+/** GPRO decoded through the datapool: property ids in file order, and payloads. */
+interface DecodedGlobalProperties {
+  ids: string[];
+  payloads: Map<number, Uint8Array>;
+}
+
+/**
+ * GPRO = NumProperties (PropertyId DatapoolOffset)+. Returns undefined when
+ * the file has no GPRO chunk (the chunk inventory reports that).
+ */
+function decodeGlobalProperties(
+  info: AcdbFileInfo,
+  bytes: Uint8Array,
+  parsed: ParsedAcdb,
+): DecodedGlobalProperties | undefined {
+  const chunk = info.chunks.find(
+    c => c.type === ACDB_RAW_CHUNK_TYPES.GLOBAL_PROPERTIES,
+  );
+  if (!chunk) return undefined;
+  const datapool = parsed.getChunk<DatapoolChunk>(PARSED_CHUNK_TYPES.DATAPOOL);
+  if (!datapool) {
+    throw new Error('GPRO: the file has no datapool to resolve offsets');
+  }
+  const view = new DataView(
+    bytes.buffer,
+    bytes.byteOffset + chunk.offset,
+    chunk.length,
+  );
+  const count = view.getUint32(0, true);
+  if (chunk.length !== 4 + count * 8) {
+    throw new Error(
+      `GPRO: ${count} properties need ${4 + count * 8} bytes, chunk has ${chunk.length}`,
+    );
+  }
+  const decoded: DecodedGlobalProperties = {ids: [], payloads: new Map()};
+  for (let i = 0; i < count; i++) {
+    const id = view.getUint32(4 + i * 8, true);
+    const offset = view.getUint32(8 + i * 8, true);
+    const payload = datapool.getDataAtOffset(offset);
+    if (!payload) {
+      throw new Error(`GPRO: no datapool entry at offset ${hex(offset)}`);
+    }
+    decoded.ids.push(hex(id));
+    decoded.payloads.set(id, payload);
+  }
+  return decoded;
+}
+
+/** Property ids as a multiset, then each property's datapool payload. */
+function compareGlobalProperties(
+  a: DecodedGlobalProperties | undefined,
+  b: DecodedGlobalProperties | undefined,
+): FileDifference[] {
+  if (!a || !b) return [];
+  const domain = 'globalProperties';
+  return [
+    ...compareIdSets(domain, 'propertyIds', a.ids, b.ids),
+    ...compareByteMaps(domain, '', a.payloads, b.payloads),
+  ];
+}
+
+// ── Hardware-accelerated params per subgraph (HASI) ─────────────────────
+
+/**
+ * HASI entries keyed by subgraph: the memory type, then the (instance,
+ * param) pairs as a multiset. Order is not compared: save writes subgraphs
+ * and pairs sorted.
+ */
+function compareHwAccelSubgraphInfo(
+  a: ParsedAcdb,
+  b: ParsedAcdb,
+): FileDifference[] {
+  const domain = 'hwAccelSubgraphInfo';
+  const chunkA = a.getChunk<HwAccelSubgraphInfoChunk>(
+    PARSED_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO,
+  );
+  const chunkB = b.getChunk<HwAccelSubgraphInfoChunk>(
+    PARSED_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO,
+  );
+  // A missing chunk is reported by the chunk inventory.
+  if (!chunkA || !chunkB) return [];
+
+  return diffKeyed(
+    domain,
+    key => keyed('subgraph', key),
+    chunkA.subgraphs,
+    chunkB.subgraphs,
+    entry => hex(entry.subgraphId),
+    (path, entryA, entryB) => [
+      ...compareScalar(
+        domain,
+        joinPath(path, 'memType'),
+        entryA.memType,
+        entryB.memType,
+      ),
+      ...diffKeyed(
+        domain,
+        key => joinPath(path, keyed('pair', key)),
+        entryA.pairs,
+        entryB.pairs,
+        p => `${hex(p.instanceId)}:${hex(p.paramId)}`,
+      ),
+    ],
+  );
 }

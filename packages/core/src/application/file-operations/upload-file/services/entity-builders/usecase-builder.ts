@@ -7,8 +7,10 @@ import {
   type KeyVectorInput,
   type SubgraphPair,
 } from '../../../../../domain/entities/usecase-data/usecase/usecase.js';
-import type {DataLink} from '../../../../../domain/entities/usecase-data/links/data-link.js';
-import {computeUsecaseType} from '../../../../usecase-designer/use-case-creator/shared/usecase-type-classifier.js';
+import {
+  USECASE_TYPE,
+  type UsecaseType,
+} from '../../../../../domain/entities/usecase-data/usecase/usecase-type.js';
 import type {UsecaseEntry} from '../../../shared/acdb-chunks/usecase-data-chunk.js';
 import type {GkvAliasChunk} from '../../../shared/acdb-chunks/gkv-alias-chunk.js';
 import type {ForeignKeyMapper} from '../foreign-key-mapper.js';
@@ -16,6 +18,24 @@ import type {Logger} from '../../../../../shared/types/logger.interface.js';
 import type {IdGenerationPort} from '../../../../ports/id-generation/id-generation.port.js';
 import type {UiMetadata} from '../../../shared/awsp-serializers/v1/ui-metadata/index.js';
 import {parseKeyValueString} from '../../../shared/awsp-serializers/v1/ui-metadata/index.js';
+import {
+  AWSP_USECASE_TYPE,
+  type AwspUsecaseType,
+} from '../../../shared/awsp-serializers/v1/ui-metadata/ui-metadata.schema.js';
+
+interface ResolvedUiUsecase {
+  type: UsecaseType;
+  orderedKeys?: Array<{naturalId: number}>;
+  reviewedAt?: string;
+  categoryName?: string;
+  valueSystemIdSet: string;
+}
+
+const USECASE_TYPE_BY_AWSP_TYPE: Record<AwspUsecaseType, UsecaseType> = {
+  [AWSP_USECASE_TYPE.Ec]: USECASE_TYPE.Ec,
+  [AWSP_USECASE_TYPE.Linked]: USECASE_TYPE.Linked,
+  [AWSP_USECASE_TYPE.Island]: USECASE_TYPE.Island,
+};
 import {asNaturalId} from '../../../../../shared/types/branded-ids.js';
 
 export class UsecaseBuilder {
@@ -28,7 +48,6 @@ export class UsecaseBuilder {
   async buildUsecases(
     usecaseEntries: UsecaseEntry[],
     fileSystemId: number,
-    dataLinks: readonly DataLink[],
     gkvAliasChunk?: GkvAliasChunk,
     uiMetadata?: UiMetadata,
   ): Promise<UseCase[]> {
@@ -40,13 +59,8 @@ export class UsecaseBuilder {
     let successCount = 0;
 
     // Pre-resolve each ui-metadata usecase keyValue into a sorted set of valueSystemIds.
-    // The UI metadata type is ignored: import derives the type from the data links.
-    const resolvedUiUsecases: {
-      orderedKeys?: Array<{naturalId: number}>;
-      reviewedAt?: string;
-      categoryName?: string;
-      valueSystemIdSet: string;
-    }[] = [];
+    // The usecase type is taken from the ui-metadata as written (not re-derived).
+    const resolvedUiUsecases: ResolvedUiUsecase[] = [];
     for (const uiUc of uiMetadata?.usecases ?? []) {
       const pairs = parseKeyValueString(uiUc.keyValue);
       const ids = pairs
@@ -61,6 +75,7 @@ export class UsecaseBuilder {
         .sort((a, b) => a - b);
       if (ids.length > 0) {
         resolvedUiUsecases.push({
+          type: USECASE_TYPE_BY_AWSP_TYPE[uiUc.type],
           orderedKeys: uiUc.orderedKeys?.map(k => ({naturalId: k.id})),
           reviewedAt: uiUc.reviewedAt,
           categoryName: uiUc.categoryName,
@@ -75,7 +90,6 @@ export class UsecaseBuilder {
           usecaseEntry,
           i,
           fileSystemId,
-          dataLinks,
           gkvAliasChunk,
           resolvedUiUsecases,
         );
@@ -103,14 +117,8 @@ export class UsecaseBuilder {
     entry: UsecaseEntry,
     index: number,
     fileSystemId: number,
-    dataLinks: readonly DataLink[],
     gkvAliasChunk?: GkvAliasChunk,
-    resolvedUiUsecases: {
-      orderedKeys?: Array<{naturalId: number}>;
-      reviewedAt?: string;
-      categoryName?: string;
-      valueSystemIdSet: string;
-    }[] = [],
+    resolvedUiUsecases: ResolvedUiUsecase[] = [],
   ): Promise<UseCase> {
     const keyVector = this.convertToKeyVector(entry, index);
     const systemId = await this.idGenerator.getNextId(fileSystemId);
@@ -163,6 +171,11 @@ export class UsecaseBuilder {
     const matched = resolvedUiUsecases.find(
       u => u.valueSystemIdSet === sortedSet,
     );
+    if (matched === undefined) {
+      throw new Error(
+        `Usecase ${index}: no ui-metadata usecase matches its key vector, so its type is unknown`,
+      );
+    }
 
     return new UseCase({
       systemId,
@@ -172,9 +185,9 @@ export class UsecaseBuilder {
       subgraphPairs,
       alias: aliasEntry?.usecaseName,
       aliasId: aliasEntry?.usecaseId,
-      categories: matched?.categoryName ? [matched.categoryName] : undefined,
-      type: computeUsecaseType(subgraphSystemIds, subgraphPairs, dataLinks),
-      orderedKeys: matched?.orderedKeys,
+      categories: matched.categoryName ? [matched.categoryName] : undefined,
+      type: matched.type,
+      orderedKeys: matched.orderedKeys,
     });
   }
 
