@@ -443,7 +443,7 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
       systemId: param.systemId,
       naturalId: param.naturalId,
       name: param.name ?? '',
-      description: param.description,
+      description: param.description ?? undefined,
       pidType: param.pidType,
     };
 
@@ -457,7 +457,7 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
               isPersistent: param.isPersistent,
               isReadOnly: param.isReadOnly,
               maxSize: param.maxSize ?? undefined,
-              toolPolicies: param.toolPolicies,
+              toolPolicies: param.toolPolicies ?? undefined,
             }
           : base,
       ...(includes === CONFIGURATION_INCLUDES.FullDetails && payload.payload

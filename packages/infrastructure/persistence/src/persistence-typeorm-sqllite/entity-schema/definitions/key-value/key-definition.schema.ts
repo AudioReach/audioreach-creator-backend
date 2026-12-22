@@ -15,17 +15,17 @@ export interface KeyDefinitionBase {
   fileSystemId: number;
   naturalId: number;
   name: string;
-  description?: string;
-  isCalibrationKey?: boolean;
-  isGraphKey?: boolean;
-  isSpfKey?: boolean;
-  isVoice?: boolean;
-  isDynamic?: boolean;
-  specialityKeyValue?: string;
-  enumMember?: string;
-  enumName?: string;
-  calKeyEnumMember?: string;
-  graphKeyEnumMember?: string;
+  description: string | null;
+  isCalibrationKey: boolean | null;
+  isGraphKey: boolean | null;
+  isSpfKey: boolean | null;
+  isVoice: boolean | null;
+  isDynamic: boolean | null;
+  specialityKeyValue: string | null;
+  enumMember: string | null;
+  enumName: string | null;
+  calKeyEnumMember: string | null;
+  graphKeyEnumMember: string | null;
 }
 
 /*

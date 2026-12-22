@@ -17,7 +17,7 @@ export interface SpfModuleParameterDefinitionBase {
   systemId: number;
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   maxSize: number | null;
   pidType: string;
   isPersistent: boolean;
@@ -25,8 +25,8 @@ export interface SpfModuleParameterDefinitionBase {
   isReadOnly: boolean;
   isHidden: boolean | null;
   deprecated: boolean | null;
-  toolPolicies?: string;
-  copySrcParamNaturalId?: number;
+  toolPolicies: string | null;
+  copySrcParamNaturalId: number | null;
 
   // Foreign key relation
   spfModuleDefinitionSystemId: number;

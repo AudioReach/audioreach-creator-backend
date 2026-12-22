@@ -182,16 +182,21 @@ function toTagDefinitionReadModel(
     const keyDefinition = keysById.get(link.keyReferenceSystemId);
     return keyDefinition === undefined
       ? []
-      : [{cHeaderTagEnumMemberName: link.tagEnumValue, keyDefinition}];
+      : [
+          {
+            cHeaderTagEnumMemberName: link.tagEnumValue ?? undefined,
+            keyDefinition,
+          },
+        ];
   });
   return {
     systemId: tag.systemId,
     naturalId: tag.naturalId,
     name: tag.name,
-    description: tag.description,
+    description: tag.description ?? undefined,
     isVoice: tag.isVoice,
-    cHeaderEnumName: tag.cHeaderEnumName,
-    cHeaderEnumMember: tag.cHeaderEnumValue,
+    cHeaderEnumName: tag.cHeaderEnumName ?? undefined,
+    cHeaderEnumMember: tag.cHeaderEnumValue ?? undefined,
     keys,
   };
 }

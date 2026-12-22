@@ -13,11 +13,11 @@ export interface TagDefinitionBase {
   systemId: number;
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   isVoice: boolean;
-  isSpfTag?: boolean;
-  cHeaderEnumName?: string;
-  cHeaderEnumValue?: string;
+  isSpfTag: boolean | null;
+  cHeaderEnumName: string | null;
+  cHeaderEnumValue: string | null;
   fileSystemId: number;
 }
 

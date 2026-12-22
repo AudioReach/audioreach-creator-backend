@@ -74,8 +74,8 @@ export class DriverModuleDefinitionFetcher {
         naturalId: p.naturalId ?? 0,
         name: p.name ?? '',
         displayName: p.displayName ?? null,
-        description: p.description,
-        groupName: p.groupName,
+        description: p.description ?? null,
+        groupName: p.groupName ?? null,
         fileSystemId: p.fileSystemId ?? fileSystemId,
       };
     }

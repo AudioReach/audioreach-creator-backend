@@ -130,13 +130,13 @@ export class DbKeyValueDefQueryService implements KeyValueDefQueryService {
               systemId: key.systemId,
               naturalId: key.naturalId,
               name: key.name,
-              description: key.description,
+              description: key.description ?? undefined,
             },
             value: {
               systemId: value.systemId,
               naturalId: value.naturalId,
               name: value.name,
-              description: value.description,
+              description: value.description ?? undefined,
             },
           },
         ];

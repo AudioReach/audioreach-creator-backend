@@ -17,10 +17,10 @@ import {SpfProperties} from '../../../shared/acdb-chunks/spf-properties/index.js
 import type {SpfDroppedParameter} from '../../../shared/acdb-chunks/spf-properties/spf-properties.js';
 import {DriverProperties} from '../../../shared/acdb-chunks/driver-properties.js';
 import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
-import {dataLossWarning} from '../data-loss-warning.js';
+import {newInsertFailureIssue} from '../../../../../domain/validation/insert-failures/insert-failure.factory.js';
 
 /**
- * DATA_LOSS warnings for the SPF parameters of one subgraph that the DB cannot
+ * DATA_LOSS issues for the SPF parameters of one subgraph that the DB cannot
  * hold: an unknown APM parameter ID has no typed field, and a repeated one
  * keeps only its last occurrence.
  */
@@ -29,7 +29,7 @@ export function droppedSpfParameterIssues(
   droppedParameters: readonly SpfDroppedParameter[],
 ): ValidationIssue[] {
   return droppedParameters.map(param =>
-    dataLossWarning(
+    newInsertFailureIssue(
       'SpfParameterNotImported',
       subgraphId,
       `Subgraph ${BinaryUtils.toHexString(subgraphId)}: ${describeDroppedSpfParameter(param)}`,

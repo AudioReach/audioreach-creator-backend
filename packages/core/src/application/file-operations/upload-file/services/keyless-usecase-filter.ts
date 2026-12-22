@@ -17,7 +17,7 @@ import type {TagDataChunk} from '../../shared/acdb-chunks/tag-data-chunk.js';
 import type {TaggedModuleMapChunk} from '../../shared/acdb-chunks/tagged-module-map-chunk.js';
 import type {ValidationIssue} from '../../../../domain/validation/issue.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
-import {dataLossWarning} from './data-loss-warning.js';
+import {newInsertFailureIssue} from '../../../../domain/validation/insert-failures/insert-failure.factory.js';
 
 /**
  * Removes use cases that have no keys from the parsed ACDB, before any entity
@@ -62,7 +62,7 @@ export function excludeKeylessUsecases(
     );
     for (const sgId of ownSubgraphs) excludedSubgraphIds.add(sgId);
     issues.push(
-      dataLossWarning(
+      newInsertFailureIssue(
         'UseCaseWithoutKeysNotImported',
         index,
         `Use case entry ${index} has no keys and was not imported (${usecase.sgList.length} subgraphs, ${ownSubgraphs.length} used by no other use case)`,
@@ -71,7 +71,7 @@ export function excludeKeylessUsecases(
   }
   for (const sgId of excludedSubgraphIds) {
     issues.push(
-      dataLossWarning(
+      newInsertFailureIssue(
         'SubgraphOfKeylessUseCaseNotImported',
         sgId,
         `Subgraph ${BinaryUtils.toHexString(sgId)} is used only by a use case without keys and was not imported`,
@@ -189,7 +189,7 @@ function removeLinksToInstances(
     }
     dataLinks.splice(i, 1);
     issues.push(
-      dataLossWarning(
+      newInsertFailureIssue(
         'DataLinkToKeylessSubgraphNotImported',
         link.sourceInstanceId,
         `${sgLabel}: data link ${BinaryUtils.toHexString(link.sourceInstanceId)}:${link.sourcePortId} -> ${BinaryUtils.toHexString(link.destinationInstanceId)}:${link.destinationPortId} ends in a subgraph that was not imported`,
@@ -208,7 +208,7 @@ function removeLinksToInstances(
     }
     controlLinks.splice(i, 1);
     issues.push(
-      dataLossWarning(
+      newInsertFailureIssue(
         'ControlLinkToKeylessSubgraphNotImported',
         link.peer1InstanceId,
         `${sgLabel}: control link ${BinaryUtils.toHexString(link.peer1InstanceId)}:${link.peer1PortId} <-> ${BinaryUtils.toHexString(link.peer2InstanceId)}:${link.peer2PortId} ends in a subgraph that was not imported`,

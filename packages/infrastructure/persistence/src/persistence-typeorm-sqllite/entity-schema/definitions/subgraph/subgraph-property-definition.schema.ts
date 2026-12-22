@@ -14,7 +14,7 @@ export interface SubgraphPropertyBase {
   fileSystemId: number;
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   maxSize: number | null;
   propertyType: PropertyType;
   elementsStructure: string; // JSON

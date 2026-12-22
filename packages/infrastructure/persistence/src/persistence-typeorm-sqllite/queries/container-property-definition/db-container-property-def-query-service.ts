@@ -181,7 +181,7 @@ export class DbContainerPropertyDefQueryService implements ContainerPropertyDefQ
       systemId: row.systemId,
       naturalId: row.naturalId,
       name: row.name,
-      description: row.description,
+      description: row.description ?? undefined,
       propertyType: row.propertyType,
     };
   }

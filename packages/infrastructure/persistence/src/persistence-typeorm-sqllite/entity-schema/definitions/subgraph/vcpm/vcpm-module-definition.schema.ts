@@ -16,9 +16,9 @@ import type {ArcDbFileRow} from '../../../project-data/arc-db-file.schema.js';
 export interface VcpmModuleDefinitionRow extends EntityBaseRow {
   naturalId: number;
   name: string;
-  displayName?: string;
-  description?: string;
-  groupName?: string;
+  displayName: string | null;
+  description: string | null;
+  groupName: string | null;
   replacedBy: number | null;
   fileSystemId: number;
 

@@ -13,9 +13,9 @@ export interface ValueDefinitionBase {
   keySystemId: number;
   naturalId: number;
   name: string;
-  description?: string;
-  enumMember?: string;
-  specialValue?: string;
+  description: string | null;
+  enumMember: string | null;
+  specialValue: string | null;
 }
 
 export interface ValueDefinitionRow extends EntityBaseRow, ValueDefinitionBase {

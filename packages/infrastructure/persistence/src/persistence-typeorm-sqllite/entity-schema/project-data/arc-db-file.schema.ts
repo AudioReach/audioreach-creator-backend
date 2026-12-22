@@ -47,8 +47,8 @@ export interface ArcDbFileRow extends EntityBaseRow {
   awspEacFilePath: string | null;
 
   // UI metadata extras (opaque pass-through JSON)
-  uiSwitchesJson?: string;
-  uiSrsMetadataJson?: string;
+  uiSwitchesJson: string | null;
+  uiSrsMetadataJson: string | null;
 
   // FK to project
   projectSystemId: number;

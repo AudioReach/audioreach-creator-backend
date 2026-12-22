@@ -613,7 +613,19 @@ export default [
   // undefined for the domain (row null -> `?? undefined` -> domain undefined).
   {
     files: ['packages/infrastructure/persistence/src/**/*.ts'],
-    rules: {'custom/no-optional-nullable-property': 'error'},
+    rules: {'custom/persistence-nullable-column': 'error'},
+  },
+  // Entity-schema row types: a column is never optional (`prop: T | null`
+  // for a nullable column, `prop: T` for NOT NULL). Only relations
+  // (…Row / …Base) may be optional, since they are present only when joined.
+  {
+    files: ['packages/infrastructure/persistence/src/**/entity-schema/**/*.ts'],
+    rules: {
+      'custom/persistence-nullable-column': [
+        'error',
+        {forbidOptionalColumns: true},
+      ],
+    },
   },
 
   // Prettier integration - must be last

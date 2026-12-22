@@ -261,7 +261,7 @@ export class TypeOrmContainerRepository
     fileSystemId: number;
     naturalId: number;
     name: string;
-    description?: string;
+    description: string | null;
     maxSize: number | null;
     propertyType: PropertyDefinition['type'];
     elementsStructure: string;

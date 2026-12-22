@@ -11,7 +11,7 @@ import {EntitySchema} from 'typeorm';
 import type {SpfModuleDefinitionRow} from './spf-module-definition.schema.js';
 
 export interface ModuleDefinitionMetaDataRow extends EntityBaseRow {
-  value?: string;
+  value: string | null;
 
   // Foreign key relation
   moduleDefinitionSystemId: number;

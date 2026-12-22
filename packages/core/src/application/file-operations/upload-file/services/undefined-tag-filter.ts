@@ -10,7 +10,7 @@ import type {TaggedModuleMapChunk} from '../../shared/acdb-chunks/tagged-module-
 import type {AwspTagDefinition} from '../../shared/awsp-serializers/v1/definitions/index.js';
 import type {ValidationIssue} from '../../../../domain/validation/issue.js';
 import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
-import {dataLossWarning} from './data-loss-warning.js';
+import {newInsertFailureIssue} from '../../../../domain/validation/insert-failures/insert-failure.factory.js';
 
 /**
  * Removes tag data and tagged-module entries whose tag is not in the AWSP tag
@@ -32,7 +32,7 @@ export function excludeUndefinedTags(
   ): boolean => {
     if (definedTagIds.has(entry.tagId)) return true;
     issues.push(
-      dataLossWarning(
+      newInsertFailureIssue(
         'TagDataWithoutDefinitionNotImported',
         entry.tagId,
         `${what} for tag ${BinaryUtils.toHexString(entry.tagId)} in subgraph ` +
