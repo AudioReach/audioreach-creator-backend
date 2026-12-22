@@ -11,7 +11,7 @@ import {EntitySchema} from 'typeorm';
 export interface ControlPortBase {
   systemId: number;
   naturalId: number;
-  name?: string;
+  name: string | null;
   isStatic: boolean;
   nodeSystemId: number;
 }

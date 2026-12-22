@@ -20,7 +20,7 @@ import {
 } from '../../../../../shared/types/key-value-pair.js';
 import type {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
 import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
-import {dataLossWarning} from '../data-loss-warning.js';
+import {newInsertFailureIssue} from '../../../../../domain/validation/insert-failures/insert-failure.factory.js';
 
 const TEXT_DECODER = new TextDecoder('ascii');
 const ALIAS_SEPARATOR = ' | ';
@@ -32,7 +32,7 @@ function describeAlias(entry: GkvAliasEntry): string {
 }
 
 /**
- * DATA_LOSS warning for a GKV listed twice in GALS: only one alias per GKV
+ * DATA_LOSS issue for a GKV listed twice in GALS: only one alias per GKV
  * can be stored, so the earlier one is replaced by the repeat.
  */
 export function duplicateGkvAliasIssue(
@@ -46,7 +46,7 @@ export function duplicateGkvAliasIssue(
         `${BinaryUtils.toHexString(kv.keyId)}:${BinaryUtils.toHexString(kv.value)}`,
     )
     .join(', ');
-  return dataLossWarning(
+  return newInsertFailureIssue(
     'DuplicateUseCaseAliasNotImported',
     repeated.usecaseId,
     `GKV [${gkv}]: alias "${describeAlias(previous)}" is replaced by repeated alias "${describeAlias(repeated)}"; only the last occurrence is kept`,

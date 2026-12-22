@@ -180,8 +180,8 @@ export class DbDriverModuleDefinitionQueryService implements DriverModuleDefinit
       systemId: root.systemId,
       naturalId: root.naturalId,
       name: root.name,
-      displayName: undefined, // no column yet — LLD §6.1
-      description: root.description,
+      displayName: root.displayName ?? undefined,
+      description: root.description ?? undefined,
       parameterDefinitions: params.map(p =>
         this.toParameterSummaryReadModel(p),
       ),
@@ -196,7 +196,7 @@ export class DbDriverModuleDefinitionQueryService implements DriverModuleDefinit
       systemId: p.systemId,
       naturalId: p.naturalId,
       name: p.name ?? '',
-      description: p.description,
+      description: p.description ?? undefined,
       isHidden: false, // no DTO field yet — LLD §6.2
       isReadOnly: false, // no column yet — LLD §6.2
       deprecated: false, // no DTO field yet — LLD §6.2

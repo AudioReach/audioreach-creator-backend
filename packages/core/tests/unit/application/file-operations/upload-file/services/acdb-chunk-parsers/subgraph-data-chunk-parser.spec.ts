@@ -112,7 +112,7 @@ describe('SubgraphDataChunkParser data-loss reporting', () => {
     expect(issues).toEqual([]);
   });
 
-  it('reports an unknown SPF parameter ID as a DATA_LOSS warning', () => {
+  it('reports an unknown SPF parameter ID as a DATA_LOSS issue', () => {
     const issues = parse(
       sgBlock(
         subgraph(0x100, apmParam(UNKNOWN_PARAM_ID, new Uint8Array([1, 2, 3]))),
@@ -121,7 +121,7 @@ describe('SubgraphDataChunkParser data-loss reporting', () => {
 
     expect(issues).toHaveLength(1);
     expect(issues[0].code).toBe('ARC-INSERT-SG-003');
-    expect(issues[0].severity).toBe(IssueSeverity.Warning);
+    expect(issues[0].severity).toBe(IssueSeverity.Fatal);
     expect(issues[0].message).toContain('Subgraph 0x00000100');
     expect(issues[0].message).toContain('0x0DEAD001');
     expect(issues[0].message).toContain('unknown parameter ID');

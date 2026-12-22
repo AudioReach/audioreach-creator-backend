@@ -993,7 +993,7 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
       naturalId: p.naturalId,
       name: p.name ?? '',
       isReadOnly: p.isReadOnly,
-      description: p.description,
+      description: p.description ?? undefined,
       pidType: p.pidType,
       elementsStructure: p.elementsStructure,
     };
@@ -1006,7 +1006,7 @@ export class DbSpfModuleDefinitionQueryService implements SpfModuleDefinitionQue
       systemId: p.systemId,
       naturalId: p.naturalId,
       name: p.name ?? '',
-      description: p.description,
+      description: p.description ?? undefined,
       isHidden: p.isHidden ?? undefined,
       isReadOnly: p.isReadOnly,
       deprecated: p.deprecated ?? undefined,

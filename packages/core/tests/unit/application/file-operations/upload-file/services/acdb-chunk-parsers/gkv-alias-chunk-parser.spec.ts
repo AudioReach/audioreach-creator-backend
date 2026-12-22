@@ -100,7 +100,7 @@ describe('GkvAliasChunkParser', () => {
     });
     expect(issues).toHaveLength(1);
     expect(issues[0].code).toBe('ARC-INSERT-UC-003');
-    expect(issues[0].severity).toBe(IssueSeverity.Warning);
+    expect(issues[0].severity).toBe(IssueSeverity.Fatal);
     expect(issues[0].message).toContain('"10 | Playback"');
     expect(issues[0].message).toContain('"12 | Record"');
   });

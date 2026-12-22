@@ -151,7 +151,7 @@ export class DbSubgraphPropertyDefQueryService implements SubgraphPropertyDefQue
       systemId: row.systemId,
       naturalId: row.naturalId,
       name: row.name,
-      description: row.description,
+      description: row.description ?? undefined,
       propertyType: row.propertyType,
       isVoice: row.isVoice,
     };
@@ -173,7 +173,7 @@ export class DbSubgraphPropertyDefQueryService implements SubgraphPropertyDefQue
       systemId: row.systemId,
       naturalId: row.naturalId,
       name: row.name,
-      description: row.description,
+      description: row.description ?? undefined,
       propertyType: row.propertyType,
       maxSize: row.maxSize ?? undefined,
       isVoice: row.isVoice ?? false,

@@ -15,7 +15,7 @@ export interface ModulePropertyRow extends EntityBaseRow {
   fileSystemId: number;
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   maxSize: number | null;
   propertyCategoryTpe: string;
   propertyStructure: string; // JSON

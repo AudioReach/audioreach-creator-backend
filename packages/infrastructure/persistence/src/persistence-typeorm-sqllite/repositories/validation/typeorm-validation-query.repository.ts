@@ -194,7 +194,7 @@ export class TypeOrmValidationQueryRepository implements ValidationQueryReposito
           naturalId: row.naturalId,
           name: row.name,
           type: row.propertyType,
-          description: row.description,
+          description: row.description ?? undefined,
           elementsStructure: row.elementsStructure ?? '',
           maxSize: row.maxSize ?? undefined,
         }),

@@ -21,7 +21,7 @@ export interface UseCaseBase {
   alias: string | null;
   fileSystemId: number;
   type: UsecaseType;
-  orderedKeys?: string;
+  orderedKeys: string | null;
 }
 
 export interface UseCaseRow extends EntityBaseRow, UseCaseBase {

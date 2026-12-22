@@ -13,7 +13,7 @@ export interface TagKeyDefLinkBase {
   systemId: number;
   tagDefinitionSystemId: number;
   keyReferenceSystemId: number;
-  tagEnumValue?: string;
+  tagEnumValue: string | null;
 }
 
 export interface TagKeyDefLinkRow extends EntityBaseRow, TagKeyDefLinkBase {

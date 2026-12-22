@@ -169,7 +169,7 @@ export class TypeOrmSubsystemRepository implements SubsystemRepository {
             naturalId: port.naturalId,
             isStatic: port.isStatic,
             nodeSystemId: systemId,
-            name: port.name,
+            name: port.name ?? undefined,
             intentSystemIds: port.intents.map(intent => intent.systemId),
             intentTypeIds: port.intents.map(intent => intent.naturalId),
           }),

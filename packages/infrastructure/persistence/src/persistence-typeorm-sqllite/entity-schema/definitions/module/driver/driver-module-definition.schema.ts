@@ -17,8 +17,8 @@ export interface DriverModuleDefinitionBase {
   naturalId: number;
   name: string;
   displayName: string | null;
-  description?: string;
-  groupName?: string;
+  description: string | null;
+  groupName: string | null;
   fileSystemId: number;
 }
 

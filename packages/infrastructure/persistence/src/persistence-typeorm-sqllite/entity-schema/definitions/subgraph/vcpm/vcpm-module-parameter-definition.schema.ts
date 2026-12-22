@@ -14,15 +14,15 @@ import type {VcpmParameterPayloadRow} from '../../../usecase-data/subgraph/subgr
 export interface VcpmModuleParameterDefinitionRow extends EntityBaseRow {
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   maxSize: number | null;
   pidType: string;
   isPersistent: boolean;
   isReadOnly: boolean;
   deprecated: boolean | null;
-  toolPolicies?: string;
+  toolPolicies: string | null;
   elementsStructure: string; // JSON
-  copySrcParamNaturalId?: number;
+  copySrcParamNaturalId: number | null;
 
   // Foreign key relation
   vcpmModuleDefinitionSystemId: number;

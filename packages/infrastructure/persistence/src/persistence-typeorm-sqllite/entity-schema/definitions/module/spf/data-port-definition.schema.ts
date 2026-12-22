@@ -15,7 +15,7 @@ import type {DataPortGroupRow} from './data-group-definition.schema.js';
 export interface DataPortDefinitionBase {
   systemId: number;
   naturalId: number;
-  name?: string;
+  name: string | null;
   dataPortGroupSystemId: number;
 }
 

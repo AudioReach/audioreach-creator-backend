@@ -192,7 +192,7 @@ export class DbSubsystemQueryService implements SubsystemQueryService {
                       systemId: key.systemId,
                       naturalId: key.naturalId,
                       name: key.name,
-                      ...(key.description === undefined
+                      ...(key.description == null
                         ? {}
                         : {description: key.description}),
                     },

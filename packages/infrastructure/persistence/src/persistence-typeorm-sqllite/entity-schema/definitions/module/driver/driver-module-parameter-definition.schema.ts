@@ -15,10 +15,10 @@ export interface DriverModuleParameterDefinitionBase {
   systemId: number;
   naturalId: number;
   name: string;
-  description?: string;
+  description: string | null;
   maxSize: number | null;
   paramStructure: string; // JSON
-  copySrcParamNaturalId?: number;
+  copySrcParamNaturalId: number | null;
 
   // Foreign key relation
   driverModuleDefinitionSystemId: number;
