@@ -54,19 +54,23 @@ export const MoveSubsystemComponentsDtoSchema = z
     addedDataLinks: z
       .array(DataLinkDtoSchema)
       .optional()
-      .describe('Data links constructed after the move'),
+      .describe('Subsystem-boundary data links constructed after the move'),
     removedDataLinks: z
       .array(z.string())
       .optional()
-      .describe('System IDs of data links removed after the move'),
+      .describe(
+        'System IDs of subsystem-boundary data links removed after the move',
+      ),
     addedControlLinks: z
       .array(ControlLinkDtoSchema)
       .optional()
-      .describe('Control links constructed after the move'),
+      .describe('Subsystem-boundary control links constructed after the move'),
     removedControlLinks: z
       .array(z.string())
       .optional()
-      .describe('System IDs of control links removed after the move'),
+      .describe(
+        'System IDs of subsystem-boundary control links removed after the move',
+      ),
     subsystemPortChanges: z
       .array(SubsystemPortChangesSchema)
       .optional()

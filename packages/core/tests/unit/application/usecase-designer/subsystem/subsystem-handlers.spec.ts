@@ -662,10 +662,20 @@ describe('MoveSubsystemComponentsHandler', () => {
       ]),
       FILE_ID,
     );
-    expect(result.addedDataLinks).toEqual([
-      expect.objectContaining({systemId: 900}),
-    ]);
-    expect(result.removedDataLinks).toEqual([dataLink.systemId]);
+    expect(result.addedDataLinks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceNodeSystemId: 1,
+          destinationNodeSystemId: 200,
+        }),
+        expect.objectContaining({
+          sourceNodeSystemId: 200,
+          destinationNodeSystemId: 2,
+        }),
+      ]),
+    );
+    expect(result.addedDataLinks).toHaveLength(2);
+    expect(result.removedDataLinks).toEqual([]);
   });
 
   it('does not rebuild paths when moved modules have no links', async () => {
@@ -868,10 +878,20 @@ describe('MoveSubsystemComponentsHandler', () => {
       ]),
       FILE_ID,
     );
-    expect(result.addedDataLinks).toEqual([
-      expect.objectContaining({systemId: 900}),
-    ]);
-    expect(result.removedDataLinks).toEqual([movedConnection.systemId]);
+    expect(result.addedDataLinks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceNodeSystemId: 101,
+          destinationNodeSystemId: 105,
+        }),
+        expect.objectContaining({
+          sourceNodeSystemId: 105,
+          destinationNodeSystemId: 104,
+        }),
+      ]),
+    );
+    expect(result.addedDataLinks).toHaveLength(4);
+    expect(result.removedDataLinks).toEqual([901, 902, 903, 904]);
   });
 
   it('rejects moving a subsystem with a partial module-to-module connection', async () => {

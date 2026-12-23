@@ -305,11 +305,11 @@ export class SubsystemController extends BaseController {
       subsystemPortChanges: value.subsystemPortChanges.map(change => ({
         systemId: String(change.systemId),
         addedDataPorts: change.addedDataPorts.map(port =>
-          mapMovedDataPort(port),
+          mapMovedDataPort(port, value.addedDataLinks),
         ),
         removedDataPorts: change.removedDataPorts.map(String),
         addedControlPorts: change.addedControlPorts.map(port =>
-          mapMovedControlPort(port),
+          mapMovedControlPort(port, value.addedControlLinks),
         ),
         removedControlPorts: change.removedControlPorts.map(String),
       })),
@@ -621,20 +621,30 @@ function mapMovedComponent(component: {
   };
 }
 
-function mapMovedDataPort(port: {
-  systemId: number;
-  naturalId: number;
-  portIoType: string;
-  isStatic: boolean;
-  name: string | null;
-}) {
+function mapMovedDataPort(
+  port: {
+    systemId: number;
+    naturalId: number;
+    portIoType: string;
+    isStatic: boolean;
+    name: string | null;
+  },
+  links: readonly {
+    sourcePortSystemId: number;
+    destinationPortSystemId: number;
+  }[],
+) {
   return {
     systemId: String(port.systemId),
     naturalId: port.naturalId,
     name: port.name ?? null,
     portIoType: mapPortIoType(port.portIoType),
     portType: port.isStatic ? ('Static' as const) : ('Dynamic' as const),
-    totalLinksAtPort: 0,
+    totalLinksAtPort: links.filter(
+      link =>
+        link.sourcePortSystemId === port.systemId ||
+        link.destinationPortSystemId === port.systemId,
+    ).length,
   };
 }
 
@@ -649,18 +659,28 @@ function mapPortIoType(value: string): 'InputOutput' | 'OutputInput' {
   }
 }
 
-function mapMovedControlPort(port: {
-  systemId: number;
-  naturalId: number;
-  isStatic: boolean;
-  name?: string;
-}) {
+function mapMovedControlPort(
+  port: {
+    systemId: number;
+    naturalId: number;
+    isStatic: boolean;
+    name?: string;
+  },
+  links: readonly {
+    nodeAPortSystemId: number;
+    nodeBPortSystemId: number;
+  }[],
+) {
   return {
     systemId: String(port.systemId),
     naturalId: port.naturalId,
     name: port.name ?? null,
     portType: port.isStatic ? ('Static' as const) : ('Dynamic' as const),
-    totalLinksAtPort: 0,
+    totalLinksAtPort: links.filter(
+      link =>
+        link.nodeAPortSystemId === port.systemId ||
+        link.nodeBPortSystemId === port.systemId,
+    ).length,
     intents: [],
   };
 }
