@@ -147,10 +147,14 @@ describe('rebuildMoveSubsystemImpact', () => {
       },
     );
 
-    expect(result.addedDataLinks).toEqual([
-      expect.objectContaining({systemId: 900}),
-    ]);
-    expect(result.removedDataLinks).toEqual([50]);
+    expect(result.addedDataLinks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({systemId: 1001}),
+        expect.objectContaining({systemId: 1002}),
+      ]),
+    );
+    expect(result.addedDataLinks).toHaveLength(2);
+    expect(result.removedDataLinks).toEqual([]);
     expect(result.subsystemPortChanges[0]?.systemId).toBe(10);
     expect(result.subsystemPortChanges[0]?.addedDataPorts).toHaveLength(1);
     expect(addedPorts).toHaveLength(1);
@@ -196,7 +200,7 @@ describe('rebuildMoveSubsystemImpact', () => {
       controlPorts: [],
     });
 
-    await rebuildMoveSubsystemImpact(
+    const result = await rebuildMoveSubsystemImpact(
       7,
       [
         {systemId: 1, parentSystemId: null, type: NodeType.Module},
@@ -265,6 +269,14 @@ describe('rebuildMoveSubsystemImpact', () => {
       ]),
       7,
     );
+    expect(result.addedControlLinks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({systemId: 1001}),
+        expect.objectContaining({systemId: 1002}),
+      ]),
+    );
+    expect(result.addedControlLinks).toHaveLength(2);
+    expect(result.removedControlLinks).toEqual([]);
   });
 
   it('rebuilds affected unresolved data and control chains without touching unrelated chains', async () => {
@@ -361,7 +373,7 @@ describe('rebuildMoveSubsystemImpact', () => {
     const addControlLinks = jest.fn();
     const removeControlLinks = jest.fn();
 
-    await rebuildMoveSubsystemImpact(
+    const result = await rebuildMoveSubsystemImpact(
       7,
       [
         {systemId: 1, parentSystemId: 10, type: NodeType.Module},
@@ -441,7 +453,12 @@ describe('rebuildMoveSubsystemImpact', () => {
           createSubsystemControlLinks: addControlLinks,
           deleteSubsystemControlLinks: removeControlLinks,
         } as never,
-        idGeneration: {getNextId: jest.fn()} as never,
+        idGeneration: {
+          getNextId: jest
+            .fn()
+            .mockResolvedValueOnce(501)
+            .mockResolvedValueOnce(502),
+        } as never,
       },
       {
         parentBefore: new Map([
@@ -489,5 +506,13 @@ describe('rebuildMoveSubsystemImpact', () => {
       ]),
       7,
     );
+    expect(result.addedDataLinks).toEqual([
+      expect.objectContaining({systemId: 501}),
+    ]);
+    expect(result.removedDataLinks).toEqual([102, 103]);
+    expect(result.addedControlLinks).toEqual([
+      expect.objectContaining({systemId: 502}),
+    ]);
+    expect(result.removedControlLinks).toEqual([302, 303]);
   });
 });

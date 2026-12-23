@@ -44,9 +44,9 @@ export type SubsystemPortChange = {
 };
 
 export type MoveSubsystemImpact = {
-  addedDataLinks: DataLink[];
+  addedDataLinks: SubsystemDataLink[];
   removedDataLinks: number[];
-  addedControlLinks: ControlLink[];
+  addedControlLinks: SubsystemControlLink[];
   removedControlLinks: number[];
   subsystemPortChanges: SubsystemPortChange[];
 };
@@ -70,11 +70,13 @@ type SubsystemState = NonNullable<
 type UnresolvedDataRebuild = {
   retainedSegments: SubsystemDataLink[];
   replacedSegments: SubsystemDataLink[];
+  createdSegments: SubsystemDataLink[];
 };
 
 type UnresolvedControlRebuild = {
   retainedSegments: SubsystemControlLink[];
   replacedSegments: SubsystemControlLink[];
+  createdSegments: SubsystemControlLink[];
 };
 
 type RouteState = {
@@ -475,7 +477,8 @@ async function rebuildDataChain(
   dependencies: MoveImpactDependencies,
 ): Promise<{
   oldSegments: SubsystemDataLink[];
-  newSegments: SubsystemDataLink[];
+  retainedSegments: SubsystemDataLink[];
+  createdSegments: SubsystemDataLink[];
 } | null> {
   if (
     chain.ids.length === 0 ||
@@ -535,7 +538,8 @@ async function rebuildDataChain(
   }
   return {
     oldSegments: obsoleteSegments,
-    newSegments: [...syncPlan.retainedSegments, ...createdSegments],
+    retainedSegments: syncPlan.retainedSegments,
+    createdSegments,
   };
 }
 
@@ -571,6 +575,7 @@ async function rebuildUnresolvedDataChains(
   const rebuilt = new Set<number>();
   const retained: SubsystemDataLink[] = [];
   const replacedSegments: SubsystemDataLink[] = [];
+  const createdSegments: SubsystemDataLink[] = [];
   for (const chain of chains) {
     const result = await rebuildDataChain(
       fileSystemId,
@@ -587,12 +592,13 @@ async function rebuildUnresolvedDataChains(
     if (!result) continue;
     for (const id of chain.ids) rebuilt.add(id);
     replacedSegments.push(...result.oldSegments);
-    retained.push(...result.newSegments);
+    createdSegments.push(...result.createdSegments);
+    retained.push(...result.retainedSegments, ...result.createdSegments);
   }
   retained.push(
     ...unresolved.filter(segment => !rebuilt.has(segment.systemId)),
   );
-  return {retainedSegments: retained, replacedSegments};
+  return {retainedSegments: retained, replacedSegments, createdSegments};
 }
 
 function controlChainTouchesMovedNode(
@@ -711,7 +717,8 @@ async function rebuildControlChain(
   dependencies: MoveImpactDependencies,
 ): Promise<{
   oldSegments: SubsystemControlLink[];
-  newSegments: SubsystemControlLink[];
+  retainedSegments: SubsystemControlLink[];
+  createdSegments: SubsystemControlLink[];
 } | null> {
   const destinationNodeSystemId = chain.destinationNodeSystemId;
   if (
@@ -775,7 +782,8 @@ async function rebuildControlChain(
   }
   return {
     oldSegments: obsoleteSegments,
-    newSegments: [...syncPlan.retainedSegments, ...createdSegments],
+    retainedSegments: syncPlan.retainedSegments,
+    createdSegments,
   };
 }
 
@@ -811,6 +819,7 @@ async function rebuildUnresolvedControlChains(
   const rebuilt = new Set<number>();
   const retained: SubsystemControlLink[] = [];
   const replacedSegments: SubsystemControlLink[] = [];
+  const createdSegments: SubsystemControlLink[] = [];
   for (const chain of chains) {
     const result = await rebuildControlChain(
       fileSystemId,
@@ -827,12 +836,13 @@ async function rebuildUnresolvedControlChains(
     if (!result) continue;
     for (const id of chain.ids) rebuilt.add(id);
     replacedSegments.push(...result.oldSegments);
-    retained.push(...result.newSegments);
+    createdSegments.push(...result.createdSegments);
+    retained.push(...result.retainedSegments, ...result.createdSegments);
   }
   retained.push(
     ...unresolved.filter(segment => !rebuilt.has(segment.systemId)),
   );
-  return {retainedSegments: retained, replacedSegments};
+  return {retainedSegments: retained, replacedSegments, createdSegments};
 }
 
 function routeSignature(route: RouteState): string {
@@ -1219,10 +1229,30 @@ export async function rebuildMoveSubsystemImpact(
   }
 
   return {
-    addedDataLinks: dataRoutes.map(route => route.newLink),
-    removedDataLinks: dataRoutes.map(route => route.oldLink.systemId),
-    addedControlLinks: controlRoutes.map(route => route.newLink),
-    removedControlLinks: controlRoutes.map(route => route.oldLink.systemId),
+    addedDataLinks: [
+      ...dataRoutes.flatMap(route => route.newSegments),
+      ...unresolvedDataRebuild.createdSegments,
+    ],
+    removedDataLinks: [
+      ...dataRoutes.flatMap(route =>
+        route.oldSegments.map(segment => segment.systemId),
+      ),
+      ...unresolvedDataRebuild.replacedSegments.map(
+        segment => segment.systemId,
+      ),
+    ],
+    addedControlLinks: [
+      ...controlRoutes.flatMap(route => route.newSegments),
+      ...unresolvedControlRebuild.createdSegments,
+    ],
+    removedControlLinks: [
+      ...controlRoutes.flatMap(route =>
+        route.oldSegments.map(segment => segment.systemId),
+      ),
+      ...unresolvedControlRebuild.replacedSegments.map(
+        segment => segment.systemId,
+      ),
+    ],
     subsystemPortChanges: [...changes.values()].filter(
       change =>
         change.addedDataPorts.length > 0 ||
