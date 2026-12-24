@@ -16,6 +16,7 @@ export function makeFileHeader(
     awspVersion: {major: 9, minor: 0},
     awspAcdbFilePath: '',
     awspEacFilePath: '',
+    persistentParamIds: [],
     ...overrides,
   };
 }

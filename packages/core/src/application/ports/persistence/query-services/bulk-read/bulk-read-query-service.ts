@@ -29,6 +29,8 @@ export interface FileHeaderDownloadModel {
   awspVersion: {major: number; minor: number};
   awspAcdbFilePath: string;
   awspEacFilePath: string;
+  /** PPTC persistent parameter ids, in upload file order. */
+  persistentParamIds: number[];
 }
 
 /**
@@ -369,6 +371,8 @@ export interface SpfParamDefDownloadModel {
   deprecated?: boolean;
   toolPolicies?: string; // raw JSON array string
   copySrcParamNaturalId?: number;
+  /** Stored parameter flag attributes (module_parameter_attributes rows). */
+  flagAttributes: {name: string; value: string}[];
 }
 
 /**
@@ -427,6 +431,9 @@ export interface SpfModuleDefinitionDownloadModel {
   replacedBy?: number;
   builtIn?: boolean;
   isOffloadable?: boolean;
+  hasNeuralNetParam?: boolean;
+  /** Stored `MAJOR_MODULE_TYPE` value (e.g. `END_POINT`). */
+  majorModuleType?: string;
   searchKeys?: string;
   stackSize?: number;
   params: SpfParamDefDownloadModel[];
@@ -527,6 +534,26 @@ export interface ConfigurationDownloadModel {
   versionConfig: string; // raw JSON string — {major, minor}
 }
 
+/**
+ * One MODM (module manager) registration, in file order (stored system id).
+ */
+export interface ModuleManagerDownloadModel {
+  processorNaturalId: number;
+  moduleNaturalId: number;
+  moduleType: number;
+  interfaceType: number;
+  interfaceVersion: number;
+  fileName: string;
+  tag: string;
+  errorCode: number;
+}
+
+/** One BTUP entry: a module loaded at boot-up on a processor. */
+export interface BootUpModuleDownloadModel {
+  processorNaturalId: number;
+  moduleNaturalId: number;
+}
+
 export interface ProcessorDefinitionDownloadModel {
   processorDefinitionNaturalId: number;
   name: string;
@@ -568,6 +595,8 @@ export interface UiCkvDownloadModel {
   moduleInstanceNaturalId: number;
   naturalId: number;
   uiPersistence: Uint8Array | null;
+  /** Source payloadMap uuid; absent when the data was created or edited in the designer. */
+  uiPersistencePayloadId?: string;
   /** Key ids paired index-by-index with valueIds (from the value's own key). */
   keyIds: number[];
   valueIds: number[];
@@ -634,6 +663,8 @@ export interface DownloadEntities {
   driverPropertyDefinitions?: DriverPropertyDefinitionDownloadModel[];
   processorDefinitions?: ProcessorDefinitionDownloadModel[];
   containerTypeDefinitions?: ContainerTypeDefinitionDownloadModel[];
+  moduleManagerData?: ModuleManagerDownloadModel[];
+  bootUpModules?: BootUpModuleDownloadModel[];
   configurationData?: ConfigurationDownloadModel;
   // SCLU inter-subgraph links (separate from per-subgraph SubgraphDataChunk links)
   subgraphPairs?: SubgraphPairDownloadModel[];
@@ -822,6 +853,17 @@ export interface BulkReadQueryService {
   readContainerTypeDefinitions(
     fileSystemId: number,
   ): Promise<ContainerTypeDefinitionDownloadModel[]>;
+
+  /** MODM registrations ordered by system id (the order of the opened file). */
+  readModuleManagerData(
+    fileSystemId: number,
+  ): Promise<ModuleManagerDownloadModel[]>;
+
+  /**
+   * Boot-up modules ordered by processor id, then by module definition
+   * system id.
+   */
+  readBootUpModules(fileSystemId: number): Promise<BootUpModuleDownloadModel[]>;
 
   /**
    * Read all UI-metadata entities needed to reconstruct ui-metadata.json for .awsp download.

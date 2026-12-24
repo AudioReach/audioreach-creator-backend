@@ -25,6 +25,7 @@ import {
 } from '../../../../domain/entities/definitions/common/entities/property-definition.js';
 import type {ParsedAcdb} from '../models/parsed-acdb.js';
 import type {ParsedAwsp} from '../models/parsed-awsp.js';
+import type {SpfPropertyDefinition} from '../../shared/awsp-serializers/v1/definitions/index.js';
 import type {IdGenerationPort} from '../../../ports/id-generation/id-generation.port.js';
 import type {NaturalIdGenerationPort} from '../../../ports/id-generation/natural-id-generation.port.js';
 import {NaturalIdType} from '../../../../domain/services/natural-id-generator/natural-id-type.js';
@@ -147,6 +148,9 @@ export class EntityBuilderService {
   private dataLinkBuilder: DataLinkBuilder;
   private controlLinkBuilder: ControlLinkBuilder;
   private containerProcessorMap: Map<number, number> = new Map();
+  // SPF property definitions (subgraph and container) get their systemIds in one
+  // pass in AWSP source order, so the save can rebuild the interleaved source order.
+  private spfPropertySystemIds?: Map<SpfPropertyDefinition, number>;
 
   constructor(
     private readonly idGenerator: IdGenerationPort,
@@ -776,7 +780,6 @@ export class EntityBuilderService {
     parsedAcdb: ParsedAcdb,
     fileSystemId: number,
     parsedAwsp: ParsedAwsp,
-    dataLinks: readonly DataLink[],
   ): Promise<UseCase[]> {
     // Extract usecase data from ACDB
     const usecaseChunk = parsedAcdb.getChunk<UsecaseDataChunk>(
@@ -801,7 +804,6 @@ export class EntityBuilderService {
     const usecases = await usecaseBuilder.buildUsecases(
       usecaseChunk.usecases,
       fileSystemId,
-      dataLinks,
       gkvAliasChunk,
       parsedAwsp.getUiMetadata(),
     );
@@ -1105,20 +1107,27 @@ export class EntityBuilderService {
     // SG_CFG, MODULE_PROP, CONNECTION, and any other categories are all stored in
     // subgraph_property_definitions so they round-trip correctly.
     // CONTAINTER_CFG is handled separately by buildContainerPropertyDefinitions.
-    const allSpfProperties = parsedAwsp.getSpfPropertyDefinitions();
-    const awspPropertyDefinitions = allSpfProperties?.filter(
+    const allSpfProperties = parsedAwsp.getSpfPropertyDefinitions() ?? [];
+    const awspPropertyDefinitions = allSpfProperties.filter(
       prop => prop.categoryName !== 'CONTAINTER_CFG',
     );
 
-    if (!awspPropertyDefinitions || awspPropertyDefinitions.length === 0) {
+    if (awspPropertyDefinitions.length === 0) {
       return {entities: [], issues: []};
     }
 
     const entities: SubgraphPropertyDefinition[] = [];
 
     // Build domain subgraph property definitions with system IDs assigned
+    const reservedIds = await this.reserveSpfPropertySystemIds(
+      allSpfProperties,
+      fileSystemId,
+    );
     for (const awspProperty of awspPropertyDefinitions) {
-      const systemId = await this.idGenerator.getNextId(fileSystemId);
+      const systemId = this.reservedSpfPropertySystemId(
+        reservedIds,
+        awspProperty,
+      );
 
       const propertyDef = new SubgraphPropertyDefinition({
         systemId,
@@ -1386,6 +1395,7 @@ export class EntityBuilderService {
             registration.interfaceVersion as InterfaceVersionValue,
           fileName: registration.capi.fileName,
           tag: registration.capi.tag,
+          errorCode: registration.capi.errorCode,
           fileSystemId,
         });
 
@@ -1413,20 +1423,27 @@ export class EntityBuilderService {
     fileSystemId: number,
   ): Promise<BuildResult<PropertyDefinition>> {
     // Extract SPF property definitions from AWSP and filter for CONTAINER_CFG category (container properties)
-    const allSpfProperties = parsedAwsp.getSpfPropertyDefinitions();
-    const awspPropertyDefinitions = allSpfProperties?.filter(
+    const allSpfProperties = parsedAwsp.getSpfPropertyDefinitions() ?? [];
+    const awspPropertyDefinitions = allSpfProperties.filter(
       prop => prop.categoryName === 'CONTAINTER_CFG', //TODO: fix in awsp file.
     );
 
-    if (!awspPropertyDefinitions || awspPropertyDefinitions.length === 0) {
+    if (awspPropertyDefinitions.length === 0) {
       return {entities: [], issues: []};
     }
 
     const entities: PropertyDefinition[] = [];
 
     // Build domain container property definitions with system IDs assigned
+    const reservedIds = await this.reserveSpfPropertySystemIds(
+      allSpfProperties,
+      fileSystemId,
+    );
     for (const awspProperty of awspPropertyDefinitions) {
-      const systemId = await this.idGenerator.getNextId(fileSystemId);
+      const systemId = this.reservedSpfPropertySystemId(
+        reservedIds,
+        awspProperty,
+      );
 
       const propertyDef = new PropertyDefinition({
         systemId,
@@ -1459,6 +1476,38 @@ export class EntityBuilderService {
       entities,
       issues: [],
     };
+  }
+
+  /**
+   * Reserves one systemId per AWSP SPF property definition, in source order, the
+   * first time either property builder runs. Subgraph and container properties
+   * are stored in two tables; a shared id sequence keeps their interleaving.
+   */
+  private async reserveSpfPropertySystemIds(
+    allSpfProperties: readonly SpfPropertyDefinition[],
+    fileSystemId: number,
+  ): Promise<Map<SpfPropertyDefinition, number>> {
+    if (this.spfPropertySystemIds === undefined) {
+      const reserved = new Map<SpfPropertyDefinition, number>();
+      for (const property of allSpfProperties) {
+        reserved.set(property, await this.idGenerator.getNextId(fileSystemId));
+      }
+      this.spfPropertySystemIds = reserved;
+    }
+    return this.spfPropertySystemIds;
+  }
+
+  private reservedSpfPropertySystemId(
+    reservedIds: Map<SpfPropertyDefinition, number>,
+    property: SpfPropertyDefinition,
+  ): number {
+    const systemId = reservedIds.get(property);
+    if (systemId === undefined) {
+      throw new Error(
+        `SPF property 0x${property.id.toString(16)} has no reserved systemId`,
+      );
+    }
+    return systemId;
   }
 
   /**

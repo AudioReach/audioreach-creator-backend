@@ -26,6 +26,7 @@ export interface ModuleManagerDataBase {
   interfaceVersion: InterfaceVersionValue;
   fileName: string;
   tag: string;
+  errorCode: number;
 }
 
 export interface ModuleManagerDataRow
@@ -79,6 +80,10 @@ export const ModuleManagerDataSchema = new EntitySchema<ModuleManagerDataRow>({
       name: 'tag',
       type: 'varchar',
       length: 100,
+    },
+    errorCode: {
+      name: 'error_code',
+      type: 'integer',
     },
   },
   relations: {

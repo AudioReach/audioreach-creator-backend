@@ -15,6 +15,8 @@ import type {
 import {BinaryUtils} from '../../../../../shared/utilities/binary-utils.js';
 import {
   SPF_APM_MODULE_ID,
+  SPF_VCPM_MODULE_ID,
+  PARAM_ID_VOICE_SG_CONFIG,
   PARAM_ID_CONTAINER_CONFIG,
   PARAM_ID_MODULES_LIST,
   PARAM_ID_MODULE_PROP,
@@ -27,7 +29,7 @@ import {
   ID_DONT_CARE_DUMMY,
 } from '../../../../../domain/entities/definitions/spf-ids.js';
 import {PARAM_ID_SUB_GRAPH_CONFIG} from '../../../../../domain/entities/definitions/subgraph/subgraph-ids.js';
-import {isVoiceSubgraph} from '../../../shared/utils/subgraph-utils.js';
+import {VcpmConfigProperty} from '../../../shared/acdb-chunks/spf-properties/vcpm-config-property.js';
 
 /**
  * Result of usecase data serialization containing two chunks.
@@ -312,6 +314,7 @@ export class UsecaseDataChunkSerializer {
   private serializeApmParameter(
     paramId: number,
     payload: Uint8Array,
+    moduleInstanceId: number = SPF_APM_MODULE_ID,
   ): Uint8Array {
     const headerSize = BinaryUtils.SIZEOF_UINT32 * 3; // APM Module ID + Param ID + Size
 
@@ -330,7 +333,7 @@ export class UsecaseDataChunkSerializer {
     let pos = 0;
 
     // Write APM module ID
-    BinaryUtils.writeUint32(view, pos, SPF_APM_MODULE_ID);
+    BinaryUtils.writeUint32(view, pos, moduleInstanceId);
     pos += BinaryUtils.SIZEOF_UINT32;
 
     // Write parameter ID
@@ -1120,21 +1123,32 @@ export class UsecaseDataChunkSerializer {
   }
 
   /**
-   * Serialize voice configuration (voice tagged modules).
-   * TODO: Implement voice config serialization based on spec.
+   * Serialize the subgraph's VCPM config (PARAM_ID_VOICE_SG_CONFIG, owned by
+   * the VCPM module): the voice-tagged modules of this subgraph.
    *
-   * @param _voiceTags - Voice tag mappings from database
+   * @param subgraphId - Subgraph natural ID
+   * @param voiceTags - Voice tag rows, ordered by tag then module instance
    * @returns APM-wrapped voice config binary data
    */
   private serializeVoiceConfig(
-    _voiceTags: readonly {
+    subgraphId: number,
+    voiceTags: readonly {
       tagNaturalId: number;
       moduleInstanceNaturalId: number;
     }[],
   ): Uint8Array {
-    // Placeholder: Return empty buffer
-    // Full implementation will serialize voice tagged modules with APM parameter wrapper
-    return new Uint8Array(0);
+    const payload = VcpmConfigProperty.encode({
+      subgraphId,
+      taggedModules: voiceTags.map(t => ({
+        tagId: t.tagNaturalId,
+        moduleInstanceId: t.moduleInstanceNaturalId,
+      })),
+    });
+    return this.serializeApmParameter(
+      PARAM_ID_VOICE_SG_CONFIG,
+      payload,
+      SPF_VCPM_MODULE_ID,
+    );
   }
 
   /**
@@ -1237,16 +1251,11 @@ export class UsecaseDataChunkSerializer {
       parts.push(controlLinks);
     }
 
-    // 7. Add voice config if voice subgraph
-    //TODO:
-    if (
-      isVoiceSubgraph(subgraph.spfProperties) &&
-      subgraph.voiceTags.length > 0
-    ) {
-      const voiceConfig = this.serializeVoiceConfig(subgraph.voiceTags);
-      if (voiceConfig.length > 0) {
-        parts.push(voiceConfig);
-      }
+    // 7. Voice config (always the last orchestrator param)
+    if (subgraph.voiceTags.length > 0) {
+      parts.push(
+        this.serializeVoiceConfig(subgraph.naturalId, subgraph.voiceTags),
+      );
     }
 
     // Combine all parts

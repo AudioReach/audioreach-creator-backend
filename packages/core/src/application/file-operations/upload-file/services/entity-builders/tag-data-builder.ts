@@ -24,6 +24,8 @@ import type {
   TagKeyVectorEntry,
 } from '../../../shared/acdb-chunks/tag-data-chunk.js';
 import type {DatapoolChunk} from '../../../shared/acdb-chunks/datapool-chunk.js';
+import type {SubgraphDataChunk} from '../../../shared/acdb-chunks/subgraph-data-chunk.js';
+import type {DecodedVcpmConfig} from '../../../shared/acdb-chunks/spf-properties/vcpm-config-property.js';
 import {
   TaggedModuleMapChunk,
   type TaggedModuleEntry,
@@ -553,4 +555,143 @@ export class TagDataBuilder {
       tagDataByModule.set(moduleSystemId, moduleTagDataList);
     }
   }
+
+  /**
+   * Build voice TagData from each voice subgraph's VCPM config
+   * (PARAM_ID_VOICE_SG_CONFIG). This is the only place the file stores
+   * voice-tagged modules: TMLU/TMDE hold audio tags only.
+   *
+   * The DB models a VCPM config as the SG's module/tag rows whose tag is a
+   * voice tag. A listed non-voice tag cannot be represented that way; it is
+   * reported and skipped.
+   *
+   * @param moduleSubgraphs - module systemId → subgraph systemId
+   * @returns Map<moduleSystemId, TagData[]>
+   */
+  async buildTagDataFromVcpmConfig(
+    parsedAcdb: ParsedAcdb,
+    foreignKeyMapper: ForeignKeyMapper,
+    fileSystemId: number,
+    awspTagDefinitions: AwspTagDefinition[],
+    moduleSubgraphs: Map<number, number>,
+  ): Promise<Map<number, TagData[]>> {
+    const subgraphDataChunk = parsedAcdb.getChunk<SubgraphDataChunk>(
+      PARSED_CHUNK_TYPES.SUBGRAPH_DATA,
+    );
+    const tagDataByModule = new Map<number, TagData[]>();
+    const configBySubgraph = subgraphDataChunk
+      ? collectVcpmConfigs(subgraphDataChunk)
+      : new Map<number, DecodedVcpmConfig>();
+    const isVoiceByTag = new Map(
+      awspTagDefinitions.map(tag => [tag.id, tag.isVoice === true]),
+    );
+
+    for (const [subgraphId, config] of configBySubgraph) {
+      await this.addVcpmConfigTagData(
+        subgraphId,
+        config,
+        foreignKeyMapper,
+        fileSystemId,
+        isVoiceByTag,
+        moduleSubgraphs,
+        tagDataByModule,
+      );
+    }
+
+    return tagDataByModule;
+  }
+
+  /** Add the voice-tag rows of one subgraph's VCPM config. */
+  private async addVcpmConfigTagData(
+    subgraphId: number,
+    config: DecodedVcpmConfig,
+    foreignKeyMapper: ForeignKeyMapper,
+    fileSystemId: number,
+    isVoiceByTag: Map<number, boolean>,
+    moduleSubgraphs: Map<number, number>,
+    tagDataByModule: Map<number, TagData[]>,
+  ): Promise<void> {
+    const subgraphSystemId = foreignKeyMapper.getSubgraphSystemId?.(
+      asNaturalId(subgraphId),
+    );
+    if (!subgraphSystemId) {
+      throw new Error(
+        `VCPM config subgraph 0x${subgraphId.toString(16)} is not a known subgraph`,
+      );
+    }
+    for (const {tagId, moduleInstanceId} of config.taggedModules) {
+      const where = `VCPM config of subgraph 0x${subgraphId.toString(16)}: tag 0x${tagId.toString(16)}, module 0x${moduleInstanceId.toString(16)}`;
+      const tagDefinitionSystemId = this.resolveTagDefinitionSystemId(
+        tagId,
+        foreignKeyMapper,
+      );
+      const moduleSystemId = foreignKeyMapper.getSpfModuleSystemId(
+        asNaturalId(moduleInstanceId),
+      );
+      if (!moduleSystemId) {
+        throw new Error(`${where}: module is not in the file`);
+      }
+      if (moduleSubgraphs.get(moduleSystemId) !== subgraphSystemId) {
+        throw new Error(`${where}: module is not in this subgraph`);
+      }
+      if (!isVoiceByTag.get(tagId)) {
+        this.logger?.logWarn({
+          eventName: 'tag_data.vcpm_config.non_voice_tag_skipped',
+          description: `${where}: the tag is not a voice tag, so it is not saved as VCPM config`,
+          component: 'TagDataBuilder',
+          tag: 'tag-data-building',
+        });
+        continue;
+      }
+      await this.getOrCreateTagData(
+        moduleSystemId,
+        tagDefinitionSystemId,
+        fileSystemId,
+        tagDataByModule,
+      );
+    }
+  }
+}
+
+/**
+ * The decoded VCPM config of each subgraph. Every use case must carry the
+ * same config for a subgraph, addressed to that subgraph.
+ */
+function collectVcpmConfigs(
+  subgraphDataChunk: SubgraphDataChunk,
+): Map<number, DecodedVcpmConfig> {
+  const configBySubgraph = new Map<number, DecodedVcpmConfig>();
+  for (const entry of subgraphDataChunk.getAllSubgraphData()) {
+    const vcpmConfig = entry.spfProperties.vcpmConfig;
+    if (!vcpmConfig) continue;
+    const decoded = vcpmConfig.decode();
+    if (decoded.subgraphId !== entry.subgraphId) {
+      throw new Error(
+        `VCPM config of subgraph 0x${entry.subgraphId.toString(16)} is for subgraph 0x${decoded.subgraphId.toString(16)}`,
+      );
+    }
+    const previous = configBySubgraph.get(entry.subgraphId);
+    if (previous === undefined) {
+      configBySubgraph.set(entry.subgraphId, decoded);
+    } else if (!sameTaggedModules(previous, decoded)) {
+      throw new Error(
+        `Subgraph 0x${entry.subgraphId.toString(16)} has different VCPM configs in different use cases`,
+      );
+    }
+  }
+  return configBySubgraph;
+}
+
+function sameTaggedModules(
+  a: DecodedVcpmConfig,
+  b: DecodedVcpmConfig,
+): boolean {
+  return (
+    a.taggedModules.length === b.taggedModules.length &&
+    a.taggedModules.every(
+      (m, i) =>
+        m.tagId === b.taggedModules[i].tagId &&
+        m.moduleInstanceId === b.taggedModules[i].moduleInstanceId,
+    )
+  );
 }

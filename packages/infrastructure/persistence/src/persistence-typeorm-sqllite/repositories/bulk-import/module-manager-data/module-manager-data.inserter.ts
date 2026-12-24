@@ -47,6 +47,7 @@ export class ModuleManagerDataInserter {
       interfaceVersion: item.interfaceVersion,
       fileName: item.fileName,
       tag: item.tag,
+      errorCode: item.errorCode,
     }));
 
     const {failedEntities} = await BatchInserter.insert(

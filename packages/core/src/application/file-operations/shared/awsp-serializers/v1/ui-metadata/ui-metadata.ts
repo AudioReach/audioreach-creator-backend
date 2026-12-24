@@ -4,6 +4,7 @@
  */
 
 import {BaseDefinition} from '../definitions/common/base-definition.js';
+import {BinaryUtils} from '../../../../../../shared/utilities/binary-utils.js';
 import {
   UiPayloadMapEntrySchema,
   UiUsecaseSchema,
@@ -17,7 +18,17 @@ import {
   SrsMetadataPersistenceSchema,
   UiMetadataSchema,
   type AwspUsecaseType,
+  type SwitchPersistenceData,
 } from './ui-metadata.schema.js';
+
+/** ui-metadata writes every id as an 8-digit uppercase hex string (0x%08X). */
+function toHexId(id: number): string {
+  return BinaryUtils.toHexString(id);
+}
+
+function toOptionalHexId(id: number | undefined): string | undefined {
+  return id === undefined ? undefined : toHexId(id);
+}
 
 export class UiPayloadMapEntry extends BaseDefinition {
   id!: string;
@@ -54,7 +65,7 @@ export class UiUsecase extends BaseDefinition {
       aliasName: this.aliasName,
       categoryName: this.categoryName,
       type: this.type,
-      orderedKeys: this.orderedKeys,
+      orderedKeys: this.orderedKeys?.map(k => ({id: toHexId(k.id)})),
       reviewedAt: this.reviewedAt,
     };
   }
@@ -70,7 +81,7 @@ export class UiSubsystemChild extends BaseDefinition {
   }
 
   toJSON(): Record<string, unknown> {
-    return {id: this.id, type: this.type};
+    return {id: toHexId(this.id), type: this.type};
   }
 }
 
@@ -91,7 +102,7 @@ export class UiSubsystem extends BaseDefinition {
 
   toJSON(): Record<string, unknown> {
     return {
-      id: this.id,
+      id: toHexId(this.id),
       name: this.name,
       filteredGraphKeys: this.filteredGraphKeys,
       children: this.serializeField(this.children),
@@ -112,7 +123,7 @@ export class UiSubgraph extends BaseDefinition {
 
   toJSON(): Record<string, unknown> {
     return {
-      id: this.id,
+      id: toHexId(this.id),
       name: this.name,
       supportedKeyValues: this.supportedKeyValues,
       reviewedAt: this.reviewedAt,
@@ -154,8 +165,8 @@ export class UiModule extends BaseDefinition {
 
   toJSON(): Record<string, unknown> {
     return {
-      definitionId: this.definitionId,
-      instanceId: this.instanceId,
+      definitionId: toHexId(this.definitionId),
+      instanceId: toHexId(this.instanceId),
       aliasName: this.aliasName,
       calViewUiPersistences: this.serializeField(this.calViewUiPersistences),
       reviewedAt: this.reviewedAt,
@@ -178,10 +189,10 @@ export class UiDataLink extends BaseDefinition {
   toJSON(): Record<string, unknown> {
     return {
       isEcLink: this.isEcLink,
-      sourceId: this.sourceId,
-      sourcePortId: this.sourcePortId,
-      destinationId: this.destinationId,
-      destinationPortId: this.destinationPortId,
+      sourceId: toHexId(this.sourceId),
+      sourcePortId: toHexId(this.sourcePortId),
+      destinationId: toHexId(this.destinationId),
+      destinationPortId: toHexId(this.destinationPortId),
     };
   }
 }
@@ -201,7 +212,10 @@ export class UiSwitchPort extends BaseDefinition {
   keyValues!: UiSwitchPortKeyValue[];
 
   toJSON(): Record<string, unknown> {
-    return {id: this.id, keyValues: this.serializeField(this.keyValues)};
+    return {
+      id: toHexId(this.id),
+      keyValues: this.serializeField(this.keyValues),
+    };
   }
 }
 
@@ -236,11 +250,11 @@ export class UiSwitchConnection extends BaseDefinition {
 
   toJSON(): Record<string, unknown> {
     return {
-      sourceId: this.sourceId,
-      sourcePortId: this.sourcePortId,
+      sourceId: toHexId(this.sourceId),
+      sourcePortId: toHexId(this.sourcePortId),
       sourceType: this.sourceType,
-      destinationId: this.destinationId,
-      destinationPortId: this.destinationPortId,
+      destinationId: toHexId(this.destinationId),
+      destinationPortId: toHexId(this.destinationPortId),
       destinationType: this.destinationType,
       category: this.category,
     };
@@ -252,14 +266,14 @@ export class UiSwitchDataLink extends BaseDefinition {
   sourcePortId!: number;
   destinationId!: number;
   destinationPortId!: number;
-  metaLinks!: UiSwitchConnection[];
+  metaLinks?: UiSwitchConnection[];
 
   toJSON(): Record<string, unknown> {
     return {
-      sourceId: this.sourceId,
-      sourcePortId: this.sourcePortId,
-      destinationId: this.destinationId,
-      destinationPortId: this.destinationPortId,
+      sourceId: toHexId(this.sourceId),
+      sourcePortId: toHexId(this.sourcePortId),
+      destinationId: toHexId(this.destinationId),
+      destinationPortId: toHexId(this.destinationPortId),
       metaLinks: this.serializeField(this.metaLinks),
     };
   }
@@ -271,7 +285,7 @@ export class UiSwitchModuleInfo extends BaseDefinition {
   instanceId!: number;
 
   toJSON(): Record<string, unknown> {
-    return {instanceId: this.instanceId};
+    return {instanceId: toHexId(this.instanceId)};
   }
 }
 
@@ -283,9 +297,10 @@ export class UiSwitch extends BaseDefinition {
   inputPort?: UiSwitchDataPortsInfo;
   outputPort?: UiSwitchDataPortsInfo;
   controlPort?: UiSwitchControlPortsInfo;
-  dataLinks!: UiSwitchDataLink[];
-  controlLinks!: UiSwitchControlLink[];
-  modules!: UiSwitchModuleInfo[];
+  // Absent when the source switch had none (absent and [] are kept distinct).
+  dataLinks?: UiSwitchDataLink[];
+  controlLinks?: UiSwitchControlLink[];
+  modules?: UiSwitchModuleInfo[];
 
   static fromJSON(data: unknown): UiSwitch {
     const v = SwitchPersistenceSchema.parse(data);
@@ -303,35 +318,33 @@ export class UiSwitch extends BaseDefinition {
     instance.outputPort = v.outputPort
       ? UiSwitch.parseDataPortsInfo(v.outputPort)
       : undefined;
-    instance.dataLinks = v.dataLinks.map(dl => {
-      const link = new UiSwitchDataLink();
-      link.sourceId = dl.sourceId;
-      link.sourcePortId = dl.sourcePortId;
-      link.destinationId = dl.destinationId;
-      link.destinationPortId = dl.destinationPortId;
-      link.metaLinks = (dl.metaLinks ?? []).map(ml =>
-        Object.assign(new UiSwitchConnection(), ml),
-      );
-      return link;
-    });
-    instance.controlLinks = v.controlLinks.map(cl => {
-      const link = new UiSwitchControlLink();
-      link.sourceId = cl.sourceId;
-      link.sourcePortId = cl.sourcePortId;
-      link.destinationId = cl.destinationId;
-      link.destinationPortId = cl.destinationPortId;
-      link.metaLinks = (cl.metaLinks ?? []).map(ml =>
-        Object.assign(new UiSwitchConnection(), ml),
-      );
-      return link;
-    });
-    instance.modules = v.modules.map(m =>
+    instance.dataLinks = v.dataLinks?.map(dl =>
+      UiSwitch.parseLink(new UiSwitchDataLink(), dl),
+    );
+    instance.controlLinks = v.controlLinks?.map(cl =>
+      UiSwitch.parseLink(new UiSwitchControlLink(), cl),
+    );
+    instance.modules = v.modules?.map(m =>
       Object.assign(new UiSwitchModuleInfo(), m),
     );
     return instance;
   }
 
-  private static parseDataPortsInfo(raw: {
+  private static parseLink<T extends UiSwitchDataLink>(
+    link: T,
+    raw: NonNullable<SwitchPersistenceData['dataLinks']>[number],
+  ): T {
+    link.sourceId = raw.sourceId;
+    link.sourcePortId = raw.sourcePortId;
+    link.destinationId = raw.destinationId;
+    link.destinationPortId = raw.destinationPortId;
+    link.metaLinks = raw.metaLinks?.map(ml =>
+      Object.assign(new UiSwitchConnection(), ml),
+    );
+    return link;
+  }
+
+  static parseDataPortsInfo(raw: {
     maxPortCount: number;
     ports: Array<{id: number; keyValues: Array<{name: string}>}>;
   }): UiSwitchDataPortsInfo {
@@ -350,9 +363,9 @@ export class UiSwitch extends BaseDefinition {
 
   toJSON(): Record<string, unknown> {
     return {
-      id: this.id,
-      parentSubgraphId: this.parentSubgraphId,
-      parentSubsystemId: this.parentSubsystemId,
+      id: toHexId(this.id),
+      parentSubgraphId: toOptionalHexId(this.parentSubgraphId),
+      parentSubsystemId: toOptionalHexId(this.parentSubsystemId),
       type: this.type,
       inputPort: this.serializeField(this.inputPort),
       outputPort: this.serializeField(this.outputPort),

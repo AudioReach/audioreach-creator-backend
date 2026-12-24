@@ -135,6 +135,7 @@ export class ControlLinksProperty {
     // Parse properties
     const result = this.parseProperties(view, payload, pos);
     const properties = result.properties;
+    const propertyIds = result.propertyIds;
     pos = result.newPos;
 
     // A missing heap or malformed intents property fails the upload.
@@ -166,6 +167,7 @@ export class ControlLinksProperty {
       isInterGraph,
       heapId,
       intents,
+      propertyIds,
     };
 
     return {controlLink, newPos: pos};
@@ -178,7 +180,11 @@ export class ControlLinksProperty {
     view: DataView,
     payload: Uint8Array,
     startPos: number,
-  ): {properties: Map<number, Uint8Array>; newPos: number} {
+  ): {
+    properties: Map<number, Uint8Array>;
+    propertyIds: number[];
+    newPos: number;
+  } {
     let pos = startPos;
 
     // Read number of properties
@@ -192,14 +198,16 @@ export class ControlLinksProperty {
     pos += BinaryUtils.SIZEOF_UINT32;
 
     const properties = new Map<number, Uint8Array>();
+    const propertyIds: number[] = [];
 
     for (let j = 0; j < numProps; j++) {
       const result = this.parseProperty(view, payload, pos);
       properties.set(result.propId, result.propData);
+      propertyIds.push(result.propId);
       pos = result.newPos;
     }
 
-    return {properties, newPos: pos};
+    return {properties, propertyIds, newPos: pos};
   }
 
   /**

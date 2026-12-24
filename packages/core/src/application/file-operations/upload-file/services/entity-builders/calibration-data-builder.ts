@@ -1112,6 +1112,9 @@ export class CalibrationDataBuilder {
         );
       }
       match.uiPersistence = payload ?? null;
+      match.uiPersistencePayloadId = payload
+        ? persistence.payloadId
+        : undefined;
     }
   }
 }

@@ -325,6 +325,16 @@ export class SpfModuleBuilder {
         fileSystemId,
       );
     this.attachTagDataToModules(spfModules, taggedModuleData, true);
+
+    // STEP 3: Voice-tagged modules from each voice SG's VCPM config
+    const vcpmConfigTagData = await tagDataBuilder.buildTagDataFromVcpmConfig(
+      parsedAcdb,
+      this.foreignKeyMapper,
+      fileSystemId,
+      awspTagDefinitions,
+      new Map(spfModules.map(m => [m.systemId, m.subgraphSystemId])),
+    );
+    this.attachTagDataToModules(spfModules, vcpmConfigTagData, true);
   }
 
   /**
@@ -799,7 +809,6 @@ export class SpfModuleBuilder {
     // STEP 2: Add ports from active control links (union operation)
     this.addActiveControlPorts(
       instanceId,
-      controlPort,
       activeControlPortInfo,
       controlPorts,
       createdPortIds,
@@ -821,9 +830,6 @@ export class SpfModuleBuilder {
     }
 
     for (const staticPort of controlPort.staticPorts) {
-      const intentSystemIds =
-        staticPort.intents?.map(intent => intent.id) ?? [];
-
       controlPorts.push(
         new ControlPort({
           systemId: 0,
@@ -831,7 +837,9 @@ export class SpfModuleBuilder {
           isStatic: true,
           nodeSystemId: 0,
           name: staticPort.name,
-          intentSystemIds,
+          // Allocated intents come only from the file's control links
+          // (ControlLinkBuilder); definition intents are "supported" intents.
+          intentSystemIds: [],
         }),
       );
       createdPortIds.add(staticPort.id);
@@ -843,7 +851,6 @@ export class SpfModuleBuilder {
    */
   private addActiveControlPorts(
     instanceId: number,
-    controlPort: AwspSpfModuleDefinition['controlPort'],
     activeControlPortInfo: ActiveControlPortInfo | undefined,
     controlPorts: ControlPort[],
     createdPortIds: Set<number>,
@@ -859,10 +866,6 @@ export class SpfModuleBuilder {
       return;
     }
 
-    const dynamicIntentSystemIds = controlPort?.dynamicIntents
-      ? controlPort.dynamicIntents.map(intent => intent.id)
-      : [];
-
     for (const portId of activePortIds) {
       // Skip if already created from static ports (union deduplication)
       if (createdPortIds.has(portId)) {
@@ -876,7 +879,8 @@ export class SpfModuleBuilder {
           isStatic: false,
           nodeSystemId: 0,
           name: undefined, // ACDB control ports carry no name
-          intentSystemIds: dynamicIntentSystemIds,
+          // Allocated intents come only from the file's control links.
+          intentSystemIds: [],
         }),
       );
       createdPortIds.add(portId);

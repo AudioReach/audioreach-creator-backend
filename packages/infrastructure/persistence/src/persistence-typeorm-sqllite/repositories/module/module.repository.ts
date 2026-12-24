@@ -892,7 +892,8 @@ export class TypeOrmModuleRepository implements ModuleRepository {
           targetTable: ENTITY_NAMES.Ckv,
           targetSystemId: ckvSystemId,
           aggregateId: spfModuleSystemId,
-          delta: {uiPersistence: uiPersistence},
+          // The edited data no longer matches the source payload uuid.
+          delta: {uiPersistence: uiPersistence, uiPersistencePayloadId: null},
         },
         session.sessionId,
         this.manager,

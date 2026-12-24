@@ -45,6 +45,8 @@ export interface ArcDbFileRow extends EntityBaseRow {
   awspVersionMinor: number | null;
   awspAcdbFilePath: string | null;
   awspEacFilePath: string | null;
+  /** PPTC persistent parameter ids (JSON number array). Null only before the upload persists the header. */
+  acdbPersistentParamIds: string | null;
 
   // UI metadata extras (opaque pass-through JSON)
   uiSwitchesJson: string | null;
@@ -160,6 +162,11 @@ export const ArcDbFileSchema = new EntitySchema<ArcDbFileRow>({
       nullable: true,
     },
     awspEacFilePath: {name: 'awsp_eac_file_path', type: 'text', nullable: true},
+    acdbPersistentParamIds: {
+      name: 'acdb_persistent_param_ids',
+      type: 'text',
+      nullable: true,
+    },
 
     uiSwitchesJson: {
       name: 'ui_switches_json',

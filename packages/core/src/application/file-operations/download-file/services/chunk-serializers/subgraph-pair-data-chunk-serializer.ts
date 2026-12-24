@@ -171,30 +171,40 @@ export class SubgraphPairDataChunkSerializer {
     cl: SubgraphPairDataChunk['subgraphPairs'][0]['controlLinks'][0],
   ): Uint8Array {
     // Build properties
-    const propBufs: Uint8Array[] = [];
+    const props: {id: number; buf: Uint8Array}[] = [];
 
     // Heap ID property, always written as stored
-    propBufs.push(
-      this.buildProperty(MODULE_PROP_ID_CTRL_HEAP_ID, 4, v => {
+    props.push({
+      id: MODULE_PROP_ID_CTRL_HEAP_ID,
+      buf: this.buildProperty(MODULE_PROP_ID_CTRL_HEAP_ID, 4, v => {
         BinaryUtils.writeUint32(v, 0, cl.heapId);
       }),
-    );
+    });
 
     if (cl.intents.length > 0) {
       const intentsSize = (1 + cl.intents.length) * BinaryUtils.SIZEOF_UINT32;
-      propBufs.push(
-        this.buildProperty(MODULE_PROP_ID_CTRL_LINK_INTENTS, intentsSize, v => {
-          BinaryUtils.writeUint32(v, 0, cl.intents.length);
-          for (let i = 0; i < cl.intents.length; i++) {
-            BinaryUtils.writeUint32(
-              v,
-              (i + 1) * BinaryUtils.SIZEOF_UINT32,
-              cl.intents[i],
-            );
-          }
-        }),
-      );
+      props.push({
+        id: MODULE_PROP_ID_CTRL_LINK_INTENTS,
+        buf: this.buildProperty(
+          MODULE_PROP_ID_CTRL_LINK_INTENTS,
+          intentsSize,
+          v => {
+            BinaryUtils.writeUint32(v, 0, cl.intents.length);
+            for (let i = 0; i < cl.intents.length; i++) {
+              BinaryUtils.writeUint32(
+                v,
+                (i + 1) * BinaryUtils.SIZEOF_UINT32,
+                cl.intents[i],
+              );
+            }
+          },
+        ),
+      });
     }
+
+    // Ascending property id, as in the SG-data control link serializer.
+    props.sort((a, b) => a.id - b.id);
+    const propBufs = props.map(p => p.buf);
 
     const propsSize = propBufs.reduce((s, b) => s + b.length, 0);
     // [peer1Mid:4, peer1PortId:4, peer2Mid:4, peer2PortId:4, numProps:4, ...props]

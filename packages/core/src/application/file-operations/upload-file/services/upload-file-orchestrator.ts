@@ -16,6 +16,8 @@ import {AwspFileOrchestrator} from './awsp-file-orchestrator.js';
 import {ParsedAcdb} from '../models/parsed-acdb.js';
 import {excludeKeylessUsecases} from './keyless-usecase-filter.js';
 import {excludeUndefinedTags} from './undefined-tag-filter.js';
+import {reportHwAccelSubgraphInfoLoss} from './hw-accel-subgraph-info-check.js';
+import {reportUnusedSubgraphContainers} from './unused-subgraph-container-check.js';
 import {ParsedAwsp} from '../models/parsed-awsp.js';
 import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
@@ -41,6 +43,7 @@ import type {
 } from '../../../../domain/validation/insert-failures/insert-failure-codes.js';
 import {HeaderChunk} from '../../shared/acdb-chunks/header-chunk.js';
 import {PARSED_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
+import type {PersistentParamIdsChunk} from './acdb-chunk-parsers/persistent-param-ids-chunk-parser.js';
 import type {DataLink} from '../../../../domain/entities/usecase-data/links/data-link.js';
 import type {ControlLink} from '../../../../domain/entities/usecase-data/links/control-link.js';
 import type {Subsystem} from '../../../../domain/entities/usecase-data/subsystem/subsystem.js';
@@ -72,6 +75,8 @@ export interface AcdbHeaderData {
   awspVersionMinor: number;
   awspAcdbFilePath: string;
   awspEacFilePath: string;
+  /** PPTC persistent parameter ids as a JSON number array, in file order. */
+  persistentParamIds: string;
 }
 
 /**
@@ -268,6 +273,9 @@ export class UploadFileOrchestrator {
       this.dataLossIssues.push(
         ...this.parsedAcdb.dataLossIssues,
         ...keylessIssues,
+        // A container an SG lists but none of its modules use: the DB links
+        // containers to SGs only through modules, so that reference is lost.
+        ...reportUnusedSubgraphContainers(this.parsedAcdb),
       );
       this.logPerformanceMetrics(
         this.profiler?.end(PROFILER_OPERATIONS.ACDB_PARSING),
@@ -281,6 +289,12 @@ export class UploadFileOrchestrator {
         ...excludeUndefinedTags(
           this.parsedAcdb,
           this.parsedAwsp.getTagDefinitions() ?? [],
+        ),
+        // HASI is not stored: save derives it from the module definitions.
+        // Report what of the file's HASI the derivation does not reproduce.
+        ...reportHwAccelSubgraphInfoLoss(
+          this.parsedAcdb,
+          this.parsedAwsp.getSpfModuleDefinitions() ?? [],
         ),
       );
       this.logPerformanceMetrics(
@@ -375,6 +389,15 @@ export class UploadFileOrchestrator {
     if (!headerChunk) {
       throw new Error('Upload: the ACDB file has no header chunk.');
     }
+    const persistentParamIds =
+      this.parsedAcdb.getChunk<PersistentParamIdsChunk>(
+        PARSED_CHUNK_TYPES.PERSISTENT_PARAM_IDS,
+      );
+    if (!persistentParamIds) {
+      throw new Error(
+        'Upload: the ACDB file has no PPTC/GPRO (persistent parameter id) chunks.',
+      );
+    }
     const awspHeader = this.parsedAwsp.getHeader();
 
     // Serialize codec infos to JSON string
@@ -394,6 +417,7 @@ export class UploadFileOrchestrator {
       awspVersionMinor: awspHeader.version.minor,
       awspAcdbFilePath: awspHeader.acdbFilePath,
       awspEacFilePath: awspHeader.eacFilePath,
+      persistentParamIds: JSON.stringify(persistentParamIds.paramIds),
     };
   }
 
@@ -502,7 +526,7 @@ export class UploadFileOrchestrator {
       );
 
       // Phase 7: Build and Insert Usecases (depend on all value definitions)
-      await this.buildAndInsertUsecases(bulkRepo, finalDataLinks);
+      await this.buildAndInsertUsecases(bulkRepo);
 
       // Phase 7c: Build and insert entity reviewed-at side-table rows
       await this.buildAndInsertReviewedAtRows(bulkRepo);
@@ -1617,7 +1641,6 @@ export class UploadFileOrchestrator {
    */
   private async buildAndInsertUsecases(
     bulkRepo: BulkImportRepository,
-    dataLinks: readonly DataLink[],
   ): Promise<void> {
     // Profile building phase
     this.profiler?.start(PROFILER_OPERATIONS.USECASE_BUILDING);
@@ -1625,7 +1648,6 @@ export class UploadFileOrchestrator {
       this.parsedAcdb!,
       this.currentFileSystemId,
       this.parsedAwsp!,
-      dataLinks,
     );
     const buildMetrics = this.profiler?.end(
       PROFILER_OPERATIONS.USECASE_BUILDING,

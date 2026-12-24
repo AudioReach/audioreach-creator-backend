@@ -57,6 +57,16 @@ export const ACDB_RAW_CHUNK_TYPES = {
 
   // GKV alias chunk (binary - from file)
   GKV_ALIAS: 'GALS',
+
+  // Subgraph → processor → module instance map (derived from module lists)
+  SG_IID_MAP: 'SGIT',
+
+  // Persistent parameter id table and global properties (binary - from file)
+  PERSISTENT_PIDS: 'PPTC',
+  GLOBAL_PROPERTIES: 'GPRO',
+
+  // Hardware-accelerated params per subgraph (binary - from file)
+  HW_ACCEL_SUBGRAPH_INFO: 'HASI',
 } as const;
 
 /**
@@ -93,6 +103,8 @@ export const PARSED_CHUNK_TYPES = {
   MODULE_MANAGER: 'MODULE_MANAGER',
   BOOTUP_LOADING: 'BOOTUP_LOADING',
   GKV_ALIAS_DATA: 'GKV_ALIAS_DATA',
+  PERSISTENT_PARAM_IDS: 'PERSISTENT_PARAM_IDS',
+  HW_ACCEL_SUBGRAPH_INFO: 'HW_ACCEL_SUBGRAPH_INFO',
 } as const;
 
 /**

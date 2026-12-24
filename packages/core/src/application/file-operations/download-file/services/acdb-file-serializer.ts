@@ -32,6 +32,11 @@ import {TagKeysChunkSerializer} from './chunk-serializers/tag-keys-chunk-seriali
 import {TaggedModuleMapChunkSerializer} from './chunk-serializers/tagged-module-map-chunk-serializer.js';
 import {GkvAliasChunkSerializer} from './chunk-serializers/gkv-alias-chunk-serializer.js';
 import {SubgraphPairDataChunkSerializer} from './chunk-serializers/subgraph-pair-data-chunk-serializer.js';
+import {SgIidMapChunkSerializer} from './chunk-serializers/sg-iid-map-chunk-serializer.js';
+import {PersistentParamIdsChunkSerializer} from './chunk-serializers/persistent-param-ids-chunk-serializer.js';
+import {HwAccelSubgraphInfoChunkSerializer} from './chunk-serializers/hw-accel-subgraph-info-chunk-serializer.js';
+import {ModuleManagerChunkSerializer} from './chunk-serializers/module-manager-chunk-serializer.js';
+import {BootUpLoadingChunkSerializer} from './chunk-serializers/bootup-loading-chunk-serializer.js';
 import {buildSubgraphPairDataChunk} from './chunk-builders/subgraph-pair-data-chunk-builder.js';
 import {DatapoolChunk} from '../../shared/acdb-chunks/datapool-chunk.js';
 import {DatapoolChunkSerializer} from './chunk-serializers/datapool-chunk-serializer.js';
@@ -40,7 +45,10 @@ import {ACDB_RAW_CHUNK_TYPES} from '../../shared/constants/chunk-types.js';
 import {HANDLER_KEYS} from '../../shared/constants/registry-keys.js';
 import {UsecaseDataChunkBuilder} from './chunk-builders/usecase-data-chunk-builder.js';
 import {UsecaseDataChunk} from '../../shared/acdb-chunks/usecase-data-chunk.js';
-import {compareNumberArrays} from '../../../../shared/utilities/array-utils.js';
+import {
+  compareKeyCountThenIds,
+  compareNumberArrays,
+} from '../../../../shared/utilities/array-utils.js';
 
 /**
  * Serializes domain entities to binary ACDB format.
@@ -244,38 +252,29 @@ export class AcdbFileSerializer {
   /**
    * Merge VCPM calibration data into the voice array.
    *
-   * VCPM entries share the VCPM_CALDATA chunk with voice-CKV entries.
-   * For each VCPM entry by subgraphId:
-   *   - If a voice entry already exists for that subgraph, append keyValueCombinations.
-   *   - Otherwise push the VCPM entry as a new voice entry.
-   * Re-sort the merged result.
+   * VCPM entries share the VCPM_CALDATA chunk with voice-CKV entries, and
+   * the file stores one calibration data object per (keyIds, valueIds)
+   * holding every module's params (SPF and VCPM together). For each VCPM
+   * entry by subgraphId:
+   *   - combos with the same keyIds|valueIds as an existing voice combo
+   *     contribute their modules to that combo;
+   *   - other combos are added as new combos;
+   *   - subgraphs with no voice entry are added as new voice entries.
+   * Modules within a combo are ordered by instance id and params by id,
+   * which is the (miid, pid) order of the file's DEF table. Combos are
+   * ordered by key count, then key ids, then value ids (file table order).
    */
   private mergeVcpmIntoVoice(
     voice: CalibrationDataDownloadModel[],
     vcpm: CalibrationDataDownloadModel[],
   ): CalibrationDataDownloadModel[] {
-    if (vcpm.length === 0) return voice;
-
     const merged = [...voice];
     const bySubgraphId = new Map(merged.map(v => [v.naturalId, v]));
 
     for (const vcpmEntry of vcpm) {
       const existing = bySubgraphId.get(vcpmEntry.naturalId);
       if (existing) {
-        existing.keyValueCombinations = [
-          ...existing.keyValueCombinations,
-          ...vcpmEntry.keyValueCombinations,
-        ];
-        const mkMap = new Map(
-          existing.masterKeys.map(mk => [mk.keyNaturalId, mk.isDynamic]),
-        );
-        for (const mk of vcpmEntry.masterKeys) {
-          if (!mkMap.has(mk.keyNaturalId))
-            mkMap.set(mk.keyNaturalId, mk.isDynamic);
-        }
-        existing.masterKeys = [...mkMap.entries()]
-          .sort(([a], [b]) => a - b)
-          .map(([keyNaturalId, isDynamic]) => ({keyNaturalId, isDynamic}));
+        mergeVoiceEntry(existing, vcpmEntry);
       } else {
         merged.push(vcpmEntry);
         bySubgraphId.set(vcpmEntry.naturalId, vcpmEntry);
@@ -283,13 +282,7 @@ export class AcdbFileSerializer {
     }
 
     merged.sort((a, b) => a.naturalId - b.naturalId);
-    for (const entry of merged) {
-      entry.keyValueCombinations.sort((a, b) => {
-        const kd = compareNumberArrays(a.keyIds, b.keyIds);
-        return kd !== 0 ? kd : compareNumberArrays(a.valueIds, b.valueIds);
-      });
-    }
-
+    for (const entry of merged) normalizeVoiceEntry(entry);
     return merged;
   }
 
@@ -373,6 +366,51 @@ export class AcdbFileSerializer {
       this.profiler?.start(PROFILER_OPERATIONS.ACDB_SERIALIZE_USECASE);
       await this.serializeUsecaseChunks(entities, chunkList, datapool);
       this.serializeSubgraphPairDataChunks(entities, chunkList, datapool);
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.SG_IID_MAP,
+        new SgIidMapChunkSerializer().serialize(
+          entities.subgraphData ?? [],
+          entities.containerData ?? [],
+        ),
+      );
+      const persistent = new PersistentParamIdsChunkSerializer().serialize(
+        entities.fileHeader.persistentParamIds,
+        datapool,
+      );
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.PERSISTENT_PIDS,
+        persistent.pptc,
+      );
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.GLOBAL_PROPERTIES,
+        persistent.gpro,
+      );
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.MODULE_MANAGER,
+        new ModuleManagerChunkSerializer().serialize(
+          entities.moduleManagerData ?? [],
+        ),
+      );
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.BOOTUP_LOADING,
+        new BootUpLoadingChunkSerializer().serialize(
+          entities.bootUpModules ?? [],
+        ),
+      );
+      this.addChunk(
+        chunkList,
+        ACDB_RAW_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO,
+        new HwAccelSubgraphInfoChunkSerializer().serialize(
+          entities.subgraphData ?? [],
+          entities.spfModuleDefinitions ?? [],
+          datapool,
+        ),
+      );
       this.serializeGkvAliasChunk(
         entities.usecaseData ?? [],
         chunkList,
@@ -850,4 +888,67 @@ export class AcdbFileSerializer {
 
     return buffer;
   }
+}
+
+type VoiceCombo = CalibrationDataDownloadModel['keyValueCombinations'][number];
+
+function voiceComboKey(combo: VoiceCombo): string {
+  return `${combo.keyIds.join(',')}|${combo.valueIds.join(',')}`;
+}
+
+/** Add `source`'s combos and master keys to `target` (same subgraph). */
+function mergeVoiceEntry(
+  target: CalibrationDataDownloadModel,
+  source: CalibrationDataDownloadModel,
+): void {
+  const combosByKey = new Map(
+    target.keyValueCombinations.map(c => [voiceComboKey(c), c]),
+  );
+  for (const combo of source.keyValueCombinations) {
+    const existing = combosByKey.get(voiceComboKey(combo));
+    if (existing) {
+      existing.modules = [...existing.modules, ...combo.modules];
+    } else {
+      target.keyValueCombinations.push(combo);
+      combosByKey.set(voiceComboKey(combo), combo);
+    }
+  }
+
+  const mkMap = new Map(
+    target.masterKeys.map(mk => [mk.keyNaturalId, mk.isDynamic]),
+  );
+  for (const mk of source.masterKeys) {
+    if (!mkMap.has(mk.keyNaturalId)) mkMap.set(mk.keyNaturalId, mk.isDynamic);
+  }
+  target.masterKeys = [...mkMap.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([keyNaturalId, isDynamic]) => ({keyNaturalId, isDynamic}));
+}
+
+/**
+ * Order a voice entry as the file does: modules by instance id and params by
+ * id within a combo (DEF (miid, pid) order); combos by key count, key ids,
+ * then value ids (CKV table order). Fails on a module repeated in a combo.
+ */
+function normalizeVoiceEntry(entry: CalibrationDataDownloadModel): void {
+  for (const combo of entry.keyValueCombinations) {
+    combo.modules.sort((a, b) => a.naturalId - b.naturalId);
+    const duplicate = combo.modules.find(
+      (m, i) => i > 0 && m.naturalId === combo.modules[i - 1].naturalId,
+    );
+    if (duplicate) {
+      throw new Error(
+        `Voice calibration for subgraph 0x${entry.naturalId.toString(16)} ` +
+          `keys [${combo.keyIds.join(',')}] values [${combo.valueIds.join(',')}] ` +
+          `has module instance 0x${duplicate.naturalId.toString(16)} twice`,
+      );
+    }
+    for (const module of combo.modules) {
+      module.parameters.sort((a, b) => a.naturalId - b.naturalId);
+    }
+  }
+  entry.keyValueCombinations.sort((a, b) => {
+    const kd = compareKeyCountThenIds(a.keyIds, b.keyIds);
+    return kd !== 0 ? kd : compareNumberArrays(a.valueIds, b.valueIds);
+  });
 }

@@ -35,6 +35,8 @@ import type {
   ConfigurationDownloadModel,
   ProcessorDefinitionDownloadModel,
   ContainerTypeDefinitionDownloadModel,
+  ModuleManagerDownloadModel,
+  BootUpModuleDownloadModel,
   UiUsecaseDownloadModel,
   UiSubgraphDownloadModel,
   UiModuleDownloadModel,
@@ -69,7 +71,10 @@ import type {SubgraphPropertyDataRow} from '../../entity-schema/usecase-data/sub
 import type {SpfModuleRow} from '../../entity-schema/usecase-data/module/spf-module.schema.js';
 import type {DataLinkRow} from '../../entity-schema/usecase-data/Links/data-link.js';
 import type {ControlLinkRow} from '../../entity-schema/usecase-data/Links/control-link.js';
-import type {SubsystemRow} from '../../entity-schema/usecase-data/subsystem/subsystem.js';
+import type {
+  SubsystemFilteredKeyRow,
+  SubsystemRow,
+} from '../../entity-schema/usecase-data/subsystem/subsystem.js';
 import type {ArcDbFileRow} from '../../entity-schema/project-data/arc-db-file.schema.js';
 import {EntityReviewedAtSchema} from '../../entity-schema/usecase-data/entity-reviewed-at.schema.js';
 import type {
@@ -103,6 +108,7 @@ import type {SubgraphPropertyRow} from '../../entity-schema/definitions/subgraph
 import type {ContainerPropertyRow} from '../../entity-schema/definitions/container/container-property-definition.schema.js';
 import type {ProcessorDefinitionRow} from '../../entity-schema/definitions/common/processor-definition.schema.js';
 import type {ContainerTypeRow} from '../../entity-schema/definitions/container/container-definition.schema.js';
+import type {ModuleManagerDataRow} from '../../entity-schema/module-manager/module-manager-data.js';
 import type {ConfigurationRow} from '../../entity-schema/project-data/configuration.schema.js';
 import type {
   VcpmCkvRow,
@@ -190,6 +196,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       driverPropertyDefinitions,
       processorDefinitions,
       containerTypeDefinitions,
+      moduleManagerData,
+      bootUpModules,
       uiMetadataResult,
       subgraphPairLinksResult,
     ] = await Promise.all([
@@ -244,6 +252,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         'readContainerTypeDefinitions',
         this.readContainerTypeDefinitions(fileSystemId),
       ),
+      timed('readModuleManagerData', this.readModuleManagerData(fileSystemId)),
+      timed('readBootUpModules', this.readBootUpModules(fileSystemId)),
       timed('readUiMetadata', this.readUiMetadata(fileSystemId)),
       timed('readSubgraphPairLinks', this.readSubgraphPairLinks(fileSystemId)),
     ]);
@@ -270,6 +280,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       driverPropertyDefinitions,
       processorDefinitions,
       containerTypeDefinitions,
+      moduleManagerData,
+      bootUpModules,
       subgraphPairs: subgraphPairLinksResult,
       ...uiMetadataResult,
     };
@@ -504,15 +516,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
           controlLinks: [],
         });
       }
-      const portAIntentIds = new Set(
-        (cl.nodeAPort?.allocatedIntents ?? []).map(i => i.naturalId),
-      );
-      const portBIntentIds = new Set(
-        (cl.nodeBPort?.allocatedIntents ?? []).map(i => i.naturalId),
-      );
-      const intentIds = [...portAIntentIds].filter(id =>
-        portBIntentIds.has(id),
-      );
+      const intentIds = this.linkIntentIds(cl);
       mergedMap.get(key)!.controlLinks.push({
         peer1InstanceNaturalId: cl.peerNodeA!.spfModule!.naturalId,
         peer1PortNaturalId: cl.nodeAPort!.naturalId,
@@ -859,15 +863,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       const sgId = cl.sourceSubgraph!.naturalId;
       if (!map.has(sgId)) map.set(sgId, []);
 
-      const portAIntentIds = new Set(
-        (cl.nodeAPort?.allocatedIntents ?? []).map(i => i.naturalId),
-      );
-      const portBIntentIds = new Set(
-        (cl.nodeBPort?.allocatedIntents ?? []).map(i => i.naturalId),
-      );
-      const intentIds = [...portAIntentIds].filter(id =>
-        portBIntentIds.has(id),
-      );
+      const intentIds = this.linkIntentIds(cl);
 
       const entry = {
         peer1InstanceNaturalId: cl.peerNodeA!.spfModule!.naturalId,
@@ -888,6 +884,20 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       }
     }
     return map;
+  }
+
+  /**
+   * A link's intents are the intents allocated on both of its ports, in
+   * port A's allocation order (intent system id = upload/insert order).
+   */
+  private linkIntentIds(cl: ControlLinkRow): number[] {
+    const portBIntentIds = new Set(
+      (cl.nodeBPort?.allocatedIntents ?? []).map(i => i.naturalId),
+    );
+    const portAIntentIds = [...(cl.nodeAPort?.allocatedIntents ?? [])]
+      .sort((a, b) => a.systemId - b.systemId)
+      .map(i => i.naturalId);
+    return [...new Set(portAIntentIds)].filter(id => portBIntentIds.has(id));
   }
 
   private buildVoiceTagMap(
@@ -1019,6 +1029,39 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       chunks.map(chunk => buildQuery(chunk).getMany()),
     );
     return results.flat();
+  }
+
+  /**
+   * Filtered graph key natural ids per subsystem systemId, in source order.
+   * Upload assigns junction systemIds in the order the keys appear in the
+   * source `filteredGraphKeys`, so systemId order reproduces that order.
+   */
+  private async readSubsystemFilteredKeyIds(
+    subsystemRows: SubsystemRow[],
+  ): Promise<Map<number, number[]>> {
+    const rows = await this.queryInChunks<SubsystemFilteredKeyRow>(
+      subsystemRows.map(ss => ss.systemId),
+      chunk =>
+        this.dataSource
+          .getRepository<SubsystemFilteredKeyRow>(
+            ENTITY_NAMES.SubsystemFilteredKey,
+          )
+          .createQueryBuilder('sfk')
+          .innerJoinAndSelect('sfk.keyDefinition', 'sfkKey')
+          .where('sfk.subsystemsSystemId IN (:...ids)', {ids: chunk}),
+    );
+    const byRowOrder = rows.toSorted((a, b) => a.systemId - b.systemId);
+    const result = new Map<number, number[]>();
+    for (const row of byRowOrder) {
+      const keyNaturalId = requireJoined(
+        row.keyDefinition?.naturalId,
+        `subsystem ${row.subsystemsSystemId} filtered key`,
+      );
+      const list = result.get(row.subsystemsSystemId) ?? [];
+      list.push(keyNaturalId);
+      result.set(row.subsystemsSystemId, list);
+    }
+    return result;
   }
 
   private sortCkvEntries(entries: CkvRow[]): CkvRow[] {
@@ -1812,7 +1855,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .getRepository(ENTITY_NAMES.KeyDefinition)
         .createQueryBuilder('k')
         .where('k.fileSystemId = :fileSystemId', {fileSystemId})
-        .orderBy('k.naturalId', 'ASC')
+        .orderBy('k.systemId', 'ASC')
         .getMany() as Promise<KeyDefinitionRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.ValueDefinition)
@@ -1867,7 +1910,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .getRepository(ENTITY_NAMES.TagDefinition)
         .createQueryBuilder('td')
         .where('td.fileSystemId = :fileSystemId', {fileSystemId})
-        .orderBy('td.naturalId', 'ASC')
+        .orderBy('td.systemId', 'ASC')
         .getMany() as Promise<TagDefinitionRow[]>,
       this.fetchTagKeyLinks(fileSystemId),
     ]);
@@ -1914,15 +1957,16 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .createQueryBuilder('def')
         .leftJoinAndSelect('def.processor', 'pd')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
-        .orderBy('def.naturalId', 'ASC')
+        .orderBy('def.systemId', 'ASC')
         .getMany() as Promise<SpfModuleDefinitionRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.SpfModuleParameterDefinition)
         .createQueryBuilder('param')
         .innerJoin('param.spfModuleDefinition', 'def')
+        .leftJoinAndSelect('param.parameterAttributes', 'pattr')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
         .orderBy('param.spfModuleDefinitionSystemId', 'ASC')
-        .addOrderBy('param.naturalId', 'ASC')
+        .addOrderBy('param.systemId', 'ASC')
         .getMany() as Promise<SpfModuleParameterDefinitionRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.DataPortGroup)
@@ -1946,7 +1990,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .innerJoin('sp.moduleDefinition', 'def')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
         .orderBy('sp.moduleDefinitionSystemId', 'ASC')
-        .addOrderBy('sp.naturalId', 'ASC')
+        .addOrderBy('sp.systemId', 'ASC')
         .getMany() as Promise<StaticControlPortDefinitionRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.StaticIntentDefinition)
@@ -1955,7 +1999,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .innerJoin('sp.moduleDefinition', 'def')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
         .orderBy('si.staticControlPortDefinitionSystemId', 'ASC')
-        .addOrderBy('si.naturalId', 'ASC')
+        .addOrderBy('si.systemId', 'ASC')
         .getMany() as Promise<StaticIntentDefinitionRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.DynamicIntentDefinition)
@@ -1963,7 +2007,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .innerJoin('di.moduleDefinition', 'def')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
         .orderBy('di.moduleDefinitionSystemId', 'ASC')
-        .addOrderBy('di.naturalId', 'ASC')
+        .addOrderBy('di.systemId', 'ASC')
         .getMany() as Promise<DynamicIntentDefinitionRow[]>,
       this.dataSource
         .getRepository('ModuleDefinitionContainerTypeLink')
@@ -1972,6 +2016,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .innerJoin('link.moduleDefinition', 'def')
         .where('def.fileSystemId = :fileSystemId', {fileSystemId})
         .orderBy('link.moduleDefinitionSystemId', 'ASC')
+        .addOrderBy('link.systemId', 'ASC')
         .getMany() as Promise<ModuleDefinitionContainerTypeLinkRow[]>,
     ]);
 
@@ -1997,6 +2042,8 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       replacedBy: row.replacedBy ?? undefined,
       builtIn: row.builtIn === true ? true : undefined,
       isOffloadable: row.isOffloadable ?? undefined,
+      hasNeuralNetParam: row.hasNeuralNetParam ?? undefined,
+      majorModuleType: row.majorModuleType ?? undefined,
       searchKeys: row.modSearchKeys ?? undefined,
       stackSize: row.stackSize ?? undefined,
       params: paramsMap.get(row.systemId) ?? [],
@@ -2031,6 +2078,10 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         deprecated: row.deprecated ?? undefined,
         toolPolicies: row.toolPolicies ?? undefined,
         copySrcParamNaturalId: row.copySrcParamNaturalId ?? undefined,
+        flagAttributes: (row.parameterAttributes ?? []).map(a => ({
+          name: a.name,
+          value: a.value,
+        })),
       });
     }
     return map;
@@ -2230,43 +2281,54 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .andWhere('sp.propertyType = :propertyType', {
           propertyType: PROPERTY_TYPE.Spf,
         })
-        .orderBy('sp.naturalId', 'ASC')
         .getMany() as Promise<SubgraphPropertyRow[]>,
       this.dataSource
         .getRepository(ENTITY_NAMES.ContainerProperty)
         .createQueryBuilder('cp')
         .where('cp.fileSystemId = :fileSystemId', {fileSystemId})
-        .orderBy('cp.naturalId', 'ASC')
         .getMany() as Promise<ContainerPropertyRow[]>,
     ]);
 
-    const result: SpfPropertyDefinitionDownloadModel[] = [
+    // Upload gives subgraph and container properties one shared systemId sequence in
+    // AWSP source order, so merging both tables by systemId rebuilds that order.
+    const entries: {
+      systemId: number;
+      model: SpfPropertyDefinitionDownloadModel;
+    }[] = [
       ...subgraphRows.map(row => ({
-        propertyNaturalId: row.naturalId,
-        name: row.name,
-        description: row.description ?? undefined,
-        maxSize: row.maxSize ?? undefined,
-        elementsStructure: requireJoined(
-          row.elementsStructure,
-          `Subgraph property 0x${row.naturalId.toString(16)} elements`,
-        ),
-        categoryName: row.categoryName ?? 'SG_CFG',
-        isVoice: Boolean(row.isVoice),
+        systemId: row.systemId,
+        model: {
+          propertyNaturalId: row.naturalId,
+          name: row.name,
+          description: row.description ?? undefined,
+          maxSize: row.maxSize ?? undefined,
+          elementsStructure: requireJoined(
+            row.elementsStructure,
+            `Subgraph property 0x${row.naturalId.toString(16)} elements`,
+          ),
+          categoryName: row.categoryName ?? 'SG_CFG',
+          isVoice: Boolean(row.isVoice),
+        },
       })),
       ...containerRows.map(row => ({
-        propertyNaturalId: row.naturalId,
-        name: row.name,
-        description: row.description ?? undefined,
-        maxSize: row.maxSize ?? undefined,
-        elementsStructure: requireJoined(
-          row.elementsStructure,
-          `Container property 0x${row.naturalId.toString(16)} elements`,
-        ),
-        categoryName: 'CONTAINTER_CFG',
+        systemId: row.systemId,
+        model: {
+          propertyNaturalId: row.naturalId,
+          name: row.name,
+          description: row.description ?? undefined,
+          maxSize: row.maxSize ?? undefined,
+          elementsStructure: requireJoined(
+            row.elementsStructure,
+            `Container property 0x${row.naturalId.toString(16)} elements`,
+          ),
+          categoryName: 'CONTAINTER_CFG',
+        },
       })),
     ];
 
-    return result;
+    return entries
+      .toSorted((a, b) => a.systemId - b.systemId)
+      .map(entry => entry.model);
   }
 
   async readDriverPropertyDefinitions(
@@ -2343,6 +2405,64 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
     }));
   }
 
+  async readModuleManagerData(
+    fileSystemId: number,
+  ): Promise<ModuleManagerDownloadModel[]> {
+    const rows = (await this.dataSource
+      .getRepository(ENTITY_NAMES.ModuleManagerData)
+      .createQueryBuilder('mm')
+      .leftJoinAndSelect('mm.moduleDefinition', 'def')
+      .leftJoinAndSelect('def.processor', 'proc')
+      .where('mm.fileSystemId = :fileSystemId', {fileSystemId})
+      .orderBy('mm.systemId', 'ASC')
+      .getMany()) as ModuleManagerDataRow[];
+
+    return rows.map(row => {
+      const processor = row.moduleDefinition?.processor;
+      if (!row.moduleDefinition || !processor) {
+        throw new Error(
+          `Module manager data ${row.systemId} has no module definition or processor`,
+        );
+      }
+      return {
+        processorNaturalId: processor.naturalId,
+        moduleNaturalId: row.moduleDefinition.naturalId,
+        moduleType: row.moduleType,
+        interfaceType: row.interfaceType,
+        interfaceVersion: row.interfaceVersion,
+        fileName: row.fileName,
+        tag: row.tag,
+        errorCode: row.errorCode,
+      };
+    });
+  }
+
+  async readBootUpModules(
+    fileSystemId: number,
+  ): Promise<BootUpModuleDownloadModel[]> {
+    const rows = (await this.dataSource
+      .getRepository(ENTITY_NAMES.SpfModuleDefinition)
+      .createQueryBuilder('def')
+      .leftJoinAndSelect('def.processor', 'proc')
+      .where('def.fileSystemId = :fileSystemId', {fileSystemId})
+      .andWhere('def.isLoadedAtBootup = :bootUp', {bootUp: true})
+      .orderBy('proc.naturalId', 'ASC')
+      .addOrderBy('def.systemId', 'ASC')
+      .getMany()) as SpfModuleDefinitionRow[];
+
+    return rows.map(row => {
+      if (!row.processor) {
+        throw new Error(
+          `Boot-up module definition 0x${row.naturalId.toString(16)} has no processor`,
+        );
+      }
+      return {
+        processorNaturalId: row.processor.naturalId,
+        moduleNaturalId: row.naturalId,
+      };
+    });
+  }
+
   async readContainerTypeDefinitions(
     fileSystemId: number,
   ): Promise<ContainerTypeDefinitionDownloadModel[]> {
@@ -2359,7 +2479,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         },
       )
       .distinct(true)
-      .orderBy('ct.value', 'ASC')
+      .orderBy('ct.systemId', 'ASC')
       .getMany()) as ContainerTypeRow[];
 
     return rows.map(row => ({
@@ -2547,6 +2667,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
           moduleInstanceNaturalId: m.naturalId,
           naturalId: definitionNaturalId,
           uiPersistence: ckv.uiPersistence ?? null,
+          uiPersistencePayloadId: ckv.uiPersistencePayloadId ?? undefined,
           keyIds: values.map(v =>
             requireJoined(
               v.valueDef?.keys?.naturalId,
@@ -2601,6 +2722,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         .getMany()) as ChildNodeRow[];
     }
 
+    const filteredKeyIdsBySubsystem =
+      await this.readSubsystemFilteredKeyIds(subsystemRows);
+
     const childrenByParentId = new Map<number, ChildNodeRow[]>();
     for (const child of childNodeRows) {
       if (child.parentSystemId === null) continue;
@@ -2650,7 +2774,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
           ss.subsystemId,
         ),
         name: ss.name,
-        filteredKeyIds: [],
+        filteredKeyIds: filteredKeyIdsBySubsystem.get(ss.systemId) ?? [],
         children,
       };
     });

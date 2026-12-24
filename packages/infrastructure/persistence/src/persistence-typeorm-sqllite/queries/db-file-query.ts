@@ -30,6 +30,7 @@ interface ArcDbFileEnvelopeRow {
   awspVersionMinor: number | null;
   awspAcdbFilePath: string | null;
   awspEacFilePath: string | null;
+  acdbPersistentParamIds: string | null;
 }
 
 /**
@@ -106,6 +107,7 @@ export class DbFileQuery {
         'awspVersionMinor',
         'awspAcdbFilePath',
         'awspEacFilePath',
+        'acdbPersistentParamIds',
       ],
     })) as ArcDbFileEnvelopeRow | null;
 
@@ -126,6 +128,23 @@ export class DbFileQuery {
       },
       awspAcdbFilePath: required(file.awspAcdbFilePath, 'AWSP acdbFilePath'),
       awspEacFilePath: required(file.awspEacFilePath, 'AWSP eacFilePath'),
+      persistentParamIds: parsePersistentParamIds(
+        required(file.acdbPersistentParamIds, 'PPTC persistent parameter ids'),
+        fileSystemId,
+      ),
     };
   }
+}
+
+function parsePersistentParamIds(json: string, fileSystemId: number): number[] {
+  const value: unknown = JSON.parse(json);
+  if (
+    !Array.isArray(value) ||
+    !value.every(id => Number.isInteger(id) && id >= 0 && id <= 0xff_ff_ff_ff)
+  ) {
+    throw new Error(
+      `Save: file ${fileSystemId} has malformed persistent parameter ids: ${json}`,
+    );
+  }
+  return value as number[];
 }

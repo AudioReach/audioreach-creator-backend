@@ -5,8 +5,8 @@
 
 import type {MigrationInterface, QueryRunner} from 'typeorm';
 
-export class InitialCreate1796739729041 implements MigrationInterface {
-  name = 'InitialCreate1796739729041';
+export class InitialCreate1797704475282 implements MigrationInterface {
+  name = 'InitialCreate1797704475282';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
@@ -163,13 +163,13 @@ export class InitialCreate1796739729041 implements MigrationInterface {
       `CREATE UNIQUE INDEX "uq_dkv_values_dkv_value_definition" ON "dkv_values" ("dkv_system_id", "value_def_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL)`,
+      `CREATE TABLE "module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL, "error_code" integer NOT NULL)`,
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uq_module_manager_data_module_definition" ON "module_manager_data" ("module_definition_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
+      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "acdb_persistent_param_ids" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uk_files_project_filename" ON "files" ("project_system_id", "file_name") `,
@@ -253,7 +253,7 @@ export class InitialCreate1796739729041 implements MigrationInterface {
       `CREATE INDEX "idx_sls_dst_port_file" ON "subsystem_data_links" ("destination_port_system_id", "file_system_id") `,
     );
     await queryRunner.query(
-      `CREATE TABLE "ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob)`,
+      `CREATE TABLE "ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob, "ui_persistence_payload_id" varchar(64))`,
     );
     await queryRunner.query(
       `CREATE INDEX "idx_ckv_module_system_id" ON "ckv" ("spf_module_system_id") `,
@@ -896,10 +896,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
       `DROP INDEX "uq_module_manager_data_module_definition"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "temporary_module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL, CONSTRAINT "FK_23079924ee5fc577f8dc41a3f40" FOREIGN KEY ("module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_156ab77b7fb89e4e5a421beb01e" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL, "error_code" integer NOT NULL, CONSTRAINT "FK_23079924ee5fc577f8dc41a3f40" FOREIGN KEY ("module_definition_system_id") REFERENCES "spf_module_definitions" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_156ab77b7fb89e4e5a421beb01e" FOREIGN KEY ("file_system_id") REFERENCES "files" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_module_manager_data"("system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag") SELECT "system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag" FROM "module_manager_data"`,
+      `INSERT INTO "temporary_module_manager_data"("system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag", "error_code") SELECT "system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag", "error_code" FROM "module_manager_data"`,
     );
     await queryRunner.query(`DROP TABLE "module_manager_data"`);
     await queryRunner.query(
@@ -910,10 +910,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     );
     await queryRunner.query(`DROP INDEX "uk_files_project_filename"`);
     await queryRunner.query(
-      `CREATE TABLE "temporary_files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL, CONSTRAINT "FK_aac4841c3940d3251cc25b6c3be" FOREIGN KEY ("project_system_id") REFERENCES "projects" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "acdb_persistent_param_ids" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL, CONSTRAINT "FK_aac4841c3940d3251cc25b6c3be" FOREIGN KEY ("project_system_id") REFERENCES "projects" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "files"`,
+      `INSERT INTO "temporary_files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "acdb_persistent_param_ids", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "acdb_persistent_param_ids", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "files"`,
     );
     await queryRunner.query(`DROP TABLE "files"`);
     await queryRunner.query(`ALTER TABLE "temporary_files" RENAME TO "files"`);
@@ -1062,10 +1062,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     );
     await queryRunner.query(`DROP INDEX "idx_ckv_module_system_id"`);
     await queryRunner.query(
-      `CREATE TABLE "temporary_ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob, CONSTRAINT "FK_54454123d07e1f81369d5e16604" FOREIGN KEY ("spf_module_system_id") REFERENCES "spf_modules" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
+      `CREATE TABLE "temporary_ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob, "ui_persistence_payload_id" varchar(64), CONSTRAINT "FK_54454123d07e1f81369d5e16604" FOREIGN KEY ("spf_module_system_id") REFERENCES "spf_modules" ("system_id") ON DELETE CASCADE ON UPDATE NO ACTION)`,
     );
     await queryRunner.query(
-      `INSERT INTO "temporary_ckv"("system_id", "version", "spf_module_system_id", "ui_persistence") SELECT "system_id", "version", "spf_module_system_id", "ui_persistence" FROM "ckv"`,
+      `INSERT INTO "temporary_ckv"("system_id", "version", "spf_module_system_id", "ui_persistence", "ui_persistence_payload_id") SELECT "system_id", "version", "spf_module_system_id", "ui_persistence", "ui_persistence_payload_id" FROM "ckv"`,
     );
     await queryRunner.query(`DROP TABLE "ckv"`);
     await queryRunner.query(`ALTER TABLE "temporary_ckv" RENAME TO "ckv"`);
@@ -2168,10 +2168,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     await queryRunner.query(`DROP INDEX "idx_ckv_module_system_id"`);
     await queryRunner.query(`ALTER TABLE "ckv" RENAME TO "temporary_ckv"`);
     await queryRunner.query(
-      `CREATE TABLE "ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob)`,
+      `CREATE TABLE "ckv" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "spf_module_system_id" integer NOT NULL, "ui_persistence" blob, "ui_persistence_payload_id" varchar(64))`,
     );
     await queryRunner.query(
-      `INSERT INTO "ckv"("system_id", "version", "spf_module_system_id", "ui_persistence") SELECT "system_id", "version", "spf_module_system_id", "ui_persistence" FROM "temporary_ckv"`,
+      `INSERT INTO "ckv"("system_id", "version", "spf_module_system_id", "ui_persistence", "ui_persistence_payload_id") SELECT "system_id", "version", "spf_module_system_id", "ui_persistence", "ui_persistence_payload_id" FROM "temporary_ckv"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_ckv"`);
     await queryRunner.query(
@@ -2320,10 +2320,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
     await queryRunner.query(`DROP INDEX "uk_files_project_filename"`);
     await queryRunner.query(`ALTER TABLE "files" RENAME TO "temporary_files"`);
     await queryRunner.query(
-      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
+      `CREATE TABLE "files" ("system_id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "version" integer NOT NULL DEFAULT (1), "description" text NOT NULL, "metadata" text NOT NULL, "file_name" varchar(250) NOT NULL, "isTarget" integer NOT NULL, "last_reserved_id" integer NOT NULL DEFAULT (0), "open_status" varchar(30) NOT NULL DEFAULT ('LOADING'), "data_loss_issues" text, "header_version" integer NOT NULL DEFAULT (0), "acdb_version_major" integer NOT NULL DEFAULT (0), "acdb_version_minor" integer NOT NULL DEFAULT (0), "acdb_version_revision" integer NOT NULL DEFAULT (0), "acdb_version_cpl_info" integer NOT NULL DEFAULT (0), "codec_infos" text NOT NULL DEFAULT ('[]'), "modified_date" integer NOT NULL DEFAULT (0), "oem_info" text NOT NULL DEFAULT (''), "acdb_file_type" integer, "awsp_version_major" integer, "awsp_version_minor" integer, "awsp_acdb_file_path" text, "awsp_eac_file_path" text, "acdb_persistent_param_ids" text, "ui_switches_json" text, "ui_srs_metadata_json" text, "project_system_id" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `INSERT INTO "files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "temporary_files"`,
+      `INSERT INTO "files"("system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "acdb_persistent_param_ids", "ui_switches_json", "ui_srs_metadata_json", "project_system_id") SELECT "system_id", "version", "description", "metadata", "file_name", "isTarget", "last_reserved_id", "open_status", "data_loss_issues", "header_version", "acdb_version_major", "acdb_version_minor", "acdb_version_revision", "acdb_version_cpl_info", "codec_infos", "modified_date", "oem_info", "acdb_file_type", "awsp_version_major", "awsp_version_minor", "awsp_acdb_file_path", "awsp_eac_file_path", "acdb_persistent_param_ids", "ui_switches_json", "ui_srs_metadata_json", "project_system_id" FROM "temporary_files"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_files"`);
     await queryRunner.query(
@@ -2336,10 +2336,10 @@ export class InitialCreate1796739729041 implements MigrationInterface {
       `ALTER TABLE "module_manager_data" RENAME TO "temporary_module_manager_data"`,
     );
     await queryRunner.query(
-      `CREATE TABLE "module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL)`,
+      `CREATE TABLE "module_manager_data" ("system_id" integer PRIMARY KEY NOT NULL, "version" integer NOT NULL DEFAULT (1), "module_definition_system_id" integer NOT NULL, "file_system_id" integer NOT NULL, "module_type" integer NOT NULL, "interface_type" integer NOT NULL, "interface_version" integer NOT NULL, "file_name" varchar(255) NOT NULL, "tag" varchar(100) NOT NULL, "error_code" integer NOT NULL)`,
     );
     await queryRunner.query(
-      `INSERT INTO "module_manager_data"("system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag") SELECT "system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag" FROM "temporary_module_manager_data"`,
+      `INSERT INTO "module_manager_data"("system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag", "error_code") SELECT "system_id", "version", "module_definition_system_id", "file_system_id", "module_type", "interface_type", "interface_version", "file_name", "tag", "error_code" FROM "temporary_module_manager_data"`,
     );
     await queryRunner.query(`DROP TABLE "temporary_module_manager_data"`);
     await queryRunner.query(
