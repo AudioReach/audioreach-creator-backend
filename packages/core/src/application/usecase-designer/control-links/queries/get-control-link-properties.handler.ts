@@ -10,11 +10,19 @@ import type {ControlLinkPropertiesDto} from '../dto/control-link-properties-dto.
 import {RESULT_KIND} from '../../../shared/result/result.js';
 import {requireOne} from '../../../shared/result/require-one.js';
 import {CONFIGURATION_INCLUDES} from '../../../ports/persistence/query-services/configuration-includes.js';
+import {
+  HEAP_ID_DEFAULT,
+  HEAP_ID_LOW_POWER,
+} from '../../../../domain/entities/definitions/container/container-property-ids.js';
 
 const INTENTS_PROP_ID = 0x08_00_10_62;
 const HEAP_PROP_ID = 0x08_00_13_6f;
 const INTENTS_PROP_NAME = 'Intents Property';
 const HEAP_PROP_NAME = 'Heap Property';
+const SUPPORTED_HEAP_IDS = [
+  {name: 'Default', value: String(HEAP_ID_DEFAULT)},
+  {name: 'Low Power', value: String(HEAP_ID_LOW_POWER)},
+];
 
 type IntentItem = {naturalId: number; name: string};
 
@@ -88,6 +96,7 @@ export class GetControlLinkPropertiesHandler implements QueryHandler<
         propNaturalId: HEAP_PROP_ID,
         propName: HEAP_PROP_NAME,
         heapId: link.heapId,
+        supportedHeapIds: SUPPORTED_HEAP_IDS,
       },
     };
 

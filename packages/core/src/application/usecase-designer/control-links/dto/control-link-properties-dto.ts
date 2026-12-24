@@ -4,6 +4,7 @@
  */
 
 import {z} from 'zod';
+import {NameValuePairDtoSchema} from '../../../../shared/dto/element-data/name-value-pair-dto.js';
 export {PropertyDtoSchema} from '../../shared/dto/property.dto.js';
 export type {PropertyDto} from '../../shared/dto/property.dto.js';
 
@@ -42,6 +43,9 @@ export const ControlLinkPropertiesDtoSchema = z
         propNaturalId: z.number().int().describe('Property ID (0x0800136f)'),
         propName: z.string().describe('Property name'),
         heapId: z.number().int().describe('Current heap ID value'),
+        supportedHeapIds: z
+          .array(NameValuePairDtoSchema.omit({type: true}))
+          .describe('Heap IDs available for selection'),
       })
       .describe('Heap ID property'),
   })

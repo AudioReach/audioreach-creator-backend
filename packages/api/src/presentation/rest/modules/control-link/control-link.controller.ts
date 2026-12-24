@@ -226,7 +226,7 @@ export class ControlLinkController extends BaseController {
       {
         status: HttpStatus.OK,
         description: 'Success',
-        dto: [ControlLinkResponseDto],
+        dto: ControlLinkPropertiesResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
@@ -239,10 +239,12 @@ export class ControlLinkController extends BaseController {
     ],
   })
   async updateControlLinkProperties(
+    @Param('projectId', ParseIntPipe) projectId: number,
     @Param('controlLinkSystemId', ParseIntPipe) controlLinkSystemId: number,
     @Body() body: PatchControlLinkPropertiesRequest,
     @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<ControlLinkResponseDto[]>> {
+    @ClientId() clientId: string,
+  ): Promise<ApiResult<ControlLinkPropertiesResponseDto>> {
     const command = new PatchControlLinkPropertiesCommand(
       controlLinkSystemId,
       body.AllocatedIntents?.intents.map(i => ({
@@ -252,11 +254,16 @@ export class ControlLinkController extends BaseController {
       body.HeapId?.value,
     );
 
-    const modified = await this.commandBus.execute<ControlLinkDto[]>(
-      command,
-      session,
+    await this.commandBus.execute<ControlLinkDto[]>(command, session);
+
+    const properties = await this.queryBus.execute<ControlLinkPropertiesDto>(
+      new GetControlLinkPropertiesQuery(
+        controlLinkSystemId,
+        projectId,
+        clientId,
+      ),
     );
-    return toApiResult(Result.ok(modified));
+    return toApiResult(Result.ok(properties));
   }
 
   /**
