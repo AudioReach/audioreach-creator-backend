@@ -10,6 +10,7 @@ import type {
   TkvReadModel,
   TagReadModel,
   CkvParamReadModel,
+  ParamInfoReadModel,
   KeyValueDefQueryService,
   TagDefinitionQueryService,
   ConfigurationIncludes,
@@ -39,6 +40,8 @@ import type {
 } from '../../fetchers/tkv-overlay-fetcher.js';
 import type {SpfModuleOverlayFetcher} from '../../fetchers/spf-module-overlay-fetcher.js';
 import type {SpfModuleParameterDefinitionFetcher} from '../../fetchers/definitions/spf-module-definitions/spf-module-parameter-definition-fetcher.js';
+import type {CkvSupportedParameterFetcher} from '../../fetchers/ckv-supported-parameter-fetcher.js';
+import type {EditActionsQueryService} from '../edit-session/edit-actions-query-service.js';
 import type {SpfModuleParameterDefinitionBase} from '../../entity-schema/definitions/module/spf/spf-module-parameter-definition.schema.js';
 
 /**
@@ -71,6 +74,8 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
     paramFetcher: SpfModuleParameterDefinitionFetcher,
     private readonly keyValueDefSvc: KeyValueDefQueryService,
     private readonly tagDefinitionSvc: TagDefinitionQueryService,
+    private readonly ckvPolicyFetcher: CkvSupportedParameterFetcher,
+    private readonly editActionsSvc: EditActionsQueryService,
   ) {
     this.ckvFetcher = ckvFetcher;
     this.tkvFetcher = tkvFetcher;
@@ -111,13 +116,24 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
         sessionId,
       );
 
+      // Module CKV policy — the same list for every CKV (REQ-POL-GET-01).
+      const supportedParameters = await this.loadCkvPolicy(
+        spfModuleSystemId,
+        module.definitionSystemId,
+        sessionId,
+      );
+
       // Per CKV, resolve key-value pairs via KeyValueDefQueryService (FR-4).
       // Each CKV builds independently — failures captured per-item (FR-8 Rule 3).
       const itemErrors: (Issue | LegacyIssue)[] = [];
       const results = await Promise.all(
         overlaidRows.map(async row => {
           try {
-            const result = await this.buildCkvReadModel(row, fileSystemId);
+            const result = await this.buildCkvReadModel(
+              row,
+              fileSystemId,
+              supportedParameters,
+            );
             if (result.kind === RESULT_KIND.Fail) {
               itemErrors.push(...result.issues);
               return null;
@@ -151,6 +167,47 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
     }
   }
 
+  async getModuleCkvPolicy(
+    spfModuleSystemId: number,
+    fileSystemId: number,
+  ): Promise<Result<ParamInfoReadModel[]>> {
+    try {
+      const sessionId = await resolveActiveSessionId(
+        this.dataSource.manager,
+        fileSystemId,
+      );
+      const modules = await this.spfModuleFetcher.fetchMany(
+        fileSystemId,
+        sessionId,
+        {systemId: spfModuleSystemId},
+      );
+      const module = modules.at(0) ?? null;
+      if (module === null) {
+        return Result.fail({
+          code: ERROR_CODES.ENTITY_NOT_FOUND,
+          message: `SpfModule not found for systemId=${spfModuleSystemId}`,
+          severity: IssueSeverity.Error,
+        });
+      }
+      return Result.ok(
+        await this.loadCkvPolicy(
+          spfModuleSystemId,
+          module.definitionSystemId,
+          sessionId,
+        ),
+      );
+    } catch (error) {
+      return Result.fail({
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message:
+          error instanceof Error
+            ? error.message
+            : `Failed to load CKV policy for module ${spfModuleSystemId}`,
+        severity: IssueSeverity.Error,
+      });
+    }
+  }
+
   async getModuleCkvParams(
     ckvSystemId: number,
     fileSystemId: number,
@@ -163,7 +220,10 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
       );
 
       // Resolve the owning module so we can call the fetchers (aggregateId = moduleSystemId).
-      const moduleSystemId = await this.resolveCkvModuleSystemId(ckvSystemId);
+      const moduleSystemId = await this.resolveCkvModuleSystemId(
+        ckvSystemId,
+        sessionId,
+      );
       if (moduleSystemId === null) return Result.ok([]);
 
       // Step 1 — overlaid payload rows via fetcher (FR-3).
@@ -266,6 +326,12 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
         ),
       ]);
 
+      // Parameter definitions for the derived TKV policies (REQ-POL-GET-02).
+      const paramDefMap = await this.loadParamDefMap(
+        module.definitionSystemId,
+        sessionId,
+      );
+
       // Per tag map, build TKV read models.
       // Per-item failures captured without blocking the rest (FR-8 Rule 3).
       const itemErrors: (Issue | LegacyIssue)[] = [];
@@ -276,6 +342,8 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
           const tkvResult = await this.buildTagTkvReadModels(
             tagMap,
             fileSystemId,
+            sessionId,
+            paramDefMap,
           );
           const tkvs =
             tkvResult.kind === RESULT_KIND.Fail ? [] : tkvResult.data;
@@ -312,9 +380,27 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
 
   /**
    * Resolves the owning SpfModule system ID from a Ckv system ID.
-   * Returns null when the Ckv row does not exist in the baseline.
+   * Falls back to the session's Ckv edit actions (aggregateId =
+   * moduleSystemId) so CKVs created in the session resolve too
+   * (REQ-POL-GET-05). Returns null when the CKV is unknown.
    */
   private async resolveCkvModuleSystemId(
+    ckvSystemId: number,
+    sessionId: number | null,
+  ): Promise<number | null> {
+    const baseModuleId = await this.findBaseCkvModuleSystemId(ckvSystemId);
+    if (baseModuleId !== null || sessionId === null) return baseModuleId;
+    const actions = await this.editActionsSvc.getByTable(
+      sessionId,
+      ENTITY_NAMES.Ckv,
+    );
+    return (
+      actions.find(action => action.targetSystemId === ckvSystemId)
+        ?.aggregateId ?? null
+    );
+  }
+
+  private async findBaseCkvModuleSystemId(
     ckvSystemId: number,
   ): Promise<number | null> {
     const row = (await this.dataSource
@@ -326,11 +412,42 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
     return row?.spfModuleSystemId ?? null;
   }
 
+  /** Parameter definitions of a module definition, keyed by systemId. */
+  private async loadParamDefMap(
+    definitionSystemId: number,
+    sessionId: number | null,
+  ): Promise<Map<number, SpfModuleParameterDefinitionBase>> {
+    const defs = await this.paramFetcher.fetchMany(
+      [definitionSystemId],
+      sessionId,
+    );
+    return new Map(defs.map(d => [d.systemId, d]));
+  }
+
+  /** Overlaid CKV policy joined with definitions, sorted by naturalId. */
+  private async loadCkvPolicy(
+    spfModuleSystemId: number,
+    definitionSystemId: number,
+    sessionId: number | null,
+  ): Promise<ParamInfoReadModel[]> {
+    const rows = await this.ckvPolicyFetcher.fetchForModule(
+      spfModuleSystemId,
+      sessionId,
+    );
+    if (rows.length === 0) return [];
+    const defMap = await this.loadParamDefMap(definitionSystemId, sessionId);
+    return toParamInfos(
+      rows.map(r => r.parameterSystemId),
+      defMap,
+    );
+  }
+
   // ── Assembly methods ─────────────────────────────────────────────────────
 
   private async buildCkvReadModel(
     row: OverlaidCkv,
     fileSystemId: number,
+    supportedParameters: readonly ParamInfoReadModel[],
   ): Promise<Result<CkvReadModel>> {
     const valueDefIds = row.values.map(v => v.valueDefSystemId);
     const pairsResult = await this.resolveKeyValuePairs(
@@ -343,6 +460,7 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
     const model: CkvReadModel = {
       systemId: row.systemId,
       keyValuePairs: pairsResult.data,
+      supportedParameters,
     };
     const issues = pairsResult.issues;
     return issues && issues.length > 0
@@ -353,7 +471,17 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
   private async buildTkvReadModel(
     row: OverlaidTkv,
     fileSystemId: number,
+    sessionId: number | null,
+    paramDefMap: ReadonlyMap<number, SpfModuleParameterDefinitionBase>,
   ): Promise<Result<TkvReadModel>> {
+    const payloads = await this.tkvFetcher.fetchPayloads(
+      row.systemId,
+      sessionId,
+    );
+    const supportedParameters = toParamInfos(
+      payloads.map(p => p.parameterSystemId),
+      paramDefMap,
+    );
     const valueDefIds = row.values.map(v => v.valueDefSystemId);
     const pairsResult = await this.resolveKeyValuePairs(
       valueDefIds,
@@ -366,6 +494,7 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
       systemId: row.systemId,
       moduleTagIdMapSystemId: row.moduleTagIdMapSystemId,
       keyValuePairs: pairsResult.data,
+      supportedParameters,
     };
     const issues = pairsResult.issues;
     return issues && issues.length > 0
@@ -380,12 +509,19 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
   private async buildTagTkvReadModels(
     tagMap: OverlaidModuleTagIdMap,
     fileSystemId: number,
+    sessionId: number | null,
+    paramDefMap: ReadonlyMap<number, SpfModuleParameterDefinitionBase>,
   ): Promise<Result<TkvReadModel[]>> {
     const itemErrors: (Issue | LegacyIssue)[] = [];
     const results = await Promise.all(
       tagMap.tkvs.map(async tkv => {
         try {
-          const result = await this.buildTkvReadModel(tkv, fileSystemId);
+          const result = await this.buildTkvReadModel(
+            tkv,
+            fileSystemId,
+            sessionId,
+            paramDefMap,
+          );
           if (result.kind === RESULT_KIND.Fail) {
             itemErrors.push(...result.issues);
             return null;
@@ -465,4 +601,26 @@ export class DbSpfTuningConfigService implements SpfTuningConfigService {
         : {}),
     };
   }
+}
+
+/**
+ * Joins parameter ids with their definitions (unknown ids skipped, duplicates
+ * collapsed) and orders by naturalId ascending (REQ-POL-GET-06).
+ */
+function toParamInfos(
+  parameterSystemIds: readonly number[],
+  defMap: ReadonlyMap<number, SpfModuleParameterDefinitionBase>,
+): ParamInfoReadModel[] {
+  const result: ParamInfoReadModel[] = [];
+  for (const id of new Set(parameterSystemIds)) {
+    const def = defMap.get(id);
+    if (!def) continue;
+    result.push({
+      systemId: def.systemId,
+      naturalId: def.naturalId,
+      name: def.name ?? '',
+      description: def.description ?? undefined,
+    });
+  }
+  return result.sort((a, b) => a.naturalId - b.naturalId);
 }

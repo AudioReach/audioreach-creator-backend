@@ -40,6 +40,10 @@ function makeModuleRepo(
     removeControlPort: jest.fn(),
     createModule: jest.fn(),
     ckvExists: jest.fn(),
+    getCkvPolicy: jest.fn().mockResolvedValue([]),
+    addCkvPolicyParams: jest
+      .fn()
+      .mockImplementation(async (_m: unknown, ids: unknown) => ids),
     ...overrides,
   } as unknown as jest.Mocked<ModuleRepository>;
 }
@@ -163,25 +167,14 @@ describe('AddCkvsHandler', () => {
     );
   });
 
-  it('inherits parameter list from zero CKV when no non-zero CKV exists', async () => {
-    const zeroCkv = {
-      systemId: 50,
-      spfModuleSystemId: MODULE_ID,
-      valueDefinitionSystemIds: [],
-    };
-    const moduleRepo = makeModuleRepo({
-      getAllCkvsForModule: jest.fn().mockResolvedValue([zeroCkv]),
-      getCkvPayloadEntries: jest.fn().mockResolvedValue([200]),
-    });
-    const uow = makeUow(moduleRepo, makeDefRepo());
-    await new AddCkvsHandler(uow, makeIdGen()).handle(
-      new AddCkvsCommand(String(MODULE_ID), [{valueSystemIds: ['1', '2']}]),
+  const payloadIds = (moduleRepo: jest.Mocked<ModuleRepository>) =>
+    (moduleRepo.createCkv as jest.Mock).mock.calls.map(([kv]) =>
+      (
+        kv as {parameterPayloads: {paramDefintionSystemId: number}[]}
+      ).parameterPayloads.map(p => p.paramDefintionSystemId),
     );
-    expect(moduleRepo.getCkvPayloadEntries).toHaveBeenCalledWith(MODULE_ID, 50);
-    expect(moduleRepo.createCkv).toHaveBeenCalledTimes(1);
-  });
 
-  it('rejects an incomplete inherited parameter definition list', async () => {
+  it('seeds new CKVs from the CKV policy without changing it (REQ-POL-CKV-01)', async () => {
     const moduleRepo = makeModuleRepo({
       getAllCkvsForModule: jest.fn().mockResolvedValue([
         {
@@ -190,7 +183,51 @@ describe('AddCkvsHandler', () => {
           valueDefinitionSystemIds: [1],
         },
       ]),
-      getCkvPayloadEntries: jest.fn().mockResolvedValue([200, 201]),
+      getCkvPolicy: jest.fn().mockResolvedValue([200]),
+    });
+    const defRepo = makeDefRepo();
+    const uow = makeUow(moduleRepo, defRepo);
+
+    await new AddCkvsHandler(uow, makeIdGen()).handle(
+      new AddCkvsCommand(String(MODULE_ID), [
+        {valueSystemIds: ['2']},
+        {valueSystemIds: ['3']},
+      ]),
+    );
+
+    expect(defRepo.getParameterDefinitions).toHaveBeenCalledWith(DEF_ID, [200]);
+    expect(moduleRepo.addCkvPolicyParams).not.toHaveBeenCalled();
+    expect(payloadIds(moduleRepo)).toEqual([[200], [200]]);
+  });
+
+  it('stages every calibratable parameter as the policy when it is empty (REQ-POL-CKV-02)', async () => {
+    const moduleRepo = makeModuleRepo();
+    const elements = JSON.stringify([
+      {elementType: 'ConfigElement', dataType: 'Int16', defaultValue: '0'},
+    ]);
+    const defRepo = makeDefRepo({
+      getParameterDefinitions: jest.fn().mockResolvedValue([
+        {systemId: 200, toolPolicy: 'CALIBRATION', elementsStructure: elements},
+        {systemId: 201, toolPolicy: 'RTC', elementsStructure: elements},
+        {systemId: 202, toolPolicy: 'CALIBRATION', elementsStructure: elements},
+      ]),
+    } as Partial<ModuleDefinitionRepository>);
+    const uow = makeUow(moduleRepo, defRepo);
+
+    await new AddCkvsHandler(uow, makeIdGen()).handle(
+      new AddCkvsCommand(String(MODULE_ID), [{valueSystemIds: ['1']}]),
+    );
+
+    expect(moduleRepo.addCkvPolicyParams).toHaveBeenCalledWith(
+      MODULE_ID,
+      [200, 202],
+    );
+    expect(payloadIds(moduleRepo)).toEqual([[200, 202]]);
+  });
+
+  it('rejects a CKV policy whose parameter definitions are missing', async () => {
+    const moduleRepo = makeModuleRepo({
+      getCkvPolicy: jest.fn().mockResolvedValue([200, 201]),
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
 
@@ -199,7 +236,7 @@ describe('AddCkvsHandler', () => {
         new AddCkvsCommand(String(MODULE_ID), [{valueSystemIds: ['2']}]),
       ),
     ).rejects.toThrow(
-      'Parameter definitions missing for inherited CKV payloads: 201',
+      `Parameter definitions missing for CKV policy of module ${MODULE_ID}: 201`,
     );
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
   });

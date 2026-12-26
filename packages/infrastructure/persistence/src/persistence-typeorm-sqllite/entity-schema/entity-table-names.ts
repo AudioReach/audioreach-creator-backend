@@ -49,6 +49,7 @@ export const ENTITY_NAMES = {
   Ckv: 'Ckv',
   CkvParameterPayload: 'CkvParameterPayload',
   CkvValues: 'CkvValues',
+  CkvSupportedParameter: 'CkvSupportedParameter',
   Tkv: 'Tkv',
   TkvParameterPayload: 'TkvParameterPayload',
   TkvValues: 'TkvValues',

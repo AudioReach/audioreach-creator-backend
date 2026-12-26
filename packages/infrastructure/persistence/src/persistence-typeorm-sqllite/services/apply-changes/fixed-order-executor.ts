@@ -242,6 +242,13 @@ async function executeRuntimeAndDataDeletes(
   await executeTableActions(
     manager,
     actions,
+    ENTITY_NAMES.CkvSupportedParameter,
+    CHANGE_OPERATION.Delete,
+    records,
+  );
+  await executeTableActions(
+    manager,
+    actions,
     ENTITY_NAMES.Ckv,
     CHANGE_OPERATION.Delete,
     records,
@@ -945,6 +952,7 @@ const SPF_RUNTIME_TABLES = [
   ENTITY_NAMES.Ckv,
   ENTITY_NAMES.CkvParameterPayload,
   ENTITY_NAMES.CkvValues,
+  ENTITY_NAMES.CkvSupportedParameter,
   ENTITY_NAMES.Tkv,
   ENTITY_NAMES.TkvParameterPayload,
   ENTITY_NAMES.TkvValues,

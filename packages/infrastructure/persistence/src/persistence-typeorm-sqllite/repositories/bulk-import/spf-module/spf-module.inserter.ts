@@ -56,9 +56,13 @@ import type {
 import type {
   CkvRow,
   CkvParameterPayloadRow,
+  CkvSupportedParameterRow,
   CkvValuesRow,
 } from '../../../entity-schema/usecase-data/module/spf-module-calibration-data.schema.js';
-import {CkvValuesSchema} from '../../../entity-schema/usecase-data/module/spf-module-calibration-data.schema.js';
+import {
+  CkvSupportedParameterSchema,
+  CkvValuesSchema,
+} from '../../../entity-schema/usecase-data/module/spf-module-calibration-data.schema.js';
 
 type CkvParameterPayloadInsertRow = InsertRow<CkvParameterPayloadRow> & {
   readonly ckvSystemId: number;
@@ -113,9 +117,11 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       m => !spfModulesStep.failedEntityIds.has(m.systemId),
     );
 
-    const [tagIdMapsStep, ckvStep] = await Promise.all([
+    // Policy rows reference only spf_modules, so they do not wait for CKVs.
+    const [tagIdMapsStep, ckvStep, ckvPolicyStep] = await Promise.all([
       this.insertModuleTagIdMaps(activeSpfModules),
       this.insertCkvs(activeSpfModules),
+      this.insertCkvSupportedParameters(activeSpfModules),
     ]);
 
     const [tkvStep, ckvParamStep] = await Promise.all([
@@ -140,6 +146,7 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
       ...intentsStep.rawFailures,
       ...tagIdMapsStep.rawFailures,
       ...ckvStep.rawFailures,
+      ...ckvPolicyStep.rawFailures,
       ...tkvStep.rawFailures,
       ...ckvParamStep.rawFailures,
       ...tkvParamStep.rawFailures,
@@ -790,6 +797,65 @@ export class SpfModuleInserter implements BulkInserter<SpfModule> {
     }
 
     return {rawFailures, failedEntityIds};
+  }
+
+  // ─── CKV Policy ──────────────────────────────────────────────────────────────
+
+  /**
+   * Inserts the CKV policy (ckv_supported_parameter rows) of each module
+   * (REQ-POL-UP-04). Rows depend only on the spf_modules row, so modules whose
+   * row failed are already excluded by the caller. A failed row is reported
+   * against its module; the module's other data stays.
+   */
+  private async insertCkvSupportedParameters(
+    modules: SpfModule[],
+  ): Promise<StepResult> {
+    const entries = modules.flatMap(m =>
+      m.ckvSupportedParameterSystemIds.map(parameterSystemId => ({
+        module: m,
+        parameterSystemId,
+      })),
+    );
+    if (entries.length === 0) return emptyStepResult();
+
+    const fileId = modules[0].fileSystemId;
+    const rows: CkvSupportedParameterRow[] = [];
+    for (const entry of entries) {
+      rows.push({
+        systemId: await this.idGeneration.getNextId(fileId),
+        spfModuleSystemId: entry.module.systemId,
+        parameterSystemId: entry.parameterSystemId,
+      });
+    }
+
+    const {failedRows} = await BatchInserterWithoutRetry.insert(
+      this.manager,
+      CkvSupportedParameterSchema,
+      rows,
+    );
+    if (failedRows.length === 0) return emptyStepResult();
+
+    // Retry each uninserted row alone to keep valid rows and capture the error.
+    const rawFailures: RawFailure[] = [];
+    const failedRowIds = new Set<number>();
+    for (const row of failedRows) {
+      try {
+        await insertWithoutEntityUpdate(
+          this.manager,
+          CkvSupportedParameterSchema,
+          row,
+        );
+      } catch (error) {
+        rawFailures.push({
+          systemId: row.spfModuleSystemId,
+          entityLabel: 'CKV Supported Parameter',
+          failedRowJson: JSON.stringify(row),
+          dbError: error instanceof Error ? error.message : String(error),
+        });
+        failedRowIds.add(row.systemId);
+      }
+    }
+    return {rawFailures, failedEntityIds: failedRowIds};
   }
 
   // ─── CKV Parameter ───────────────────────────────────────────────────────────

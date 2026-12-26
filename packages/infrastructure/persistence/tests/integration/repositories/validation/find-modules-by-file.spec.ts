@@ -226,3 +226,100 @@ describe('TypeOrmValidationQueryRepository.findModulesByFile', () => {
     );
   });
 });
+
+const PARAM_1 = 7001;
+const PARAM_2 = 7002;
+
+async function seedParamDefs(ds: DataSource) {
+  for (const [id, naturalId] of [
+    [PARAM_1, 1],
+    [PARAM_2, 2],
+  ]) {
+    await ds.query(
+      `INSERT INTO spf_module_parameter_definitions (system_id, param_id, name, max_size, pid_type, is_persistent, elements_structure, is_read_only, spf_module_definition_system_id) VALUES (?, ?, 'p', 64, 'TYPE_A', 1, '[]', 0, ?)`,
+      [id, naturalId, DEF_ID],
+    );
+  }
+}
+
+async function seedPayload(
+  ds: DataSource,
+  systemId: number,
+  ckvSystemId: number,
+  parameterSystemId: number,
+) {
+  await ds.query(
+    `INSERT INTO ckv_parameter_payload (system_id, parameter_system_id, ckv_system_id, payload) VALUES (?, ?, ?, ?)`,
+    [systemId, parameterSystemId, ckvSystemId, Buffer.alloc(0)],
+  );
+}
+
+describe('TypeOrmValidationQueryRepository — CKV policy reads (REQ-POL-VAL-02)', () => {
+  let ds: DataSource;
+  let repo: TypeOrmValidationQueryRepository;
+
+  beforeAll(async () => {
+    await setupIntegrationTest();
+    ds = getTestDataSource();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationTest();
+  });
+
+  beforeEach(async () => {
+    await setupEachTest();
+    repo = new TypeOrmValidationQueryRepository(ds);
+    await seedProjectAndFile(ds);
+    await seedSharedDefs(ds);
+    await seedParamDefs(ds);
+    await seedModule(ds, MOD_A_ID, 1, 'mod-a');
+    await seedModule(ds, MOD_B_ID, 2, 'mod-b');
+  });
+
+  it('findModulesByFile sets each module policy from ckv_supported_parameter', async () => {
+    await ds.query(
+      `INSERT INTO ckv_supported_parameter (system_id, spf_module_system_id, parameter_system_id) VALUES (9101, ?, ?), (9102, ?, ?)`,
+      [MOD_A_ID, PARAM_2, MOD_A_ID, PARAM_1],
+    );
+
+    const result = await repo.findModulesByFile(FILE_ID);
+    const modA = result.find(m => m.systemId === MOD_A_ID)!;
+    const modB = result.find(m => m.systemId === MOD_B_ID)!;
+    expect([...modA.ckvSupportedParameterSystemIds].sort()).toEqual([
+      PARAM_1,
+      PARAM_2,
+    ]);
+    expect(modB.ckvSupportedParameterSystemIds).toHaveLength(0);
+  });
+
+  it('findCkvParameterSystemIdsByFile groups payload parameter ids by CKV', async () => {
+    await ds.query(
+      `INSERT INTO ckv (system_id, spf_module_system_id) VALUES (?, ?), (?, ?), (?, ?)`,
+      [CKV_A_ID, MOD_A_ID, CKV_B_ID, MOD_B_ID, CKV_C_ZERO_ID, MOD_A_ID],
+    );
+    await seedPayload(ds, 9201, CKV_A_ID, PARAM_1);
+    await seedPayload(ds, 9202, CKV_A_ID, PARAM_2);
+    await seedPayload(ds, 9203, CKV_B_ID, PARAM_2);
+
+    const result = await repo.findCkvParameterSystemIdsByFile(FILE_ID);
+    expect([...(result.get(CKV_A_ID) ?? [])].sort()).toEqual([
+      PARAM_1,
+      PARAM_2,
+    ]);
+    expect(result.get(CKV_B_ID)).toEqual([PARAM_2]);
+    // A CKV with no payloads has no entry; the rule treats it as [].
+    expect(result.has(CKV_C_ZERO_ID)).toBe(false);
+  });
+
+  it('findCkvParameterSystemIdsByFile ignores CKVs of other files', async () => {
+    await ds.query(
+      `INSERT INTO ckv (system_id, spf_module_system_id) VALUES (?, ?)`,
+      [CKV_A_ID, MOD_A_ID],
+    );
+    await seedPayload(ds, 9201, CKV_A_ID, PARAM_1);
+
+    const result = await repo.findCkvParameterSystemIdsByFile(FILE_ID + 1);
+    expect(result.size).toBe(0);
+  });
+});

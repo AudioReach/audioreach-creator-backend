@@ -26,7 +26,18 @@ import type {PropertyDefinition} from '../../../../../domain/entities/definition
  * this repository entirely — entities are already in memory after parsing.
  */
 export interface ValidationQueryRepository {
+  /**
+   * All SPF modules in the file with their CKVs (no payloads) and their
+   * CKV policy (`ckvSupportedParameterSystemIds`).
+   */
   findModulesByFile(fileSystemId: number): Promise<SpfModule[]>;
+  /**
+   * CKV systemId → parameter definition systemIds the CKV has a payload for,
+   * for every CKV in the file. Payload bytes are not loaded.
+   */
+  findCkvParameterSystemIdsByFile(
+    fileSystemId: number,
+  ): Promise<Map<number, number[]>>;
   findUsecasesByFile(fileSystemId: number): Promise<UseCase[]>;
   findSubgraphsByFile(fileSystemId: number): Promise<Subgraph[]>;
   findDataLinksByFile(fileSystemId: number): Promise<DataLink[]>;

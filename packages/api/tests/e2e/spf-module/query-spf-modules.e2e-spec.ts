@@ -319,7 +319,7 @@ describe('SPF Module Query E2E (GET /arc-api/v1/projects/{projectId}/spf-modules
 
         for (const param of ckv.supportedParameters) {
           expect(typeof param.naturalId).toBe('number');
-          expect(typeof param.paramSystemId).toBe('string');
+          expect(typeof param.systemId).toBe('string');
           expect(typeof param.name).toBe('string');
         }
       }

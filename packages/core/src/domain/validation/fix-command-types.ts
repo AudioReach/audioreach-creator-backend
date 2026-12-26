@@ -14,6 +14,11 @@
 export const FIX_COMMAND_TYPE = {
   /** Removes CKV entries from one module; offered by ARC-MOD-005. */
   RemoveCkvs: 'RemoveCkvsCommand',
+  /**
+   * Adds CKV-policy parameters to every CKV of one module that lacks them;
+   * offered by ARC-MOD-006.
+   */
+  AddCkvParameters: 'AddCkvParametersCommand',
 } as const;
 
 /** One fix command type. */

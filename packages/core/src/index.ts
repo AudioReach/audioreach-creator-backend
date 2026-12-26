@@ -395,6 +395,12 @@ export * from './domain/entities/definitions/common/types/element-type.js';
 export * from './application/usecase-designer/spf-module/get-cal-data/ckv-calibration-read-model.js';
 export * from './application/usecase-designer/spf-module/get-cal-data/get-ckv-cal-data.query.js';
 export * from './application/usecase-designer/spf-module/get-cal-data/get-ckv-cal-data.handler.js';
+export * from './application/usecase-designer/spf-module/get-ckv-parameters/get-ckv-parameters.query.js';
+export * from './application/usecase-designer/spf-module/get-ckv-parameters/get-ckv-parameters.handler.js';
+export * from './application/usecase-designer/spf-module/get-ckv-parameters/get-ckv-parameters.dto.js';
+export * from './application/usecase-designer/spf-module/get-tkv-parameters/get-tkv-parameters.query.js';
+export * from './application/usecase-designer/spf-module/get-tkv-parameters/get-tkv-parameters.handler.js';
+export * from './application/usecase-designer/spf-module/get-tkv-parameters/get-tkv-parameters.dto.js';
 export {CkvCalDataDtoSchema} from './application/usecase-designer/spf-module/get-cal-data/ckv-cal-data-dto.js';
 export type {CkvCalDataDto} from './application/usecase-designer/spf-module/get-cal-data/ckv-cal-data-dto.js';
 export {TkvCalDataDtoSchema} from './application/usecase-designer/spf-module/get-tag-data/tkv-cal-data-dto.js';
@@ -680,6 +686,7 @@ export * from './domain/entities/usecase-data/links/data-link.js';
 export * from './domain/entities/usecase-data/links/subsystem-control-link.js';
 export * from './domain/entities/usecase-data/links/subsystem-data-link.js';
 export * from './domain/entities/usecase-data/module/spf-module.js';
+export * from './domain/entities/usecase-data/module/ckv-policy.js';
 export * from './domain/entities/usecase-data/subsystem/subsystem.js';
 export * from './domain/entities/driver-module-data/driver-module.js';
 export * from './domain/entities/usecase-data/module/entities/spf-module-tag-data.js';
@@ -829,3 +836,8 @@ export * from './application/usecase-designer/use-case-creator/delete-stale-manu
 export * from './application/usecase-designer/use-case-creator/resolve-same-gkv-collision/resolve-same-gkv-collision.command.js';
 export {computeOrphanSubsystemSystemIds} from './application/usecase-designer/use-case-creator/shared/compute-orphan-subsystems.js';
 export type {SubsystemParent} from './application/usecase-designer/use-case-creator/shared/compute-orphan-subsystems.js';
+export {
+  CkvParamsCommonRule,
+  buildCkvParamsNotCommonFact,
+} from './domain/validation/rules/module/ckv-params-common.rule.js';
+export type {CkvParamsNotCommonInput} from './domain/validation/rules/module/ckv-params-common.rule.js';

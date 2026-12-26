@@ -92,6 +92,13 @@ export interface ModuleValidationContext extends BaseValidationContext {
    */
   modulesBySystemId: ReadonlyMap<number, SpfModule>;
   /**
+   * Lookup: CKV systemId → the parameter definition systemIds the CKV has a
+   * payload for. Loaded without the payload bytes on the DB path; derived
+   * from `KvData.parameterPayloads` on the in-memory path.
+   * Empty unless `SpfModule` is in the rule's requiredEntityTypes.
+   */
+  ckvParameterSystemIds: ReadonlyMap<number, readonly number[]>;
+  /**
    * Lookup: module systemId → usecases that contain the module (through its subgraph).
    * Use to fill `impactedUsecases` on an issue.
    * Empty unless both `SpfModule` and `UseCase` are in the rule's requiredEntityTypes.

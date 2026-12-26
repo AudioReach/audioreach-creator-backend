@@ -20,10 +20,25 @@ const PARAM_ID = 200;
 const CKV_ID = 100;
 const PAYLOAD_ID = 999;
 
+/** Stateful CKV policy mock: removals are visible to later getCkvPolicy. */
+function policyMocks(initial: number[]) {
+  const policy = new Set(initial);
+  return {
+    getCkvPolicy: jest.fn().mockImplementation(async () => [...policy]),
+    removeCkvPolicyParams: jest
+      .fn()
+      .mockImplementation(async (_m: unknown, ids: unknown) =>
+        (ids as number[]).filter(id => policy.delete(id)),
+      ),
+  };
+}
+
 function makeModuleRepo(
   overrides: Partial<ModuleRepository> = {},
+  policy: number[] = [PARAM_ID],
 ): jest.Mocked<ModuleRepository> {
   return {
+    ...policyMocks(policy),
     findModuleById: jest.fn().mockResolvedValue({
       systemId: MODULE_ID,
       definitionSystemId: DEF_ID,
@@ -130,20 +145,26 @@ describe('RemoveCkvParametersHandler', () => {
     );
   });
 
-  it('removes CKV when last parameter is removed and creates zero CKV', async () => {
+  it('removes the CKV and creates no zero CKV when the last policy parameter is removed (REQ-POL-CKV-07)', async () => {
     const moduleRepo = makeModuleRepo();
     const uow = makeUow(moduleRepo, makeDefRepo());
-    await new RemoveCkvParametersHandler(uow, makeIdGen()).handle(
+    const result = await new RemoveCkvParametersHandler(
+      uow,
+      makeIdGen(),
+    ).handle(
       new RemoveCkvParametersCommand(String(MODULE_ID), [String(PARAM_ID)]),
     );
     expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(CKV_ID, MODULE_ID);
-    expect(moduleRepo.createCkv).toHaveBeenCalledTimes(1);
+    expect(moduleRepo.createCkv).not.toHaveBeenCalled();
+    expect(result.data.removedCkvSystemIds).toEqual([CKV_ID]);
+    expect(result.data.affectedCkvSystemIds).toEqual([]);
   });
 
   it('does not remove an already-empty CKV when no requested parameter exists', async () => {
-    const moduleRepo = makeModuleRepo({
-      getCkvPayloadsForParameters: jest.fn().mockResolvedValue([]),
-    });
+    const moduleRepo = makeModuleRepo(
+      {getCkvPayloadsForParameters: jest.fn().mockResolvedValue([])},
+      [],
+    );
     const uow = makeUow(moduleRepo, makeDefRepo());
 
     const result = await new RemoveCkvParametersHandler(
@@ -156,5 +177,121 @@ describe('RemoveCkvParametersHandler', () => {
     expect(moduleRepo.deleteCkv).not.toHaveBeenCalled();
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
     expect(result.data.removedCkvSystemIds).toEqual([]);
+  });
+
+  const ZERO_CKV_ID = 90;
+  const OTHER_PARAM_ID = 201;
+  const zeroAndKeyed = [
+    {
+      systemId: ZERO_CKV_ID,
+      spfModuleSystemId: MODULE_ID,
+      valueDefinitionSystemIds: [],
+    },
+    {
+      systemId: CKV_ID,
+      spfModuleSystemId: MODULE_ID,
+      valueDefinitionSystemIds: [1],
+    },
+  ];
+
+  it('removes the param from the policy and from every CKV, zero CKV included (REQ-POL-CKV-06)', async () => {
+    const moduleRepo = makeModuleRepo(
+      {
+        getAllCkvsForModule: jest.fn().mockResolvedValue(zeroAndKeyed),
+        getCkvPayloadsForParameters: jest.fn().mockResolvedValue([
+          {ckvSystemId: ZERO_CKV_ID, parameterSystemId: PARAM_ID},
+          {ckvSystemId: CKV_ID, parameterSystemId: PARAM_ID},
+        ]),
+        getCkvPayloadCountByCkvs: jest.fn().mockResolvedValue(
+          new Map([
+            [ZERO_CKV_ID, 1],
+            [CKV_ID, 1],
+          ]),
+        ),
+      },
+      [PARAM_ID, OTHER_PARAM_ID],
+    );
+    const uow = makeUow(moduleRepo, makeDefRepo());
+    const result = await new RemoveCkvParametersHandler(
+      uow,
+      makeIdGen(),
+    ).handle(
+      new RemoveCkvParametersCommand(String(MODULE_ID), [String(PARAM_ID)]),
+    );
+
+    expect(moduleRepo.removeCkvPolicyParams).toHaveBeenCalledWith(MODULE_ID, [
+      PARAM_ID,
+    ]);
+    expect(
+      (moduleRepo.deleteParameterFromCkv as jest.Mock).mock.calls.map(
+        c => c[1],
+      ),
+    ).toEqual([ZERO_CKV_ID, CKV_ID]);
+    expect(moduleRepo.deleteCkv).not.toHaveBeenCalled();
+    expect(result.data).toEqual(
+      expect.objectContaining({
+        removedParameterSystemIds: [PARAM_ID],
+        removedCkvSystemIds: [],
+        affectedCkvSystemIds: [ZERO_CKV_ID, CKV_ID],
+      }),
+    );
+  });
+
+  it('deletes every CKV, zero CKV included, when the policy becomes empty (REQ-POL-CKV-07)', async () => {
+    const moduleRepo = makeModuleRepo({
+      getAllCkvsForModule: jest.fn().mockResolvedValue(zeroAndKeyed),
+      getCkvPayloadsForParameters: jest.fn().mockResolvedValue([
+        {ckvSystemId: ZERO_CKV_ID, parameterSystemId: PARAM_ID},
+        {ckvSystemId: CKV_ID, parameterSystemId: PARAM_ID},
+      ]),
+    });
+    const uow = makeUow(moduleRepo, makeDefRepo());
+    const result = await new RemoveCkvParametersHandler(
+      uow,
+      makeIdGen(),
+    ).handle(
+      new RemoveCkvParametersCommand(String(MODULE_ID), [String(PARAM_ID)]),
+    );
+
+    expect(moduleRepo.deleteCkv).toHaveBeenCalledTimes(2);
+    expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(ZERO_CKV_ID, MODULE_ID);
+    expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(CKV_ID, MODULE_ID);
+    expect(moduleRepo.createCkv).not.toHaveBeenCalled();
+    expect(result.data.removedCkvSystemIds).toEqual([ZERO_CKV_ID, CKV_ID]);
+    expect(result.data.affectedCkvSystemIds).toEqual([]);
+  });
+
+  it('collapses a keyed CKV emptied by drift and restores the zero CKV from the remaining policy', async () => {
+    // CKV_ID carries only PARAM_ID although the policy also holds OTHER_PARAM_ID.
+    const moduleRepo = makeModuleRepo({}, [PARAM_ID, OTHER_PARAM_ID]);
+    const defRepo = makeDefRepo();
+    defRepo.getParameterDefinitions.mockResolvedValue([
+      {
+        systemId: OTHER_PARAM_ID,
+        toolPolicy: 'CALIBRATION',
+        elementsStructure: JSON.stringify([
+          {elementType: 'ConfigElement', dataType: 'Int16', defaultValue: '0'},
+        ]),
+      },
+    ] as never);
+    const uow = makeUow(moduleRepo, defRepo);
+    const result = await new RemoveCkvParametersHandler(
+      uow,
+      makeIdGen(),
+    ).handle(
+      new RemoveCkvParametersCommand(String(MODULE_ID), [String(PARAM_ID)]),
+    );
+
+    expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(CKV_ID, MODULE_ID);
+    expect(defRepo.getParameterDefinitions).toHaveBeenCalledWith(DEF_ID, [
+      OTHER_PARAM_ID,
+    ]);
+    const [kvData] = (moduleRepo.createCkv as jest.Mock).mock.calls[0] as [
+      {parameterPayloads: {paramDefintionSystemId: number}[]},
+    ];
+    expect(kvData.parameterPayloads.map(p => p.paramDefintionSystemId)).toEqual(
+      [OTHER_PARAM_ID],
+    );
+    expect(result.data.removedCkvSystemIds).toEqual([CKV_ID]);
   });
 });
