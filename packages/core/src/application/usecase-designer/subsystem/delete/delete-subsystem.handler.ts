@@ -5,75 +5,42 @@
 
 import type {CommandHandler} from '../../../orchestration/cqrs/commands/command-handler.js';
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
-import {
-  DomainRuleViolationException,
-  ResourceNotFoundException,
-} from '../../../shared/exceptions/index.js';
-import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import {IssueFactory} from '../../../../shared/issues/factories.js';
 import type {DeleteSubsystemCommand} from './delete-subsystem.command.js';
+import {
+  SubsystemDeletionService,
+  type DeletedSubsystemSnapshot,
+} from './subsystem-deletion.service.js';
 
 export type DeleteSubsystemResult = {
   groupId: string;
-  deletedSubsystemSnapshot: {
-    systemId: number;
-    naturalId: number;
-    name: string;
-    parentSystemId: number | null;
-  };
+  deletedSubsystemSnapshot: DeletedSubsystemSnapshot;
 };
 
 export class DeleteSubsystemHandler implements CommandHandler<
   DeleteSubsystemCommand,
   DeleteSubsystemResult
 > {
-  constructor(private readonly uow: UnitOfWork) {}
+  private readonly deletionService: SubsystemDeletionService;
+
+  constructor(private readonly uow: UnitOfWork) {
+    this.deletionService = new SubsystemDeletionService(uow);
+  }
 
   async handle(
     command: DeleteSubsystemCommand,
   ): Promise<DeleteSubsystemResult> {
     await this.uow.startTransaction();
     try {
-      const subsystems = await this.uow
-        .getSubsystemRepository()
-        .getSubsystems(command.fileSystemId);
-      const subsystem = subsystems.find(
-        item => item.systemId === command.subsystemSystemId,
-      );
-      if (!subsystem) {
-        throw new ResourceNotFoundException(
-          `Subsystem ${command.subsystemSystemId} not found.`,
-          [
-            IssueFactory.notFound(
-              ENTITY_TYPE.Subsystem,
-              command.subsystemSystemId,
-            ),
-          ],
+      const deletedSubsystemSnapshot =
+        await this.deletionService.deleteEmptySubsystem(
+          command.subsystemSystemId,
+          command.fileSystemId,
         );
-      }
-
-      const hasChildren =
-        subsystem.moduleSystemIds.length > 0 ||
-        subsystem.subsystemSystemIds.length > 0;
-      if (hasChildren) {
-        throw new DomainRuleViolationException([
-          IssueFactory.subsystemNotEmpty(command.subsystemSystemId),
-        ]);
-      }
-
-      await this.uow
-        .getSubsystemRepository()
-        .deleteSubsystem(command.subsystemSystemId);
       await this.uow.commit();
 
       return {
         groupId: this.uow.getWriteContext().groupId,
-        deletedSubsystemSnapshot: {
-          systemId: subsystem.systemId,
-          naturalId: subsystem.naturalId,
-          name: subsystem.name,
-          parentSystemId: subsystem.parentSystemId,
-        },
+        deletedSubsystemSnapshot,
       };
     } catch (error) {
       if (this.uow.isInTransaction()) await this.uow.rollback();

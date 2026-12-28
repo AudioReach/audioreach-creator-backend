@@ -6,6 +6,8 @@
 import {z} from 'zod';
 import {
   DeletedIdSchema,
+  DeletedLinkSchema,
+  UpdatedContainerSchema,
   UpdatedSubsystemIntentsSchema,
 } from '../../shared/delete-result.schema.js';
 
@@ -19,16 +21,6 @@ import {
  * - dataLinks:  IDs of all DataLinks cascade-deleted from the module's data ports
  * - controlLinks: IDs of all ControlLinks cascade-deleted from the module's control ports
  */
-const DeletedLinkSchema = z.object({
-  systemId: z.string(),
-  subsystemLinks: z.array(DeletedIdSchema).optional(),
-});
-
-const UpdatedContainerSchema = z.object({
-  systemId: z.string(),
-  stackSize: z.number().int().nonnegative(),
-});
-
 export const DeleteSpfModuleResultSchema = z.object({
   deleted: z.object({
     spfModules: z.array(DeletedIdSchema),

@@ -29,6 +29,7 @@ import type {
 import {CHANGE_OPERATION, CHANGE_STATUS, SOURCE} from '@arc/core';
 import type {PendingChangeWriter} from '../../services/pending-change-writer.js';
 import {ENTITY_NAMES} from '../../entity-schema/entity-table-names.js';
+import type {EntityName} from '../../entity-schema/entity-table-names.js';
 import {UsecaseOverlayFetcher} from '../../fetchers/usecase-overlay-fetcher.js';
 import {UsecaseGkvValuesFetcher} from '../../fetchers/usecase-gkv-values-fetcher.js';
 import {UseCaseCategoryFetcher} from '../../fetchers/usecase-category-fetcher.js';
@@ -42,6 +43,8 @@ import {parseReferencedComponents} from './usecase-edit-payload.js';
 
 export class TypeOrmUsecaseRepository implements UsecaseRepository {
   private readonly ucFetcher: UsecaseOverlayFetcher;
+  private readonly gkvFetcher: UsecaseGkvValuesFetcher;
+  private readonly categoryFetcher: UseCaseCategoryFetcher;
   /** Query reads, run on the unit-of-work manager. */
   private readonly queries: DbUseCaseQueryService;
 
@@ -52,11 +55,19 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
     private readonly idGeneration: IdGenerationPort,
   ) {
     const editActionsQueryService = new EditActionsQueryService(manager);
+    this.categoryFetcher = new UseCaseCategoryFetcher(
+      manager,
+      editActionsQueryService,
+    );
+    this.gkvFetcher = new UsecaseGkvValuesFetcher(
+      manager,
+      editActionsQueryService,
+    );
     this.ucFetcher = new UsecaseOverlayFetcher(
       manager,
       editActionsQueryService,
-      new UseCaseCategoryFetcher(manager, editActionsQueryService),
-      new UsecaseGkvValuesFetcher(manager, editActionsQueryService),
+      this.categoryFetcher,
+      this.gkvFetcher,
     );
     this.queries = createUseCaseQueryService(manager);
   }
@@ -316,6 +327,78 @@ export class TypeOrmUsecaseRepository implements UsecaseRepository {
       this.manager,
     );
     return this.toChangeRef(ucSystemId, changeId);
+  }
+
+  async deleteUsecaseAggregates(
+    usecaseSystemIds: readonly number[],
+    fileSystemId: number,
+    options?: EditOptions,
+  ): Promise<void> {
+    const requestedIds = [...new Set(usecaseSystemIds)];
+    if (requestedIds.length === 0) return;
+
+    const sessionId = this.uow.getWriteContext().session.sessionId;
+    const usecases = await this.ucFetcher.fetchMany(fileSystemId, sessionId, {
+      systemId: requestedIds,
+    });
+    const ids = usecases.map(usecase => usecase.systemId);
+    if (ids.length === 0) return;
+
+    // Effective reads only: a row the session already deleted is absent, so
+    // it is skipped rather than deleted twice.
+    const [keyValues, categoryJoinRows, memberships, pairs] = await Promise.all(
+      [
+        this.gkvFetcher.fetchMany(ids, sessionId),
+        this.categoryFetcher.fetchJoinRows(ids, sessionId),
+        this.ucFetcher.getSubgraphMembershipRows(ids, sessionId),
+        this.ucFetcher.getSubgraphPairRows(ids, sessionId),
+      ],
+    );
+
+    // Owned rows before the roots, in the order commit deletes them. The
+    // writer resolves each target: a session CREATE is removed, and a
+    // committed row's pending UPDATEs are replaced by one DELETE.
+    const ownedRows: {
+      targetTable: EntityName;
+      rows: readonly {systemId: number; usecaseSystemId: number}[];
+    }[] = [
+      {targetTable: ENTITY_NAMES.UsecaseGkvValues, rows: keyValues},
+      {
+        targetTable: ENTITY_NAMES.UseCaseCategoryJoin,
+        rows: categoryJoinRows.map(row => ({
+          systemId: row.systemId,
+          usecaseSystemId: row.useCaseSystemId,
+        })),
+      },
+      {targetTable: ENTITY_NAMES.UseCaseSubgraph, rows: memberships},
+      {targetTable: ENTITY_NAMES.UseCaseSubgraphPair, rows: pairs},
+    ];
+    for (const owned of ownedRows) {
+      for (const row of owned.rows) {
+        await this.writer.writeDelete(
+          {
+            targetTable: owned.targetTable,
+            targetSystemId: row.systemId,
+            aggregateId: row.usecaseSystemId,
+            ...options,
+          },
+          sessionId,
+          this.manager,
+        );
+      }
+    }
+    for (const systemId of ids) {
+      await this.writer.writeDelete(
+        {
+          targetTable: ENTITY_NAMES.UseCase,
+          targetSystemId: systemId,
+          aggregateId: systemId,
+          ...options,
+        },
+        sessionId,
+        this.manager,
+      );
+    }
   }
 
   async applyStructuralChange(

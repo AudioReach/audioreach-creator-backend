@@ -79,6 +79,7 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
   [ISSUE_CODE.COMMIT_MANUAL_UC_BROKEN_DEPS]:
     'subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; ' +
     'fix options: DELETE_STALE_EDIT',
+  [ISSUE_CODE.UC_IMPORTED_SUBGRAPH_REMOVAL_UNCONFIRMED]: '-',
   [ISSUE_CODE.MODULE_ZERO_CKV_MIX]:
     'zeroKeyCkv: Ckv; params: nonZeroCount (number); ' +
     'fix options: REMOVE_ZERO_CKV (module: SpfModule)',

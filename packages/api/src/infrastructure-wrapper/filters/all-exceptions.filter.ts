@@ -157,7 +157,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         errorCode: exception.errorCode,
-        details: undefined,
+        details: exception.details,
         issues: toApiIssueItems(exception.issues),
       };
     }

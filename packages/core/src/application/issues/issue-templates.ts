@@ -265,6 +265,12 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
         'run routing again.'
       : 'A manual use case edit refers to a use case that will not exist ' +
         'after the commit. Remove the edit and run routing again.',
+
+  [ISSUE_CODE.UC_IMPORTED_SUBGRAPH_REMOVAL_UNCONFIRMED]: issue =>
+    `${impacted(issue, 'A subgraph')} is imported, and no other use case ` +
+    'uses it, so deleting the selected use cases removes it from this file. ' +
+    'Confirm its removal to delete the use cases.',
+
   [ISSUE_CODE.MODULE_ZERO_CKV_MIX]: issue =>
     `${impacted(issue, 'A module')} has a zero-key CKV entry alongside ` +
     `${issue.params.nonZeroCount} non-zero CKV entries.`,

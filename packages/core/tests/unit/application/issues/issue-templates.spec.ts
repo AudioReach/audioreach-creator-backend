@@ -176,6 +176,23 @@ describe('MESSAGE_TEMPLATES', () => {
       );
     });
   });
+
+  describe('deleting use cases', () => {
+    it('asks to confirm removing an imported subgraph that only the deleted use cases use', async () => {
+      await expect(
+        message({
+          code: ISSUE_CODE.UC_IMPORTED_SUBGRAPH_REMOVAL_UNCONFIRMED,
+          severity: IssueSeverity.Error,
+          impactedEntity: SUBGRAPH,
+          impactedUsecases: [USECASE],
+        }),
+      ).resolves.toBe(
+        "Subgraph 'Mic in' (0x00000005) is imported, and no other use case " +
+          'uses it, so deleting the selected use cases removes it from this ' +
+          'file. Confirm its removal to delete the use cases.',
+      );
+    });
+  });
 });
 
 describe('FIX_OPTION_TEMPLATES', () => {

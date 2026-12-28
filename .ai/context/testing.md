@@ -85,8 +85,11 @@ pnpm --filter <pkg> run test:unit --testPathPattern="<test file name or folder>"
 pnpm --filter <pkg> run build
 pnpm --filter <pkg> run test:unit
 pnpm --filter <pkg> run test:integration   # if the change touches persistence or core integration tests
-npx eslint <touched files>
+pnpm exec eslint <touched files>
+pnpm exec prettier --check <touched files>
 ```
+
+Run each command on its own, and run ESLint and Prettier through `pnpm exec`, not `npx`. The implementer agents' permissions ask before any command that contains `npx`, because `npx` can download and run packages. A check chained onto another command makes the whole command ask.
 
 Run these for each package the change touches. Packages with tests: `@arc/core`, `@arc/api`, `@arc/persistence`, `@arc/fs`. `@arc/api` also has `test:e2e`; run it when the change touches an endpoint, a DTO, or a filter. Skip a check only when the change cannot affect it (a test-only change does not need `build` of other packages), and say which you skipped.
 

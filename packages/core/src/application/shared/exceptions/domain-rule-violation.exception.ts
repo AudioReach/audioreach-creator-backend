@@ -17,6 +17,10 @@ import {DomainException} from './domain-exception.js';
  * Use this instead of NestJS's UnprocessableEntityException so handlers in
  * @arc/core remain framework-free.
  *
+ * `details` is optional data the client needs to act on the violation, for
+ * example what to send back to confirm it. The API returns it as the
+ * response's `details`.
+ *
  * @example
  * throw new DomainRuleViolationException([
  *   IssueFactory.portCountDecreaseBlocked(portId, entityType, linkIds),
@@ -28,9 +32,10 @@ export class DomainRuleViolationException extends DomainException {
   constructor(
     issues: readonly (Issue | LegacyIssue)[],
     optionalMessage?: string,
+    details?: unknown,
   ) {
     const message =
       optionalMessage ?? issues[0]?.message ?? 'Domain rule violation';
-    super(message, undefined, issues);
+    super(message, details, issues);
   }
 }

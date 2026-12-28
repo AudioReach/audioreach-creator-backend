@@ -254,6 +254,23 @@ describe('ModuleDeletionService', () => {
     expect(fixture.moduleRepository.deleteModule).not.toHaveBeenCalled();
   });
 
+  it('deletes a module of an imported subgraph when allowImportedSubgraph is set', async () => {
+    const fixture = createFixture({imported: true});
+
+    const result = await fixture.service.deleteModule(
+      100,
+      7,
+      LINK_DELETION_MODE.Full,
+      {allowImportedSubgraph: true},
+    );
+
+    expect(fixture.moduleRepository.deleteModule).toHaveBeenCalledWith(100, 7);
+    expect(result.response.deleted).toMatchObject({
+      spfModules: [{systemId: '100'}],
+      subgraphs: [{systemId: '300'}],
+    });
+  });
+
   it('reports a not-found issue for an effectively missing module', async () => {
     const fixture = createFixture({missingModule: true});
 

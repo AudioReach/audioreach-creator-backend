@@ -122,6 +122,8 @@ import {DeleteProjectCommand} from '../../../project/delete/delete-project.comma
 import {DeleteProjectHandler} from '../../../project/delete/delete-project.handler.js';
 import {DeleteSpfModuleCommand} from '../../../usecase-designer/spf-module/delete/delete-spf-module.command.js';
 import {DeleteSpfModuleHandler} from '../../../usecase-designer/spf-module/delete/delete-spf-module.handler.js';
+import {DeleteUsecasesCommand} from '../../../usecase-designer/usecase/delete/delete-usecases.command.js';
+import {DeleteUsecasesHandler} from '../../../usecase-designer/usecase/delete/delete-usecases.handler.js';
 import {CreateSubsystemCommand} from '../../../usecase-designer/subsystem/create/create-subsystem.command.js';
 import {CreateSubsystemHandler} from '../../../usecase-designer/subsystem/create/create-subsystem.handler.js';
 import {DeleteSubsystemCommand} from '../../../usecase-designer/subsystem/delete/delete-subsystem.command.js';
@@ -365,6 +367,9 @@ export class CommandHandlerRegistry {
     });
     this.commandHandlerFactories.set(DeleteSpfModuleCommand, {
       create: deps => new DeleteSpfModuleHandler(deps.uow, deps.logger),
+    });
+    this.commandHandlerFactories.set(DeleteUsecasesCommand, {
+      create: deps => new DeleteUsecasesHandler(deps.uow, deps.logger),
     });
 
     this.commandHandlerFactories.set(UpdateTkvCalDataCommand, {
