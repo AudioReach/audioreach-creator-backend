@@ -133,6 +133,9 @@ export const ComponentCollectionWithSubsystemsDtoSchema: z.ZodType<ComponentColl
 export function mapSpfModuleForCollection(
   m: SpfModuleReadModel,
 ): SpfModuleSummaryDto {
+  const dataPorts = m.dataPorts.map(p => mapDataPort(p));
+  const controlPorts = m.controlPorts.map(p => mapControlPort(p));
+
   return {
     systemId: String(m.systemId),
     naturalId: m.naturalId,
@@ -143,11 +146,11 @@ export function mapSpfModuleForCollection(
       m.parentSystemId != null ? String(m.parentSystemId) : undefined,
     subgraphSystemId: String(m.subgraphSystemId),
     containerSystemId: String(m.containerSystemId),
-    maxInputPortsSupported: m.maxInputPortsSupported,
-    maxOutputPortsSupported: m.maxOutputPortsSupported,
-    maxControlPortsSupported: m.maxControlPortsSupported,
-    dataPorts: m.dataPorts.map(p => mapDataPort(p)),
-    controlPorts: m.controlPorts.map(p => mapControlPort(p)),
+    inputPortCount: dataPorts.filter(p => p.portIoType === 'Input').length,
+    outputPortCount: dataPorts.filter(p => p.portIoType === 'Output').length,
+    controlPortCount: controlPorts.length,
+    dataPorts,
+    controlPorts,
   };
 }
 

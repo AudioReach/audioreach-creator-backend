@@ -154,10 +154,18 @@ describe('SPF Module Query E2E (GET /arc-api/v1/projects/{projectId}/spf-modules
       expect(typeof module.subgraphSystemId).toBe('string');
       expect(typeof module.containerSystemId).toBe('string');
 
-      // Definition capability counts
-      expect(typeof module.maxInputPortsSupported).toBe('number');
-      expect(typeof module.maxOutputPortsSupported).toBe('number');
-      expect(typeof module.maxControlPortsSupported).toBe('number');
+      // Current port counts
+      expect(module.inputPortCount).toBe(
+        module.dataPorts.filter(
+          (port: {portIoType: string}) => port.portIoType === 'Input',
+        ).length,
+      );
+      expect(module.outputPortCount).toBe(
+        module.dataPorts.filter(
+          (port: {portIoType: string}) => port.portIoType === 'Output',
+        ).length,
+      );
+      expect(module.controlPortCount).toBe(module.controlPorts.length);
 
       // changeInfo must not be present — not populated by the graph-view query
       expect(module.changeInfo).toBeUndefined();
@@ -181,6 +189,7 @@ describe('SPF Module Query E2E (GET /arc-api/v1/projects/{projectId}/spf-modules
       for (const port of module.controlPorts) {
         expect(typeof port.systemId).toBe('string');
         expect(typeof port.controlPortName).toBe('string'); // resolved from definition
+        expect(typeof port.totalLinksAtPort).toBe('number');
         expect(Array.isArray(port.intents)).toBe(true);
         for (const intent of port.intents) {
           expect(typeof intent.naturalId).toBe('number');

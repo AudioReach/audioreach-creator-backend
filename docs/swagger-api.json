@@ -3310,9 +3310,9 @@
                           "alias": "PCM_Decoder_1",
                           "subgraphSystemId": "501",
                           "containerSystemId": "601",
-                          "maxInputPortsSupported": 2,
-                          "maxOutputPortsSupported": 2,
-                          "maxControlPortsSupported": 1,
+                          "inputPortCount": 1,
+                          "outputPortCount": 1,
+                          "controlPortCount": 1,
                           "dataPorts": [
                             {
                               "systemId": "2001",
@@ -3359,9 +3359,9 @@
                           "alias": "Audio_MBDRC_1",
                           "subgraphSystemId": "501",
                           "containerSystemId": "601",
-                          "maxInputPortsSupported": 1,
-                          "maxOutputPortsSupported": 1,
-                          "maxControlPortsSupported": 2,
+                          "inputPortCount": 1,
+                          "outputPortCount": 1,
+                          "controlPortCount": 2,
                           "dataPorts": [
                             {
                               "systemId": "2003",
@@ -3541,9 +3541,9 @@
                           "alias": "PCM_Decoder_1",
                           "subgraphSystemId": "501",
                           "containerSystemId": "601",
-                          "maxInputPortsSupported": 2,
-                          "maxOutputPortsSupported": 2,
-                          "maxControlPortsSupported": 1,
+                          "inputPortCount": 1,
+                          "outputPortCount": 1,
+                          "controlPortCount": 1,
                           "dataPorts": [
                             {
                               "systemId": "2001",
@@ -3590,9 +3590,9 @@
                           "alias": "Audio_MBDRC_1",
                           "subgraphSystemId": "501",
                           "containerSystemId": "601",
-                          "maxInputPortsSupported": 1,
-                          "maxOutputPortsSupported": 1,
-                          "maxControlPortsSupported": 2,
+                          "inputPortCount": 1,
+                          "outputPortCount": 1,
+                          "controlPortCount": 2,
                           "dataPorts": [
                             {
                               "systemId": "2003",
@@ -4638,9 +4638,9 @@
                       "parentSystemId": "202",
                       "subgraphSystemId": "456",
                       "containerSystemId": "789",
-                      "maxInputPortsSupported": 5,
-                      "maxOutputPortsSupported": 3,
-                      "maxControlPortsSupported": 2,
+                      "inputPortCount": 0,
+                      "outputPortCount": 0,
+                      "controlPortCount": 0,
                       "dataPorts": [],
                       "controlPorts": []
                     }
@@ -12440,23 +12440,23 @@
             "type": "string",
             "description": "Container this module belongs to"
           },
-          "maxInputPortsSupported": {
+          "inputPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum input data ports"
+            "description": "Current input data port count"
           },
-          "maxOutputPortsSupported": {
+          "outputPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum output data ports"
+            "description": "Current output data port count"
           },
-          "maxControlPortsSupported": {
+          "controlPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum control ports"
+            "description": "Current control port count"
           },
           "dataPorts": {
             "type": "array",
@@ -12592,9 +12592,9 @@
           "name",
           "subgraphSystemId",
           "containerSystemId",
-          "maxInputPortsSupported",
-          "maxOutputPortsSupported",
-          "maxControlPortsSupported",
+          "inputPortCount",
+          "outputPortCount",
+          "controlPortCount",
           "dataPorts",
           "controlPorts"
         ]
@@ -15498,23 +15498,23 @@
             "type": "string",
             "description": "Container this module belongs to"
           },
-          "maxInputPortsSupported": {
+          "inputPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum input data ports"
+            "description": "Current input data port count"
           },
-          "maxOutputPortsSupported": {
+          "outputPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum output data ports"
+            "description": "Current output data port count"
           },
-          "maxControlPortsSupported": {
+          "controlPortCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Maximum control ports"
+            "description": "Current control port count"
           },
           "dataPorts": {
             "type": "array",
@@ -15790,9 +15790,9 @@
           "name",
           "subgraphSystemId",
           "containerSystemId",
-          "maxInputPortsSupported",
-          "maxOutputPortsSupported",
-          "maxControlPortsSupported",
+          "inputPortCount",
+          "outputPortCount",
+          "controlPortCount",
           "dataPorts",
           "controlPorts"
         ]

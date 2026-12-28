@@ -254,9 +254,9 @@ export const UsecaseComponentsExample = {
       alias: 'PCM_Decoder_1',
       subgraphSystemId: '501',
       containerSystemId: '601',
-      maxInputPortsSupported: 2,
-      maxOutputPortsSupported: 2,
-      maxControlPortsSupported: 1,
+      inputPortCount: 1,
+      outputPortCount: 1,
+      controlPortCount: 1,
       relatedEndPointLinks: [
         Object.assign(new EndPointLink(), {
           hypertextRef: '/components/1001/properties',
@@ -274,9 +274,9 @@ export const UsecaseComponentsExample = {
       alias: 'Audio_MBDRC_1',
       subgraphSystemId: '501',
       containerSystemId: '601',
-      maxInputPortsSupported: 1,
-      maxOutputPortsSupported: 1,
-      maxControlPortsSupported: 2,
+      inputPortCount: 1,
+      outputPortCount: 1,
+      controlPortCount: 2,
       relatedEndPointLinks: [
         Object.assign(new EndPointLink(), {
           hypertextRef: '/components/1002/properties',

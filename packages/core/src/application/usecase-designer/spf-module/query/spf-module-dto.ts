@@ -125,18 +125,12 @@ export const SpfModuleSummaryDtoSchema = z
       .describe('Parent subsystem system ID (for hierarchical modules)'),
     subgraphSystemId: z.string().describe('Subgraph this module belongs to'),
     containerSystemId: z.string().describe('Container this module belongs to'),
-    maxInputPortsSupported: z
+    inputPortCount: z.number().int().describe('Current input data port count'),
+    outputPortCount: z
       .number()
       .int()
-      .describe('Maximum input data ports'),
-    maxOutputPortsSupported: z
-      .number()
-      .int()
-      .describe('Maximum output data ports'),
-    maxControlPortsSupported: z
-      .number()
-      .int()
-      .describe('Maximum control ports'),
+      .describe('Current output data port count'),
+    controlPortCount: z.number().int().describe('Current control port count'),
     dataPorts: z.array(ModuleDataPortDtoSchema).describe('Data port list'),
     controlPorts: z.array(ControlPortDtoSchema).describe('Control port list'),
   })
@@ -270,6 +264,9 @@ export function mapSpfModule(
   ckvsResult?: Result<CkvReadModel[]>,
   tagsResult?: Result<TagReadModel[]>,
 ): SpfModuleDto {
+  const dataPorts = m.dataPorts.map(p => mapDataPort(p));
+  const controlPorts = m.controlPorts.map(p => mapControlPort(p));
+
   return {
     systemId: String(m.systemId),
     naturalId: m.naturalId,
@@ -280,11 +277,11 @@ export function mapSpfModule(
       m.parentSystemId != null ? String(m.parentSystemId) : undefined,
     subgraphSystemId: String(m.subgraphSystemId),
     containerSystemId: String(m.containerSystemId),
-    maxInputPortsSupported: m.maxInputPortsSupported,
-    maxOutputPortsSupported: m.maxOutputPortsSupported,
-    maxControlPortsSupported: m.maxControlPortsSupported,
-    dataPorts: m.dataPorts.map(p => mapDataPort(p)),
-    controlPorts: m.controlPorts.map(p => mapControlPort(p)),
+    inputPortCount: dataPorts.filter(p => p.portIoType === 'Input').length,
+    outputPortCount: dataPorts.filter(p => p.portIoType === 'Output').length,
+    controlPortCount: controlPorts.length,
+    dataPorts,
+    controlPorts,
     ...(ckvsResult?.kind === RESULT_KIND.Ok
       ? {ckvs: ckvsResult.data.map(c => mapCkv(c))}
       : {}),
