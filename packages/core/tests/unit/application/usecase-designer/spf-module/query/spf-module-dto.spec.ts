@@ -71,4 +71,55 @@ describe('mapSpfModule', () => {
       'My module',
     );
   });
+
+  it('calculates port counts from the returned ports', () => {
+    const dto = mapSpfModule({
+      ...module,
+      maxInputPortsSupported: 99,
+      maxOutputPortsSupported: 99,
+      maxControlPortsSupported: 99,
+      dataPorts: [
+        {
+          systemId: 10,
+          naturalId: 1,
+          name: 'input-1',
+          portIoType: PORT_IO_TYPE.Input,
+          isStatic: true,
+          totalLinksAtPort: 2,
+        },
+        {
+          systemId: 11,
+          naturalId: 2,
+          name: 'input-2',
+          portIoType: PORT_IO_TYPE.Input,
+          isStatic: false,
+          totalLinksAtPort: 0,
+        },
+        {
+          systemId: 12,
+          naturalId: 3,
+          name: 'output-1',
+          portIoType: PORT_IO_TYPE.Output,
+          isStatic: true,
+          totalLinksAtPort: 1,
+        },
+      ],
+      controlPorts: [
+        {
+          systemId: 20,
+          naturalId: 4,
+          name: 'control-1',
+          isStatic: true,
+          allocatedIntents: [],
+          totalLinksAtPort: 3,
+        },
+      ],
+    });
+
+    expect(dto.inputPortCount).toBe(2);
+    expect(dto.outputPortCount).toBe(1);
+    expect(dto.controlPortCount).toBe(1);
+    expect(dto.dataPorts.map(port => port.totalLinksAtPort)).toEqual([2, 0, 1]);
+    expect(dto.controlPorts[0].totalLinksAtPort).toBe(3);
+  });
 });
