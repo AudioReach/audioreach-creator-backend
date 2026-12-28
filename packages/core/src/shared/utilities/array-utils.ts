@@ -16,3 +16,8 @@ export function compareNumberArrays(a: number[], b: number[]): number {
 export function sortedUnique(ids: Iterable<number>): number[] {
   return [...new Set(ids)].sort((left, right) => left - right);
 }
+
+/** The distinct values, in the order they first appear. */
+export function unique<T>(values: Iterable<T>): T[] {
+  return [...new Set(values)];
+}

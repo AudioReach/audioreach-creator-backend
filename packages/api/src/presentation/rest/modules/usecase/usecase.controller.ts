@@ -15,6 +15,7 @@ import {
   HttpStatus,
   UseInterceptors,
   Param,
+  ParseIntPipe,
   Body,
   Query,
 } from '@nestjs/common';
@@ -37,7 +38,19 @@ import {ApiResult} from '../../common/dto/api-response/api-result.dto.js';
 import {PartialSuccessInterceptor} from '../../common/interceptors/partial-success.interceptor.js';
 import {toApiResult} from '../../common/result/to-api-result.js';
 import {EndPointLink} from '../../common/utils/index.js';
+import {SessionGuard} from '../../../../guards/session-guard.js';
+import {ArcSession} from '../../../../guards/arc-session.decorator.js';
 import {
+  DeleteUsecasesConfirmationDetailsDto,
+  DeleteUsecasesRequestDto,
+  DeleteUsecasesResponseDto,
+} from './dto/delete-usecases.dto.js';
+import {
+  CommandBus,
+  DeleteUsecasesCommand,
+  DeleteUsecasesRequestSchema,
+  type ActiveSession,
+  type DeleteUsecasesResult,
   QueryBus,
   GetAllUseCasesQuery,
   GetComponentsQuery,
@@ -80,6 +93,22 @@ function toSubsystemFilteredUsecasesResponse(
 }
 
 /**
+ * Turns Zod issues into 400 messages that name the field, for example
+ * `{path: ['usecaseSystemIds', 0], message: 'must be a decimal integer string'}`
+ * becomes `usecaseSystemIds.0: must be a decimal integer string`. Thrown in a
+ * `BadRequestException`, they get the 400 shape of class-validator failures.
+ */
+function bodyIssueMessages(
+  issues: readonly {path: readonly PropertyKey[]; message: string}[],
+): string[] {
+  return issues.map(issue =>
+    issue.path.length > 0
+      ? `${issue.path.map(String).join('.')}: ${issue.message}`
+      : issue.message,
+  );
+}
+
+/**
  * Controller to support all usecase related APIs
  */
 @ApiTags('usecases')
@@ -100,7 +129,10 @@ function toSubsystemFilteredUsecasesResponse(
   ComponentsWithSubsystemsResponseDto,
 )
 export class UseCaseController extends BaseController {
-  constructor(private readonly queryBus: QueryBus) {
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {
     super();
   }
 
@@ -616,47 +648,91 @@ export class UseCaseController extends BaseController {
   //#region Delete usecases
 
   /**
-   * Delete usecases for provided usecase ids.
+   * Deletes the requested use cases and everything only they use, in one
+   * transaction: the subgraphs no other use case contains, with all their
+   * modules; the links only they cover; and the subsystems left empty.
+   *
+   * The body is parsed with `DeleteUsecasesRequestSchema`, not the global
+   * class-validator pipe, which would reject a Zod DTO class.
    */
   @Post('delete')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard)
+  @ApiExtraModels(DeleteUsecasesConfirmationDetailsDto)
   @ApiDocumentationWithExample({
-    summary: 'Delete usecases for provided usecase ids',
-    requestDto: SystemIdsRequestDto,
-    requestDtoExample: {
-      className: 'UseCaseIdCollectionExample',
-    },
+    summary: 'Delete use cases and everything only they use',
+    description:
+      'Deletes the requested use cases and, in the same transaction, every ' +
+      'subgraph that no other use case contains (with all its modules), every ' +
+      'link between two remaining subgraphs that only the requested use ' +
+      'cases cover, and every subsystem left without modules. "Other use ' +
+      'case" includes unstaged and session-created ones. The request ' +
+      'succeeds or fails as a whole.\n\n' +
+      'An imported subgraph is removed only when the request confirms it in ' +
+      'the optional `confirmedImportedSubgraphSystemIds`. Otherwise the ' +
+      'request fails with 422, and its `details` say what to confirm.\n\n' +
+      'The response lists every deleted entity once, in no specified order. ' +
+      'The subsystem fields appear only for a file that has subsystems.',
+    requestDto: DeleteUsecasesRequestDto,
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'All usecases deleted successfully',
+        description: 'Deleted; the summary of everything deleted and updated',
+        dto: DeleteUsecasesResponseDto,
       },
       {
-        status: HttpStatus.MULTI_STATUS,
+        status: HttpStatus.BAD_REQUEST,
         description:
-          'Partial success — some usecases could not be deleted (see errors array)',
+          '`usecaseSystemIds` is missing or empty, an ID is not a decimal ' +
+          'integer string, or the body has an unknown field',
+      },
+      {
+        status: HttpStatus.FORBIDDEN,
+        description:
+          'No active session (SESSION_NOT_OPEN), or the session is not a ' +
+          'DESIGNER session',
       },
       {
         status: HttpStatus.NOT_FOUND,
-        description: 'Project not found',
+        description:
+          'A requested use case does not exist, including one already ' +
+          'deleted in this session (RESOURCE_NOT_FOUND, one ENTITY_NOT_FOUND ' +
+          'issue per missing ID). Nothing is deleted.',
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to delete usecase(s)',
+        description:
+          'The request would remove an imported subgraph without confirming ' +
+          'it (DOMAIN_RULE_VIOLATION). There is one ' +
+          'ARC-UC-IMPORTED-SUBGRAPH-REMOVAL-UNCONFIRMED issue per unconfirmed ' +
+          'subgraph, and `details` is a DeleteUsecasesConfirmationDetailsDto: ' +
+          'merge `details.requiredConfirmations` into the request unchanged to ' +
+          'delete, and `details.wouldDelete` is what that request returns. ' +
+          'Nothing is deleted.',
       },
     ],
   })
   async deleteUsecases(
-    @Param('projectId') projectId: string,
-    @Body() usecaseSystemIds: SystemIdsRequestDto,
-  ): Promise<ApiResult<UsecaseResponseDto[]>> {
-    await Promise.resolve(); // Placeholder to satisfy linter
-    console.log(
-      'Deleting usecases for project:',
-      projectId,
-      'with system IDs:',
-      usecaseSystemIds,
+    @Param('projectId', ParseIntPipe) _projectId: number,
+    @Body() body: unknown,
+    @ArcSession() session: ActiveSession,
+  ): Promise<ApiResult<DeleteUsecasesResponseDto>> {
+    const parsed = DeleteUsecasesRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(bodyIssueMessages(parsed.error.issues));
+    }
+    const {usecaseSystemIds, confirmedImportedSubgraphSystemIds} = parsed.data;
+    const result = await this.commandBus.execute<{
+      groupId: string;
+      response: DeleteUsecasesResult;
+    }>(
+      new DeleteUsecasesCommand(
+        usecaseSystemIds.map(Number),
+        confirmedImportedSubgraphSystemIds.map(Number),
+      ),
+      session,
     );
-    throw new NotImplementedException('deleteUsecases is not implemented yet');
+    return {data: result.response};
   }
 
   //#endregion

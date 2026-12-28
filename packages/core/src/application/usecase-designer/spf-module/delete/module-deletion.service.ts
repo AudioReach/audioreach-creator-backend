@@ -67,6 +67,18 @@ export type ModuleDeletionResult = {
   deletedModule: {systemId: number; alias?: string};
 };
 
+/**
+ * Changes to Delete Module's behaviour for a caller that deletes many modules
+ * in one command. Omitted options keep Delete Module's behaviour.
+ */
+export type ModuleDeletionOptions = {
+  /**
+   * Skips the imported-subgraph check. Only for an imported subgraph that the
+   * user confirmed removing and that the caller removes whole.
+   */
+  readonly allowImportedSubgraph?: boolean;
+};
+
 export class ModuleDeletionService {
   private readonly dataLinksDeletionSvc: DataLinkDeletionService;
   private readonly controlLinksDeletionSvc: ControlLinkDeletionService;
@@ -85,6 +97,7 @@ export class ModuleDeletionService {
     moduleSystemId: number,
     fileSystemId: number,
     mode: LinkDeletionMode = LINK_DELETION_MODE.Full,
+    options: ModuleDeletionOptions = {},
   ): Promise<ModuleDeletionResult> {
     const moduleRepository = this.uow.getModuleRepository();
     const module = await moduleRepository.findModuleById(
@@ -103,7 +116,7 @@ export class ModuleDeletionService {
         .getSubgraphRepository()
         .findSubgraphAggregates(fileSystemId, [module.subgraphSystemId]),
     );
-    if (subgraph.isImported) {
+    if (subgraph.isImported && options.allowImportedSubgraph !== true) {
       throw new DomainRuleViolationException([
         IssueFactory.moduleInImportedSubgraph(moduleSystemId),
       ]);

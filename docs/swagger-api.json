@@ -3772,6 +3772,7 @@
     },
     "/arc-api/v1/projects/{projectId}/usecases/delete": {
       "post": {
+        "description": "Deletes the requested use cases and, in the same transaction, every subgraph that no other use case contains (with all its modules), every link between two remaining subgraphs that only the requested use cases cover, and every subsystem left without modules. \"Other use case\" includes unstaged and session-created ones. The request succeeds or fails as a whole.\n\nAn imported subgraph is removed only when the request confirms it in the optional `confirmedImportedSubgraphSystemIds`. Otherwise the request fails with 422, and its `details` say what to confirm.\n\nThe response lists every deleted entity once, in no specified order. The subsystem fields appear only for a file that has subsystems.",
         "operationId": "UseCaseController_deleteUsecases",
         "parameters": [
           {
@@ -3787,44 +3788,51 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Request body parameter type: SystemIdsRequestDto",
+          "description": "Request body parameter type: DeleteUsecasesRequestDto",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SystemIdsRequestDto"
-              },
-              "examples": {
-                "default": {
-                  "summary": "Example SystemIdsRequestDto",
-                  "value": {
-                    "systemIds": [
-                      "101",
-                      "102",
-                      "103",
-                      "104",
-                      "105"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/DeleteUsecasesRequestDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "All usecases deleted successfully"
+            "description": "Deleted; the summary of everything deleted and updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResult"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/DeleteUsecasesResponseDto"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
-          "207": {
-            "description": "Partial success — some usecases could not be deleted (see errors array)"
+          "400": {
+            "description": "`usecaseSystemIds` is missing or empty, an ID is not a decimal integer string, or the body has an unknown field"
+          },
+          "403": {
+            "description": "No active session (SESSION_NOT_OPEN), or the session is not a DESIGNER session"
           },
           "404": {
-            "description": "Project not found"
+            "description": "A requested use case does not exist, including one already deleted in this session (RESOURCE_NOT_FOUND, one ENTITY_NOT_FOUND issue per missing ID). Nothing is deleted."
           },
           "422": {
-            "description": "Failed to delete usecase(s)"
+            "description": "The request would remove an imported subgraph without confirming it (DOMAIN_RULE_VIOLATION). There is one ARC-UC-IMPORTED-SUBGRAPH-REMOVAL-UNCONFIRMED issue per unconfirmed subgraph, and `details` is a DeleteUsecasesConfirmationDetailsDto: merge `details.requiredConfirmations` into the request unchanged to delete, and `details.wouldDelete` is what that request returns. Nothing is deleted."
           }
         },
-        "summary": "Delete usecases for provided usecase ids",
+        "summary": "Delete use cases and everything only they use",
         "tags": [
           "usecases"
         ]
@@ -6913,7 +6921,7 @@
             "name": "param-system-ids",
             "required": false,
             "in": "query",
-            "description": "Comma-separated parameter system IDs",
+            "description": "Comma-separated VCPM parameter-definition system IDs",
             "schema": {
               "type": "string"
             }
@@ -6954,16 +6962,6 @@
         "operationId": "SubgraphController_updateVcpmCalData",
         "parameters": [
           {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
             "name": "subgraphSystemId",
             "required": true,
             "in": "path",
@@ -6980,11 +6978,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "The unique identifier of the project",
+            "schema": {
+              "example": "12345",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
-          "description": "Array of VCPM parameter-payload calibration data updates",
+          "description": "Array of VCPM parameter-definition calibration data updates",
           "content": {
             "application/json": {
               "schema": {
@@ -9272,7 +9280,7 @@
           },
           "relatedEntities": {
             "type": "object",
-            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ENTITY_UNRESOLVED_REFERENCE: missingEntity?: any entity\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-UC-SUBGRAPH-MISSING: subgraphs: Subgraph[]\n- ARC-COMMIT-UC-PAIR-UNSUPPORTED: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-ROUTING-REQUIRED: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-COMMIT-ORPHAN-SUBGRAPH: -\n- ARC-COMMIT-ORPHAN-SUBSYSTEM: -\n- ARC-COMMIT-ORPHAN-DATA-LINK: -\n- ARC-COMMIT-ORPHAN-CONTROL-LINK: -\n- ARC-COMMIT-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-MOD-005: zeroKeyCkv: Ckv; params: nonZeroCount (number); fix options: REMOVE_ZERO_CKV (module: SpfModule)\n- ARC-CON-001: property: ContainerPropertyDefinition\n- ARC-CON-002: property: ContainerPropertyDefinition",
+            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ENTITY_UNRESOLVED_REFERENCE: missingEntity?: any entity\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-UC-SUBGRAPH-MISSING: subgraphs: Subgraph[]\n- ARC-COMMIT-UC-PAIR-UNSUPPORTED: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-ROUTING-REQUIRED: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-COMMIT-ORPHAN-SUBGRAPH: -\n- ARC-COMMIT-ORPHAN-SUBSYSTEM: -\n- ARC-COMMIT-ORPHAN-DATA-LINK: -\n- ARC-COMMIT-ORPHAN-CONTROL-LINK: -\n- ARC-COMMIT-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-UC-IMPORTED-SUBGRAPH-REMOVAL-UNCONFIRMED: -\n- ARC-MOD-005: zeroKeyCkv: Ckv; params: nonZeroCount (number); fix options: REMOVE_ZERO_CKV (module: SpfModule)\n- ARC-MOD-006: ckv: Ckv, missingParameters: SpfModuleParameterDefinition[], extraParameters?: SpfModuleParameterDefinition[]; fix options: ADD_MISSING_PARAMETERS (module: SpfModule)\n- ARC-CON-001: property: ContainerPropertyDefinition\n- ARC-CON-002: property: ContainerPropertyDefinition",
             "additionalProperties": true
           },
           "params": {
@@ -13342,6 +13350,528 @@
           "aliasInfo"
         ]
       },
+      "DeleteUsecasesRequestDto": {
+        "type": "object",
+        "properties": {
+          "usecaseSystemIds": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d+$",
+              "description": "System ID as a decimal integer string"
+            },
+            "description": "System IDs of the use cases to delete. Duplicates are ignored."
+          },
+          "confirmedImportedSubgraphSystemIds": {
+            "default": [],
+            "description": "Optional. Imported subgraphs the user confirmed removing from the file. IDs the request does not remove are ignored.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d+$",
+              "description": "System ID as a decimal integer string"
+            }
+          }
+        },
+        "required": [
+          "usecaseSystemIds"
+        ],
+        "description": "DeleteUsecasesRequest",
+        "additionalProperties": false
+      },
+      "DeleteUsecasesResponseDto": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "object",
+            "properties": {
+              "usecases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "spfModules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "subgraphs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "containers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "dataLinks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    },
+                    "subsystemLinks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "systemId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "systemId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "controlLinks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    },
+                    "subsystemLinks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "systemId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "systemId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "subsystems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "unresolvedSubsystemDataLinks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              },
+              "unresolvedSubsystemControlLinks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "systemId"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "usecases",
+              "spfModules",
+              "subgraphs",
+              "containers",
+              "dataLinks",
+              "controlLinks"
+            ]
+          },
+          "updated": {
+            "type": "object",
+            "properties": {
+              "containers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    },
+                    "stackSize": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "systemId",
+                    "stackSize"
+                  ]
+                }
+              },
+              "subsystems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "systemId": {
+                      "type": "string"
+                    },
+                    "intentsClearedControlPorts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "systemId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "systemId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "systemId",
+                    "intentsClearedControlPorts"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "containers"
+            ]
+          }
+        },
+        "required": [
+          "deleted",
+          "updated"
+        ],
+        "description": "DeleteUsecasesResult"
+      },
+      "DeleteUsecasesConfirmationDetailsDto": {
+        "type": "object",
+        "properties": {
+          "requiredConfirmations": {
+            "type": "object",
+            "properties": {
+              "confirmedImportedSubgraphSystemIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "confirmedImportedSubgraphSystemIds"
+            ]
+          },
+          "wouldDelete": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "object",
+                "properties": {
+                  "usecases": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "spfModules": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "subgraphs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "containers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "dataLinks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        },
+                        "subsystemLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "systemId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "systemId"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "controlLinks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        },
+                        "subsystemLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "systemId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "systemId"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "subsystems": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "unresolvedSubsystemDataLinks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  },
+                  "unresolvedSubsystemControlLinks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "systemId"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "usecases",
+                  "spfModules",
+                  "subgraphs",
+                  "containers",
+                  "dataLinks",
+                  "controlLinks"
+                ]
+              },
+              "updated": {
+                "type": "object",
+                "properties": {
+                  "containers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        },
+                        "stackSize": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "systemId",
+                        "stackSize"
+                      ]
+                    }
+                  },
+                  "subsystems": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "systemId": {
+                          "type": "string"
+                        },
+                        "intentsClearedControlPorts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "systemId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "systemId"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "systemId",
+                        "intentsClearedControlPorts"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "containers"
+                ]
+              }
+            },
+            "required": [
+              "deleted",
+              "updated"
+            ],
+            "description": "DeleteUsecasesResult"
+          }
+        },
+        "required": [
+          "requiredConfirmations",
+          "wouldDelete"
+        ],
+        "description": "DeleteUsecasesConfirmationDetails"
+      },
       "DeleteUsecaseCategoryResponseDto": {
         "type": "object",
         "properties": {
@@ -16662,10 +17192,18 @@
             "items": {
               "$ref": "#/components/schemas/TkvParameterRemovalItem"
             }
+          },
+          "removedTkvSystemIds": {
+            "description": "TKV system IDs deleted because no parameter was left on them",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "updates"
+          "updates",
+          "removedTkvSystemIds"
         ]
       },
       "AddCkvsResponseDto": {

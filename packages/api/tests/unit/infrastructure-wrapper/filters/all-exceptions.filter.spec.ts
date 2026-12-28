@@ -207,6 +207,30 @@ describe('AllExceptionsFilter', () => {
     ]);
   });
 
+  it('returns the details of a domain rule violation', () => {
+    const details = {
+      requiredConfirmations: {confirmedImportedSubgraphSystemIds: ['2001']},
+    };
+    const exception = new DomainRuleViolationException(
+      [
+        {
+          code: ISSUE_CODE.UC_IMPORTED_SUBGRAPH_REMOVAL_UNCONFIRMED,
+          message: "Subgraph 'Mic' (0x5) is imported.",
+          severity: IssueSeverity.Error,
+        },
+      ],
+      undefined,
+      details,
+    );
+
+    filter.catch(exception, mockHost as any);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(422);
+    expect(mockResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({errorCode: 'DOMAIN_RULE_VIOLATION', details}),
+    );
+  });
+
   it('propagates issues[] from HttpException payload to top-level errorResponse.issues', () => {
     const {HttpException} = jest.requireActual(
       '@nestjs/common',

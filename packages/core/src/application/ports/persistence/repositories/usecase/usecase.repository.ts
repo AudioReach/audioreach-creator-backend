@@ -122,14 +122,34 @@ export interface UsecaseRepository extends UseCaseQueryService {
   ): Promise<UsecaseChangeRef | null>;
 
   /**
-   * Soft-deletes a UseCase by emitting a DELETE `edit_actions` row on the
-   * base `UseCase` row. Junction rows (`use_case_subgraphs`,
-   * `use_case_subgraph_pairs`) cascade at the physical layer on flush.
+   * Routing's delete. Emits a DELETE `edit_actions` row on the base `UseCase`
+   * row only; commit removes the committed junction rows (key values,
+   * memberships, pairs, category links) through the foreign-key cascade.
+   * Because only the root is deleted, `applyStructuralChange` with
+   * `cancelPendingDelete` can restore the use case later in the same routing
+   * run.
+   *
+   * Pending junction rows are left in place, so this is safe only for a
+   * committed use case without them; the CREATE rows of a session-created use
+   * case, for example, would stay pending. To delete a use case with
+   * everything it owns, use `deleteUsecaseAggregates`.
    */
   delete(
     ucSystemId: number,
     options?: EditOptions,
   ): Promise<UsecaseChangeRef | null>;
+
+  /**
+   * Deletes each use case with its key values, subgraph memberships, subgraph
+   * pairs and category links. A row created in this session loses its pending
+   * CREATE; a committed row gets a DELETE. Rows already absent from effective
+   * state are skipped. Subgraphs and category definitions are not touched.
+   */
+  deleteUsecaseAggregates(
+    usecaseSystemIds: readonly number[],
+    fileSystemId: number,
+    options?: EditOptions,
+  ): Promise<void>;
 
   /**
    * Applies a routing-shaped structural delta to `uc`. Emits one ordered set

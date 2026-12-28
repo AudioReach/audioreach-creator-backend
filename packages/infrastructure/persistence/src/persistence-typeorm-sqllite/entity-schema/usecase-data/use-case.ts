@@ -186,9 +186,15 @@ export const UsecaseGkvValuesSchema = new EntitySchema<UsecaseGkvValuesRow>({
   ],
 });
 
-export interface UseCaseCategoryJoinRow extends SystemIdRow {
+/** Usecase-to-category relationship scalars keyed by a synthetic system ID. */
+export interface UseCaseCategoryJoinBase {
+  systemId: number;
   useCaseSystemId: number;
   categorySystemId: number;
+}
+
+export interface UseCaseCategoryJoinRow
+  extends SystemIdRow, UseCaseCategoryJoinBase {
   useCase?: UseCaseRow;
   category?: UseCaseCategoryRow;
 }

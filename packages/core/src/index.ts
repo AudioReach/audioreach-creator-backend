@@ -127,6 +127,17 @@ export {
 export type {LinkDeletionMode} from './application/usecase-designer/spf-module/delete/link-deletion-mode.js';
 export {DeleteSpfModuleResultSchema} from './application/usecase-designer/spf-module/dto/delete-spf-module-result.schema.js';
 export type {DeleteSpfModuleResult} from './application/usecase-designer/spf-module/dto/delete-spf-module-result.schema.js';
+export {DeleteUsecasesCommand} from './application/usecase-designer/usecase/delete/delete-usecases.command.js';
+export {
+  DeleteUsecasesRequestSchema,
+  DeleteUsecasesResultSchema,
+  DeleteUsecasesConfirmationDetailsSchema,
+} from './application/usecase-designer/usecase/dto/delete-usecases.schema.js';
+export type {
+  DeleteUsecasesRequest,
+  DeleteUsecasesResult,
+  DeleteUsecasesConfirmationDetails,
+} from './application/usecase-designer/usecase/dto/delete-usecases.schema.js';
 export {AddCkvsCommand} from './application/usecase-designer/spf-module/add-ckvs/add-ckvs.command.js';
 export type {AddCkvsResult} from './application/usecase-designer/spf-module/add-ckvs/add-ckvs-result.js';
 export {RemoveCkvsCommand} from './application/usecase-designer/spf-module/remove-ckvs/remove-ckvs.command.js';

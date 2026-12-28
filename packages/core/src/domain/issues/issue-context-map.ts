@@ -292,6 +292,13 @@ export interface IssueContextMap {
     {DELETE_STALE_EDIT: Context}
   >;
 
+  /**
+   * `impactedEntity`: an imported subgraph that deleting the requested use
+   * cases would remove from the file, and whose removal the request does not
+   * confirm. `impactedUsecases`: the requested use cases that contain it.
+   */
+  [ISSUE_CODE.UC_IMPORTED_SUBGRAPH_REMOVAL_UNCONFIRMED]: CodeContext;
+
   // Validation rules (validation-rules-design §5.8, §7, §8).
   /**
    * `impactedEntity`: the module. `zeroKeyCkv`: its zero-key CKV entry.
