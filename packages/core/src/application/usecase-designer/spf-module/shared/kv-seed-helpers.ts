@@ -91,7 +91,7 @@ export async function resolveCkvSeedParams(
 
 /**
  * Creates a zero-CKV (valueDefinitionSystemIds: []) seeded with the given
- * parameter definitions — normally the module's CKV policy (REQ-POL-CKV-03).
+ * parameter definitions — normally the module's CKV policy.
  * An empty list creates a zero CKV without payloads.
  */
 export async function createZeroCkv(

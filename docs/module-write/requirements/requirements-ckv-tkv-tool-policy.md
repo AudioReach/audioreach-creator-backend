@@ -21,7 +21,8 @@ Today that set is implicit. It is just the `ckv_parameter_payload` / `tkv_parame
 | `GET /:id/ckv-parameters` | Implemented (returns CKV policy) |
 | `GET /:id/tkv-parameters` | Implemented (returns per-TKV policy) |
 | `POST /:id/ckvs`, `DELETE /:id/ckvs` | Seed from / preserve CKV policy |
-| `POST /:id/ckv-parameters`, `DELETE /:id/ckv-parameters` | Update CKV policy |
+| `POST /:id/ckv-parameters` | Add parameters to all CKVs |
+| `DELETE /:id/ckv-parameters` | Remove selected parameters from all CKVs |
 | `POST /:id/tags/:tagId/tkvs`, `DELETE …/tkvs` | Response reflects derived TKV policy |
 | `POST /:id/tkv-parameters` | Response reflects derived TKV policy |
 | `DELETE /:id/tkv-parameters` | Deletes TKVs left with no parameters |
@@ -109,7 +110,7 @@ Upload still succeeds.
 A validation rule in the SaveFile group (alongside ARC-MOD-005 Zero-CKV mix) reports the same condition, using the same issue code, against the committed file state. This matches every other SaveFile rule: the validation query repository reads base tables only. Every CKV of a module (zero CKV included) must carry exactly the CKV policy parameters. A module whose policy is empty is skipped, since there is no list to compare against.
 
 ### REQ-POL-VAL-03: Fix option
-The issue offers a fix option, "Add the missing parameters to the CKVs of Module …". It runs the existing POST ckv-parameters command (`AddCkvParametersCommand`) with the missing policy parameters. That command adds default payloads (`serializeDefaultParameterData`) to every CKV of the module that lacks them, the affected CKV included, and leaves the policy unchanged because the parameters are already in it.
+The issue offers a fix option, "Add the missing parameters to the CKVs of Module …". It runs `AddCkvParametersCommand` with the missing policy parameters. That command adds default payloads (`serializeDefaultParameterData`) to every CKV of the module that lacks them, the affected CKV included. The same command backs POST `/ckv-parameters`.
 
 Parameters a CKV carries **outside** the policy (drift) are reported in the same issue but have no fix option.
 
@@ -151,21 +152,19 @@ If the module's CKV policy is empty, the handler does two things in the same tra
 - seeds the new CKVs from that set.
 
 ### REQ-POL-CKV-03: DELETE /ckvs: policy preserved
-Removing CKVs never changes the CKV policy. When the last keyed CKV is removed and the zero CKV is restored, the zero CKV is seeded from the CKV policy, not from all calibratable parameters.
+Removing CKVs never changes the CKV policy. Removing the last CKV leaves the module with no CKVs; DELETE /ckvs does not create a replacement zero CKV.
 
-### REQ-POL-CKV-04: POST /ckv-parameters: calibratable only
+### REQ-POL-CKV-04: Internal AddCkvParametersCommand: calibratable only
 Each requested parameter must belong to the module definition and be calibratable. Otherwise a per-parameter issue is returned and the parameter is skipped (best-effort batch).
 
-### REQ-POL-CKV-05: POST /ckv-parameters: update policy
-Each accepted parameter is added to the CKV policy (idempotent), and a default payload is added to every CKV of the module that lacks it, keyed and zero alike. If the module has no CKV, a zero CKV is created first (existing REQ-ACP-04).
+### REQ-POL-CKV-05: POST /ckv-parameters: add missing payloads
+For each requested calibratable parameter, add it to the module policy and add a default payload to every CKV that lacks one, keyed and zero alike. Preserve existing payloads. If at least one valid parameter is accepted and the module has no CKVs, create a zero CKV and seed it with defaults for the accepted parameters. The operation is idempotent and is also used by the validation fix.
 
-### REQ-POL-CKV-06: DELETE /ckv-parameters: remove everywhere
-Each requested parameter is removed from the CKV policy and from **every** CKV of the module, the zero CKV included.
+### REQ-POL-CKV-06: DELETE /ckv-parameters: remove selected parameters everywhere
+Every requested parameter is removed from the CKV policy and from every CKV of the module, the zero CKV included.
 
-### REQ-POL-CKV-07: DELETE /ckv-parameters: empty policy
-If the CKV policy becomes empty, every CKV of the module is deleted, the zero CKV included. The module is left with no CKV, the same state upload gives a module with an empty policy (REQ-POL-UP-03). A later POST ckv-parameters recreates the zero CKV (REQ-POL-CKV-05).
-
-The response reports the deleted CKVs in `removedCkvSystemIds`.
+### REQ-POL-CKV-07: DELETE /ckv-parameters: CKV cleanup
+If the requested removals empty the module policy, every CKV is deleted, the zero CKV included, and no replacement zero CKV is created. A later POST creates a zero CKV when it adds at least one valid parameter. If the policy remains non-empty, delete keyed CKVs left without payloads; if no CKV remains, create a zero CKV seeded from the remaining policy.
 
 ### REQ-POL-CKV-08: Create module
 Creating a module instance stages a CKV policy containing every calibratable parameter of its definition. The initial zero CKV is seeded from that policy.
@@ -210,7 +209,7 @@ A parameter is calibratable when its definition's `toolPolicies` contain `CALIBR
 |---|---|---|
 | REQ-PARAMLIST-01 (CKV param list read from an existing CKV) | REQ-POL-CKV-01 | Read from the CKV policy instead. |
 | REQ-PARAMLIST-02 (all CALIBRATION params when no keyed CKV) | REQ-POL-CKV-02 / -03 | Used only when the policy is empty. |
-| REQ-RCK-04 (zero CKV re-seeded with all CALIBRATION params) | REQ-POL-CKV-03 | Re-seeded from the policy. |
+| REQ-RCK-04 (zero CKV re-seeded after final CKV deletion) | REQ-POL-CKV-03 | No replacement CKV is created; the module remains without CKVs. |
 | REQ-ACP-02 (parameter validation) | REQ-POL-CKV-04 | Adds the calibratable check. |
 | REQ-DCP-02 (remove from non-zero CKVs only) | REQ-POL-CKV-06 | The zero CKV is included. |
 | REQ-DCP-03 (empty CKV collapse + zero-CKV restore with CALIBRATION params) | REQ-POL-CKV-07 | Collapse is driven by an empty policy; no CKV remains, the zero CKV included. |

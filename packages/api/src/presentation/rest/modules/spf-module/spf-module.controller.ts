@@ -156,13 +156,13 @@ import {
   CkvResponseDto,
   TagInfoResponseDto,
   TkvResponseDto,
+  AddCkvParametersResponseDto,
+  CkvParameterRemovalResponseDto,
   CkvParametersResponseDto,
   TkvParametersResponseDto,
-  CkvParameterRemovalResponseDto,
   TkvParameterRemovalResponseDto,
   TkvParameterItem,
   AddCkvsResponseDto,
-  AddCkvParametersResponseDto,
   RemoveCkvsResponseDto,
   RemoveSpfModuleResponseDto,
 )
@@ -1101,11 +1101,10 @@ export class SpfModuleController extends BaseController {
   })
   @UseGuards(SessionGuard)
   async removeCkvs(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', ParseIntPipe) _projectId: number,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
     @Body() request: DeleteCkvsRequestDto,
     @ArcSession() session: ActiveSession,
-    @ClientId() clientId: string,
   ): Promise<ApiResult<RemoveCkvsResponseDto>> {
     const command = new RemoveCkvsCommand(
       spfModuleSystemId,
@@ -1117,30 +1116,8 @@ export class SpfModuleController extends BaseController {
     );
     if (cmdResult.kind === RESULT_KIND.Fail) return toApiResult(cmdResult);
 
-    const {addedZeroCkvSystemId} = cmdResult.data;
-    const removedCkvSystemIds = cmdResult.data.removedCkvSystemIds.map(String);
-
-    if (addedZeroCkvSystemId === undefined) {
-      return toApiResult(cmdResult, () => ({
-        removedCkvSystemIds,
-        addedCkvs: [],
-      }));
-    }
-
-    const query = new SpfModuleQuery(
-      [Number(spfModuleSystemId)],
-      projectId,
-      true,
-      false,
-      clientId,
-    );
-    const readResult =
-      await this.queryBus.execute<Result<SpfModuleDto[]>>(query);
-    return toApiResult(readResult, data => ({
-      removedCkvSystemIds,
-      addedCkvs: (data[0]?.ckvs ?? []).filter(
-        c => c.systemId === String(addedZeroCkvSystemId),
-      ),
+    return toApiResult(cmdResult, data => ({
+      removedCkvSystemIds: data.removedCkvSystemIds.map(String),
     }));
   }
 
@@ -1453,10 +1430,7 @@ export class SpfModuleController extends BaseController {
     return toApiResult(result);
   }
 
-  /**
-   * Add parameter(s) to ALL CKVs in the module.
-   * Creates parameter payloads for all existing CKVs.
-   */
+  /** Add parameter(s) to all CKVs in the module. */
   @Post('/:spfModuleSystemId/ckv-parameters')
   @HttpCode(HttpStatus.OK)
   @ApiParam({
@@ -1509,10 +1483,7 @@ export class SpfModuleController extends BaseController {
     }));
   }
 
-  /**
-   * Remove parameter(s) from ALL CKVs in the module.
-   * Returns information about removed parameters and affected CKVs for undo/redo support.
-   */
+  /** Remove parameter(s) from all CKVs in the module. */
   @Delete('/:spfModuleSystemId/ckv-parameters')
   @ApiParam({
     name: 'spfModuleSystemId',

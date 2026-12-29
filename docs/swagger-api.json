@@ -17055,6 +17055,52 @@
           "supportedParameters"
         ]
       },
+      "AddCkvParametersResponseDto": {
+        "type": "object",
+        "properties": {
+          "affectedCkvSystemIds": {
+            "description": "CKV system IDs that had parameters added",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "affectedCkvSystemIds"
+        ]
+      },
+      "CkvParameterRemovalResponseDto": {
+        "type": "object",
+        "properties": {
+          "removedParameterSystemIds": {
+            "description": "Array of parameter system IDs that were removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "removedCkvSystemIds": {
+            "description": "Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "affectedCkvSystemIds": {
+            "description": "Array of CKV system IDs that still exist but had the parameter stripped from them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "removedParameterSystemIds",
+          "removedCkvSystemIds",
+          "affectedCkvSystemIds"
+        ]
+      },
       "ParamInfoDto": {
         "type": "object",
         "properties": {
@@ -17132,37 +17178,6 @@
           "tkvParameters"
         ]
       },
-      "CkvParameterRemovalResponseDto": {
-        "type": "object",
-        "properties": {
-          "removedParameterSystemIds": {
-            "description": "Array of parameter system IDs that were removed",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "removedCkvSystemIds": {
-            "description": "Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "affectedCkvSystemIds": {
-            "description": "Array of CKV system IDs that still exist but had the parameter stripped from them.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "removedParameterSystemIds",
-          "removedCkvSystemIds",
-          "affectedCkvSystemIds"
-        ]
-      },
       "TkvParameterRemovalItem": {
         "type": "object",
         "properties": {
@@ -17225,21 +17240,6 @@
           "addedCkvs"
         ]
       },
-      "AddCkvParametersResponseDto": {
-        "type": "object",
-        "properties": {
-          "affectedCkvSystemIds": {
-            "description": "CKV system IDs that had parameters added",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "affectedCkvSystemIds"
-        ]
-      },
       "RemoveCkvsResponseDto": {
         "type": "object",
         "properties": {
@@ -17249,18 +17249,10 @@
             "items": {
               "type": "string"
             }
-          },
-          "addedCkvs": {
-            "description": "CKVs implicitly added as a side effect. The zero placeholder CKV is created when the last non-zero CKV is removed. Empty if no CKVs were auto-created.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CkvResponseDto"
-            }
           }
         },
         "required": [
-          "removedCkvSystemIds",
-          "addedCkvs"
+          "removedCkvSystemIds"
         ]
       },
       "RemoveSpfModuleResponseDto": {
