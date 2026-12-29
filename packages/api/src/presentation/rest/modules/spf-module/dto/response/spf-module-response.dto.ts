@@ -53,7 +53,6 @@ export class TkvParametersResponseDto {
 /**
  * Response DTO for POST /ckv-parameters.
  * Returns the CKV system IDs that had parameters added.
- * Use GET /spf-modules?include=ckvs to retrieve the updated supportedParameters per CKV.
  */
 export class AddCkvParametersResponseDto {
   @ApiProperty({
@@ -76,8 +75,7 @@ export class CkvParameterRemovalResponseDto {
 
   @ApiProperty({
     description:
-      'Array of CKV system IDs that were deleted because their last parameter was removed. ' +
-      'Empty array if no CKVs were deleted.',
+      'Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.',
     type: [String],
   })
   removedCkvSystemIds!: string[];
@@ -150,8 +148,7 @@ export class AddCkvsResponseDto {
 
 /**
  * Response DTO for removing CKVs from an SPF module.
- * Returns the removed CKV system IDs and any CKVs added as a domain side effect
- * (e.g. the zero placeholder CKV is created when the last non-zero CKV is removed).
+ * Returns the removed CKV system IDs.
  */
 export class RemoveCkvsResponseDto {
   @ApiProperty({
@@ -159,14 +156,6 @@ export class RemoveCkvsResponseDto {
     type: [String],
   })
   removedCkvSystemIds!: string[];
-
-  @ApiProperty({
-    description:
-      'CKVs implicitly added as a side effect. The zero placeholder CKV is created ' +
-      'when the last non-zero CKV is removed. Empty if no CKVs were auto-created.',
-    type: [CkvResponseDto],
-  })
-  addedCkvs!: CkvResponseDto[];
 }
 
 /**

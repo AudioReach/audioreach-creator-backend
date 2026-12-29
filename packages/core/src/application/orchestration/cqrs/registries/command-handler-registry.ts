@@ -418,8 +418,7 @@ export class CommandHandlerRegistry {
         new AddCkvsHandler(deps.uow, deps.idGeneration, deps.logger),
     });
     this.commandHandlerFactories.set(RemoveCkvsCommand, {
-      create: deps =>
-        new RemoveCkvsHandler(deps.uow, deps.idGeneration, deps.logger),
+      create: deps => new RemoveCkvsHandler(deps.uow),
     });
     this.commandHandlerFactories.set(AddTagsCommand, {
       create: deps => new AddTagsHandler(deps.uow, deps.idGeneration),

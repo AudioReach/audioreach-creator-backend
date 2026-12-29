@@ -7,7 +7,6 @@ import type {
   UnitOfWork,
   ModuleRepository,
   ModuleDefinitionRepository,
-  IdGenerationPort,
 } from '@arc/core';
 import {ResourceNotFoundException} from '../../../../../../src/application/shared/exceptions/index.js';
 import {RemoveCkvsHandler} from '../../../../../../src/application/usecase-designer/spf-module/remove-ckvs/remove-ckvs.handler.js';
@@ -83,13 +82,6 @@ function makeDefRepo(): jest.Mocked<ModuleDefinitionRepository> {
   } as unknown as jest.Mocked<ModuleDefinitionRepository>;
 }
 
-function makeIdGen(): jest.Mocked<IdGenerationPort> {
-  let c = 1000;
-  return {
-    getNextId: jest.fn().mockImplementation(() => Promise.resolve(c++)),
-  } as any;
-}
-
 function makeUow(
   moduleRepo: jest.Mocked<ModuleRepository>,
   defRepo: jest.Mocked<ModuleDefinitionRepository>,
@@ -115,7 +107,7 @@ describe('RemoveCkvsHandler', () => {
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
     await expect(
-      new RemoveCkvsHandler(uow, makeIdGen()).handle(
+      new RemoveCkvsHandler(uow).handle(
         new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
@@ -124,55 +116,54 @@ describe('RemoveCkvsHandler', () => {
   it('calls removeCkv for each valid ckvSystemId', async () => {
     const moduleRepo = makeModuleRepo();
     const uow = makeUow(moduleRepo, makeDefRepo());
-    await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+    await new RemoveCkvsHandler(uow).handle(
       new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
     );
     expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(CKV_ID, MODULE_ID);
   });
 
-  it('creates zero CKV when last non-zero CKV is removed', async () => {
+  it('does not create a zero CKV when the last non-zero CKV is removed', async () => {
     const moduleRepo = makeModuleRepo();
     const uow = makeUow(moduleRepo, makeDefRepo());
-    const result = await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+    const result = await new RemoveCkvsHandler(uow).handle(
       new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
     );
-    expect(moduleRepo.createCkv).toHaveBeenCalledTimes(1);
-    const kvDataArg = (moduleRepo.createCkv as jest.MockedFunction<any>).mock
-      .calls[0][0];
-    expect(kvDataArg.valueDefinitionSystemIds).toHaveLength(0);
-    expect(result.data?.addedZeroCkvSystemId).toBeDefined();
+    expect(moduleRepo.createCkv).not.toHaveBeenCalled();
+    expect(result.data).toEqual({
+      groupId: 'grp',
+      removedCkvSystemIds: [CKV_ID],
+    });
   });
 
-  it('seeds the restored zero CKV from the CKV policy and keeps the policy (REQ-POL-CKV-03)', async () => {
+  it('does not query or change the CKV policy when removing the last CKV', async () => {
     const moduleRepo = makeModuleRepo();
     const defRepo = makeDefRepo();
     const uow = makeUow(moduleRepo, defRepo);
-    await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+    await new RemoveCkvsHandler(uow).handle(
       new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
     );
-    expect(defRepo.getParameterDefinitions).toHaveBeenCalledWith(DEF_ID, [200]);
-    const kvDataArg = (moduleRepo.createCkv as jest.MockedFunction<any>).mock
-      .calls[0][0];
-    expect(
-      kvDataArg.parameterPayloads.map(
-        (p: {paramDefintionSystemId: number}) => p.paramDefintionSystemId,
-      ),
-    ).toEqual([200]);
+    expect(defRepo.getParameterDefinitions).not.toHaveBeenCalled();
+    expect(moduleRepo.getCkvPolicy).not.toHaveBeenCalled();
     expect(moduleRepo.addCkvPolicyParams).not.toHaveBeenCalled();
     expect(moduleRepo.removeCkvPolicyParams).not.toHaveBeenCalled();
+    expect(moduleRepo.createCkv).not.toHaveBeenCalled();
   });
 
-  it('restores an empty zero CKV when the policy is empty', async () => {
+  it('does not create a replacement when the removed CKV is zero-key', async () => {
     const moduleRepo = makeModuleRepo({
-      getCkvPolicy: jest.fn().mockResolvedValue([]),
+      getAllCkvsForModule: jest.fn().mockResolvedValue([
+        {
+          systemId: CKV_ID,
+          spfModuleSystemId: MODULE_ID,
+          valueDefinitionSystemIds: [],
+        },
+      ]),
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
-    await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+    await new RemoveCkvsHandler(uow).handle(
       new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
     );
-    const kvDataArg = (moduleRepo.createCkv as jest.MockedFunction<any>).mock
-      .calls[0][0];
-    expect(kvDataArg.parameterPayloads).toHaveLength(0);
+    expect(moduleRepo.createCkv).not.toHaveBeenCalled();
   });
 
   it('does not create zero CKV when other non-zero CKVs remain', async () => {
@@ -191,10 +182,10 @@ describe('RemoveCkvsHandler', () => {
       ]),
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
-    const result = await new RemoveCkvsHandler(uow, makeIdGen()).handle(
+    const result = await new RemoveCkvsHandler(uow).handle(
       new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
     );
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
-    expect(result.data?.addedZeroCkvSystemId).toBeUndefined();
+    expect(result.data?.removedCkvSystemIds).toEqual([CKV_ID]);
   });
 });

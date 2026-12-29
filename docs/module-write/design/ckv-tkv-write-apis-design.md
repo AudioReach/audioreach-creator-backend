@@ -286,11 +286,9 @@ packages/core/src/application/usecase-designer/spf-module/
 2. Load all CKVs.
 3. For each `ckvSystemId`:
    a. Confirm it exists on this module → per-item error if not.
-   b. `repo.removeCkv(ckvSystemId, moduleSystemId)`.
-4. After all removals, check if any non-zero CKVs remain.
-5. If none remain → create zero CKV (seed with all CALIBRATION params using `serializeDefaultParameterData`).
-6. `uow.commit()`.
-7. Return removed CKV data.
+   b. `repo.deleteCkv(ckvSystemId, moduleSystemId)`.
+4. `uow.commit()`.
+5. Return the removed CKV system IDs. Do not create a replacement zero CKV when no CKVs remain.
 
 ### 4.3 AddTagsHandler
 
@@ -351,29 +349,26 @@ packages/core/src/application/usecase-designer/spf-module/
 
 ### 4.7 AddCkvParametersHandler
 
+This handler serves both POST `/ckv-parameters` and the module validation fix dispatcher.
+
 **Flow:**
-1. Validate SpfModule.
-2. Load all non-zero CKVs via `getAllCkvsForModule()`.
-3. Load per-CKV payload maps via `getAllCkvParameterPayloads()`.
-4. For each `parameterSystemId`:
-   a. Validate param exists in module definition.
-   b. For each non-zero CKV: if param not already present → allocate `payloadSystemId`, call `serializeDefaultParameterData()`, `repo.addParameterToCkv(...)`.
-   c. Fallback: if no non-zero CKVs exist (or no insertion occurred), add to zero CKV instead.
-5. `uow.commit()`.
-6. Return `CkvParametersResponseDto` with updated parameter list.
+1. Validate the module and load definitions for the requested parameters.
+2. Keep parameters that exist and support CALIBRATION; report issues for invalid items.
+3. Load existing CKVs and payloads for the requested parameters.
+4. If at least one valid parameter is requested and no CKV exists, create a zero CKV.
+5. Add accepted parameters to the module policy. Seed every CKV missing a parameter with `serializeDefaultParameterData()`; preserve existing payloads.
+6. Commit and return the affected CKV IDs.
 
 ### 4.8 RemoveCkvParametersHandler
 
+This handler serves DELETE `/ckv-parameters` and removes requested parameters from the module policy and every CKV, including the zero CKV.
+
 **Flow:**
-1. Validate SpfModule.
-2. Load all CKVs + payload maps.
-3. For each `parameterSystemId`:
-   a. For each non-zero CKV: find payload row → `repo.removeParameterFromCkv(...)`.
-   b. Track which CKVs lost their last parameter.
-4. For CKVs with zero remaining payloads: `repo.removeCkv(...)`.
-5. If no non-zero CKVs remain after removals: restore zero CKV (seed with all remaining CALIBRATION params).
-6. `uow.commit()`.
-7. Return `CkvParameterRemovalResponseDto {removedParameterSystemIds, removedCkvSystemIds, affectedCkvSystemIds}`.
+1. Load all CKVs and payloads for the requested parameter IDs.
+2. Remove the requested IDs from the policy and delete their payloads from every CKV.
+3. If the policy becomes empty, delete all CKVs and do not create a zero CKV.
+4. If the policy remains non-empty, delete keyed CKVs left without payloads. If no CKV remains, create a zero CKV and seed it from the remaining policy.
+5. Commit and return removed parameter IDs, removed CKV IDs, and affected CKV IDs.
 
 ### 4.9 AddTkvParametersHandler
 

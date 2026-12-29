@@ -4,7 +4,7 @@
 
 ## Scope
 
-These requirements cover the 10 write endpoints in `SpfModuleController` that are currently `NotImplementedException` placeholders:
+These requirements cover the 10 CKV, TKV, tag, and module write endpoints in `SpfModuleController`:
 
 1. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckvs`
 2. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckvs`
@@ -29,8 +29,8 @@ These requirements cover the 10 write endpoints in `SpfModuleController` that ar
 | DELETE /tags | RemoveTagForModule (batch by tagSystemId) |
 | POST /tags/:tagSystemId/tkvs | AddTkvForModule (batch under one tag) |
 | DELETE /tags/:tagSystemId/tkvs | RemoveTkvForModule (batch by tkvSystemId under one tag) |
-| POST /ckv-parameters | UpdatePidCkvPolicy(supportCkv=true) over a list of parameterSystemIds |
-| DELETE /ckv-parameters | UpdatePidCkvPolicy(supportCkv=false) over a list of parameterSystemIds |
+| POST /ckv-parameters | Add parameters to every CKV in the module |
+| DELETE /ckv-parameters | Remove selected parameters from every CKV in the module |
 | POST /tkv-parameters | UpdatePidTkvPolicy(supportTkv=true) per TKV, over a list of parameterSystemIds |
 | DELETE /tkv-parameters | UpdatePidTkvPolicy(supportTkv=false) per TKV, over a list of parameterSystemIds |
 
@@ -128,11 +128,11 @@ Process each `ckvSystemId` independently. Skip (return error for that entry) if 
 ### REQ-RCK-03: CKV removal
 Stage DELETE rows for the CKV and all its `CkvParameterPayload` children.
 
-### REQ-RCK-04: Zero-CKV restoration
-After removing all requested CKVs, check if any non-zero CKVs remain. If none remain, create a zero CKV and seed it with all CALIBRATION parameters (REQ-PARAMLIST-02).
+### REQ-RCK-04: No zero-CKV restoration
+After removing all requested CKVs, do not create a replacement zero CKV, even if no CKVs remain.
 
 ### REQ-RCK-05: Response
-Return the list of `CkvDto` for all successfully removed CKVs.
+Return `removedCkvSystemIds` for all successfully removed CKVs. The DELETE response does not include `addedCkvs`.
 
 ---
 
@@ -218,46 +218,46 @@ Return `TkvDto[]` for all successfully removed TKVs.
 
 ## 7. POST /ckv-parameters — Add parameters to all CKVs
 
-Maps to `UpdatePidCkvPolicy(supportCkv=true)` applied to a list of `parameterSystemIds`.
+Maps to `UpdatePidCkvPolicy(supportCkv=true)` over a list of `parameterSystemIds`.
 
 ### REQ-ACP-01: Module validation
-Validate SpfModule exists. Throw 404 if not found.
+Validate the SPF module exists. Return 404 if it does not.
 
 ### REQ-ACP-02: Parameter validation
-For each `parameterSystemId`, verify it exists in the module definition's parameter list. Per-item error if not found.
+Each requested parameter must exist in the module definition and support CALIBRATION. Invalid items produce per-item issues; valid items continue.
 
-### REQ-ACP-03: Add to existing CKVs
-For each validated parameter, iterate all non-zero CKVs on the module. For any CKV that does not already have a payload for this parameter, stage CREATE of `CkvParameterPayload` seeded with `serializeDefaultParameterData(param)`.
+### REQ-ACP-03: Add to all CKVs
+For each valid parameter, add it to the module policy and add a default payload to every CKV that does not already contain it. Preserve existing payload data.
 
 ### REQ-ACP-04: Zero-CKV fallback
-If no non-zero CKVs exist, add the parameter to the zero CKV instead (or create the zero CKV if absent). This matches C# UCP-F-04 behavior.
+If the module has no CKVs and at least one valid parameter is requested, create a zero CKV and seed it with defaults for the accepted parameters. Create no CKV when no valid parameter is accepted.
 
-### REQ-ACP-05: Idempotency per CKV
-If a CKV already has a payload for the given parameter, skip it (no-op for that CKV).
+### REQ-ACP-05: Idempotency
+If a parameter is already present on a CKV, leave its payload unchanged.
 
 ### REQ-ACP-06: Response
-Return `CkvParametersResponseDto` containing the updated list of all parameters supported across all CKVs.
+Return `AddCkvParametersResponseDto` with the CKV system IDs that were affected.
 
 ---
 
 ## 8. DELETE /ckv-parameters — Remove parameters from all CKVs
 
-Maps to `UpdatePidCkvPolicy(supportCkv=false)` applied to a list of `parameterSystemIds`.
+Maps to `UpdatePidCkvPolicy(supportCkv=false)` over a list of `parameterSystemIds`.
 
 ### REQ-DCP-01: Module validation
-Validate SpfModule exists. Throw 404 if not found.
+Validate the SPF module exists. Return 404 if it does not.
 
-### REQ-DCP-02: Remove from all CKVs
-For each `parameterSystemId`, iterate all non-zero CKVs and stage DELETE for the `CkvParameterPayload` row where it exists.
+### REQ-DCP-02: Remove from every CKV
+Remove each requested parameter from the module policy and every CKV payload, including the zero CKV.
 
-### REQ-DCP-03: Empty CKV collapse
-If removing a parameter leaves a CKV with zero remaining parameter payloads, delete the CKV itself (and restore zero-CKV if it was the last non-zero CKV, per the zero-CKV invariant — same as REQ-RCK-04).
+### REQ-DCP-03: Empty policy behavior
+If parameter removal empties the module policy, delete all CKVs, including the zero CKV. Leave the module with no CKVs; a later POST recreates a zero CKV when at least one valid parameter is added.
 
-### REQ-DCP-04: Response
-Return `CkvParameterRemovalResponseDto` containing:
-- `removedParameterSystemIds`: parameters that were actually removed.
-- `removedCkvSystemIds`: CKVs deleted because they became empty.
-- `affectedCkvSystemIds`: CKVs that had the parameter removed but still exist.
+### REQ-DCP-04: Non-empty policy behavior
+Delete keyed CKVs left without payloads. If all keyed CKVs are removed while parameters remain in the policy and no zero CKV exists, create a zero CKV seeded with defaults for the remaining policy.
+
+### REQ-DCP-05: Response
+Return `CkvParameterRemovalResponseDto` with removed parameter IDs, removed CKV IDs, and affected CKV IDs.
 
 ---
 

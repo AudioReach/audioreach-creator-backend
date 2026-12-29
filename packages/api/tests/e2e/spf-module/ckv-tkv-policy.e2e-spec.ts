@@ -249,5 +249,6 @@ describe('CKV / TKV parameter policy E2E (REQ-POL-GET-*, REQ-POL-CKV-*)', () => 
     const [afterAdd] = await getModules([moduleId]);
     expect(afterAdd.ckvs).toHaveLength(1);
     expect(paramIds(afterAdd.ckvs[0].supportedParameters)).toEqual([policy[0]]);
+    expect(afterAdd.ckvs[0].keyValuePairs).toEqual([]);
   }, 120_000);
 });

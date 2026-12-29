@@ -25,7 +25,8 @@ effects.
 | Endpoint | Primary operation | Implicit side effect |
 |---|---|---|
 | `POST /:spfModuleSystemId/ckvs` | Create the requested calibration bins | Remove the zero placeholder CKV if it exists |
-| `DELETE /:spfModuleSystemId/ckv-parameters` | Remove parameters from all CKVs | Delete any CKVs that now have no parameters |
+| `POST /:spfModuleSystemId/ckv-parameters` | Add parameters to all CKVs | Seed missing parameter payloads; create a zero CKV if none exists |
+| `DELETE /:spfModuleSystemId/ckv-parameters` | Remove selected parameters from all CKVs | Remove empty CKVs; if the policy becomes empty, remove every CKV |
 | `DELETE /:spfModuleSystemId` *(planned)* | Remove the SPF module | Delete the container and subgraph if this was the last module |
 
 The client needs to know about all affected entities — primary and implicit — for two reasons:
@@ -69,11 +70,16 @@ class AddCkvsResponse {
   removedCkvSystemIds: string[];
 }
 
+// POST /ckv-parameters
+class AddCkvParametersResponse {
+  affectedCkvSystemIds: string[];
+}
+
 // DELETE /ckv-parameters
-class RemoveCkvParametersResponse {
-  removedParameterSystemIds: number[];
-  removedCkvSystemIds: string[];   // implicit — CKVs deleted because last param was removed
-  affectedCkvSystemIds: string[];  // explicit — CKVs still alive, parameter stripped from them
+class CkvParameterRemovalResponse {
+  removedParameterSystemIds: string[];
+  removedCkvSystemIds: string[];
+  affectedCkvSystemIds: string[];
 }
 ```
 
@@ -168,11 +174,9 @@ export class AddCkvsResponse {
   removedCkvSystemIds!: string[];   // zero CKV removed; empty array if no zero CKV existed
 }
 
-// DELETE /:spfModuleSystemId/ckv-parameters
-export class RemoveCkvParametersResponse {
-  removedParameterSystemIds!: number[];
-  removedCkvSystemIds!: string[];   // CKVs deleted because their last parameter was removed
-  affectedCkvSystemIds!: string[];  // CKVs still alive; the parameter was stripped from them
+// PUT /:spfModuleSystemId/ckv-parameters
+export class CkvParametersResponse {
+  parameters!: ParamInfo[];        // complete resulting parameter set
 }
 
 // DELETE /:spfModuleSystemId  (endpoint not yet implemented; DTO defined for when it is)
