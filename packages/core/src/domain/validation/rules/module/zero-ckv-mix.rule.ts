@@ -71,7 +71,7 @@ export class ZeroCkvMixRule implements ValidationRule<ModuleValidationContext> {
             commandType: FIX_COMMAND_TYPE.RemoveCkvs,
             commandPayload: {
               spfModuleSystemId: String(module.systemId),
-              ckvSystemIds: [String(zeroCkv.systemId)],
+              ckvSystemId: String(zeroCkv.systemId),
             },
             requiredClientInputs: [],
             relatedEntities: {module: moduleRef},

@@ -5261,7 +5261,9 @@
         "tags": [
           "spf-modules"
         ]
-      },
+      }
+    },
+    "/arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/ckvs/{ckvSystemId}": {
       "delete": {
         "operationId": "SpfModuleController_removeCkvs",
         "parameters": [
@@ -5284,43 +5286,21 @@
               "example": "12345",
               "type": "string"
             }
+          },
+          {
+            "name": "ckvSystemId",
+            "required": true,
+            "in": "path",
+            "description": "System ID of the CKV to remove",
+            "schema": {
+              "example": "67890",
+              "type": "string"
+            }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "description": "Request body parameter type: DeleteCkvsRequestDto",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeleteCkvsRequestDto"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "CKVs removed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/RemoveCkvsResponseDto"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "207": {
-            "description": "Partial success - some CKVs were not removed",
+            "description": "CKV removed successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -5341,13 +5321,13 @@
             }
           },
           "404": {
-            "description": "Project or SPF module not found"
+            "description": "Project, SPF module, or CKV not found"
           },
           "422": {
-            "description": "Failed to remove CKVs"
+            "description": "Failed to remove the CKV"
           }
         },
-        "summary": "Remove CKVs from an SPF module",
+        "summary": "Remove one CKV from an SPF module",
         "tags": [
           "spf-modules"
         ]
@@ -16600,21 +16580,6 @@
           "ckvs"
         ]
       },
-      "DeleteCkvsRequestDto": {
-        "type": "object",
-        "properties": {
-          "ckvSystemIds": {
-            "description": "Array of CKV system IDs to remove",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "ckvSystemIds"
-        ]
-      },
       "CreateTagsRequestDto": {
         "type": "object",
         "properties": {
@@ -17157,16 +17122,13 @@
       "RemoveCkvsResponseDto": {
         "type": "object",
         "properties": {
-          "removedCkvSystemIds": {
-            "description": "System IDs of the removed CKVs",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "removedCkvSystemId": {
+            "type": "string",
+            "description": "System ID of the removed CKV"
           }
         },
         "required": [
-          "removedCkvSystemIds"
+          "removedCkvSystemId"
         ]
       },
       "RemoveSpfModuleResponseDto": {

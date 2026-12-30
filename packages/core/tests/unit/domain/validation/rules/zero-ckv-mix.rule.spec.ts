@@ -63,7 +63,7 @@ function expectedFact(
         commandType: 'RemoveCkvsCommand',
         commandPayload: {
           spfModuleSystemId: String(moduleSystemId),
-          ckvSystemIds: [String(ckvSystemId)],
+          ckvSystemId: String(ckvSystemId),
         },
         requiredClientInputs: [],
         relatedEntities: {module: moduleRef},

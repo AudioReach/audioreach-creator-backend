@@ -157,15 +157,14 @@ export class AddCkvsResponseDto {
 }
 
 /**
- * Response DTO for removing CKVs from an SPF module.
- * Returns the removed CKV system IDs.
+ * Response DTO for removing one CKV from an SPF module.
  */
 export class RemoveCkvsResponseDto {
   @ApiProperty({
-    description: 'System IDs of the removed CKVs',
-    type: [String],
+    description: 'System ID of the removed CKV',
+    type: String,
   })
-  removedCkvSystemIds!: string[];
+  removedCkvSystemId!: string;
 }
 
 /**

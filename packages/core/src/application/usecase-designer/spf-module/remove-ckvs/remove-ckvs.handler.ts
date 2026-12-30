@@ -4,16 +4,16 @@
  */
 import type {CommandHandler} from '../../../orchestration/cqrs/commands/command-handler.js';
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
+import {ResourceNotFoundException} from '../../../shared/exceptions/index.js';
 import {Result} from '../../../shared/result/result.js';
 import {IssueFactory} from '../../../../shared/issues/factories.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {RemoveCkvsCommand} from './remove-ckvs.command.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 
 export interface RemoveCkvsResult {
   groupId: string;
-  removedCkvSystemIds: number[];
+  removedCkvSystemId: number;
 }
 
 export class RemoveCkvsHandler implements CommandHandler<
@@ -32,28 +32,22 @@ export class RemoveCkvsHandler implements CommandHandler<
     );
     const existingCkvMap = new Map(existingCkvs.map(c => [c.systemId, c]));
 
-    const issues: LegacyIssue[] = [];
-    const toRemove: Array<(typeof existingCkvs)[number]> = [];
-    for (const ckvSystemId of new Set(command.ckvSystemIds)) {
-      if (!existingCkvMap.has(ckvSystemId)) {
-        issues.push(IssueFactory.notFound(ENTITY_TYPE.Ckv, ckvSystemId));
-      } else {
-        toRemove.push(existingCkvMap.get(ckvSystemId)!);
-      }
+    const ckv = existingCkvMap.get(command.ckvSystemId);
+    if (!ckv) {
+      throw new ResourceNotFoundException(
+        'Requested CKV was not found on the SPF module.',
+        [IssueFactory.notFound(ENTITY_TYPE.Ckv, command.ckvSystemId)],
+      );
     }
 
     return transact(async () => {
-      const removedCkvSystemIds: number[] = [];
-      for (const ckv of toRemove) {
-        await moduleRepo.deleteCkv(ckv.systemId, command.spfModuleSystemId);
-        removedCkvSystemIds.push(ckv.systemId);
-      }
+      await moduleRepo.deleteCkv(ckv.systemId, command.spfModuleSystemId);
 
       const data: RemoveCkvsResult = {
         groupId,
-        removedCkvSystemIds,
+        removedCkvSystemId: ckv.systemId,
       };
-      return issues.length > 0 ? Result.partial(data, issues) : Result.ok(data);
+      return Result.ok(data);
     });
   }
 }

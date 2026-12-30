@@ -46,13 +46,13 @@ describe('ProjectController.applyFix', () => {
     const {controller, commandBus} = createController();
     commandBus.execute.mockResolvedValueOnce({
       kind: RESULT_KIND.Ok,
-      data: {groupId: 'g1', removedCkvSystemIds: [10]},
+      data: {groupId: 'g1', removedCkvSystemId: 10},
       issues: [],
     });
 
     const body: ApplyFixRequestDto = {
       commandType: 'RemoveCkvsCommand',
-      commandPayload: {spfModuleSystemId: '1', ckvSystemIds: ['10']},
+      commandPayload: {spfModuleSystemId: '1', ckvSystemId: '10'},
     };
 
     const result = await controller.applyFix('1', body, session);

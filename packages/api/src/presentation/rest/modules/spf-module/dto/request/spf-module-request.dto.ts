@@ -145,21 +145,6 @@ export class CreateCkvsRequestDto {
 }
 
 /**
- * Request DTO for removing one or more CKVs from an SPF module.
- */
-export class DeleteCkvsRequestDto {
-  @ApiProperty({
-    description: 'Array of CKV system IDs to remove',
-    type: [String],
-    required: true,
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  @IsString({each: true})
-  ckvSystemIds!: string[];
-}
-
-/**
  * Request DTO for adding (associating) one or more tags to an SPF module.
  */
 export class CreateTagsRequestDto {

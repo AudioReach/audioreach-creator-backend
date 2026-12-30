@@ -108,16 +108,29 @@ describe('RemoveCkvsHandler', () => {
     const uow = makeUow(moduleRepo, makeDefRepo());
     await expect(
       new RemoveCkvsHandler(uow).handle(
-        new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+        new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
   });
 
-  it('calls removeCkv for each valid ckvSystemId', async () => {
+  it('throws ResourceNotFoundException when the requested CKV is not found', async () => {
+    const moduleRepo = makeModuleRepo({
+      getAllCkvsForModule: jest.fn().mockResolvedValue([]),
+    });
+    const uow = makeUow(moduleRepo, makeDefRepo());
+    await expect(
+      new RemoveCkvsHandler(uow).handle(
+        new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
+      ),
+    ).rejects.toThrow(ResourceNotFoundException);
+    expect(moduleRepo.deleteCkv).not.toHaveBeenCalled();
+  });
+
+  it('removes the requested CKV', async () => {
     const moduleRepo = makeModuleRepo();
     const uow = makeUow(moduleRepo, makeDefRepo());
     await new RemoveCkvsHandler(uow).handle(
-      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+      new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
     );
     expect(moduleRepo.deleteCkv).toHaveBeenCalledWith(CKV_ID, MODULE_ID);
   });
@@ -126,12 +139,12 @@ describe('RemoveCkvsHandler', () => {
     const moduleRepo = makeModuleRepo();
     const uow = makeUow(moduleRepo, makeDefRepo());
     const result = await new RemoveCkvsHandler(uow).handle(
-      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+      new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
     );
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
     expect(result.data).toEqual({
       groupId: 'grp',
-      removedCkvSystemIds: [CKV_ID],
+      removedCkvSystemId: CKV_ID,
     });
   });
 
@@ -140,7 +153,7 @@ describe('RemoveCkvsHandler', () => {
     const defRepo = makeDefRepo();
     const uow = makeUow(moduleRepo, defRepo);
     await new RemoveCkvsHandler(uow).handle(
-      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+      new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
     );
     expect(defRepo.getParameterDefinitions).not.toHaveBeenCalled();
     expect(moduleRepo.getCkvPolicy).not.toHaveBeenCalled();
@@ -161,7 +174,7 @@ describe('RemoveCkvsHandler', () => {
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
     await new RemoveCkvsHandler(uow).handle(
-      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+      new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
     );
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
   });
@@ -183,9 +196,9 @@ describe('RemoveCkvsHandler', () => {
     });
     const uow = makeUow(moduleRepo, makeDefRepo());
     const result = await new RemoveCkvsHandler(uow).handle(
-      new RemoveCkvsCommand(String(MODULE_ID), [String(CKV_ID)]),
+      new RemoveCkvsCommand(String(MODULE_ID), String(CKV_ID)),
     );
     expect(moduleRepo.createCkv).not.toHaveBeenCalled();
-    expect(result.data?.removedCkvSystemIds).toEqual([CKV_ID]);
+    expect(result.data?.removedCkvSystemId).toBe(CKV_ID);
   });
 });

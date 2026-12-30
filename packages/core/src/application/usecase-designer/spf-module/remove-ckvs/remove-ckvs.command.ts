@@ -8,6 +8,7 @@ import type {SessionMode} from '../../../shared/change-vocabulary.js';
 import {parseId} from '../../shared/parse-id.js';
 import {InvalidInputException} from '../../../shared/exceptions/invalid-input.exception.js';
 
+/** Removes one CKV from an SPF module. */
 export class RemoveCkvsCommand extends BaseCommand {
   static override readonly requiresSession = true;
   static override readonly allowedModes: readonly SessionMode[] = [
@@ -16,24 +17,22 @@ export class RemoveCkvsCommand extends BaseCommand {
   ];
 
   readonly spfModuleSystemId: number;
-  readonly ckvSystemIds: number[];
+  readonly ckvSystemId: number;
 
-  constructor(spfModuleSystemId: string, ckvSystemIds: string[]) {
+  constructor(spfModuleSystemId: string, ckvSystemId: string) {
     super();
     this.spfModuleSystemId = parseId(spfModuleSystemId, 'spfModuleSystemId');
-    this.ckvSystemIds = ckvSystemIds.map(value =>
-      parseId(value, 'ckvSystemId'),
-    );
+    this.ckvSystemId = parseId(ckvSystemId, 'ckvSystemId');
   }
 
   static fromPayload(payload: Record<string, unknown>): RemoveCkvsCommand {
-    const ckvSystemIds = payload['ckvSystemIds'];
-    if (!Array.isArray(ckvSystemIds)) {
-      throw new InvalidInputException('ckvSystemIds must be an array');
+    const ckvSystemId = payload['ckvSystemId'];
+    if (typeof ckvSystemId !== 'string') {
+      throw new InvalidInputException('ckvSystemId must be a string');
     }
     return new RemoveCkvsCommand(
       String(payload['spfModuleSystemId']),
-      ckvSystemIds.map(String),
+      ckvSystemId,
     );
   }
 }

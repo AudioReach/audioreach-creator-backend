@@ -12,7 +12,7 @@
  * and `POST /apply-fix` uses it to find the command.
  */
 export const FIX_COMMAND_TYPE = {
-  /** Removes CKV entries from one module; offered by ARC-MOD-005. */
+  /** Removes one CKV entry from a module; offered by ARC-MOD-005. */
   RemoveCkvs: 'RemoveCkvsCommand',
   /** Adds missing CKV parameters; offered by ARC-MOD-006. */
   AddCkvParameters: 'AddCkvParametersCommand',
