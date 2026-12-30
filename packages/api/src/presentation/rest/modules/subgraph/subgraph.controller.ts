@@ -493,7 +493,7 @@ export class SubgraphController extends BaseController {
   }
 
   /**
-   * Update container ID for all modules in a subgraph.
+   * Move modules assigned to the source container in the selected subgraph.
    */
   @Patch('/:subgraphSystemId/container-id')
   @ApiParam({
@@ -505,9 +505,9 @@ export class SubgraphController extends BaseController {
   @UseGuards(SessionGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiDocumentationWithExample({
-    summary: 'Update container ID for all modules in a subgraph',
+    summary: 'Update the container ID for its modules in a subgraph',
     description:
-      'Updates all modules within the subgraph to the specified container. Creates a new container if it does not exist.',
+      'Moves only modules assigned to the old container in the selected subgraph. Copies the source properties if the destination ID is unused.',
     requestDto: UpdateSubgraphContainerIdRequestDto,
     responses: [
       {
@@ -515,8 +515,24 @@ export class SubgraphController extends BaseController {
         description: 'Container ID updated',
       },
       {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Invalid ID or destination outside the allowed range',
+      },
+      {
+        status: HttpStatus.UNAUTHORIZED,
+        description: 'Authentication required',
+      },
+      {
+        status: HttpStatus.FORBIDDEN,
+        description: 'An active Designer or Diff Merge session is required',
+      },
+      {
         status: HttpStatus.NOT_FOUND,
-        description: 'Subgraph not found',
+        description: 'Subgraph or source container assignment not found',
+      },
+      {
+        status: HttpStatus.CONFLICT,
+        description: 'Destination container ID is already reserved',
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,

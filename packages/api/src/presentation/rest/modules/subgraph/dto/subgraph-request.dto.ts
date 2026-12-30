@@ -30,10 +30,16 @@ export class PatchSubgraphRequestDto extends createZodDto(
 
 export class UpdateSubgraphContainerIdRequestDto extends createZodDto(
   z.object({
-    oldContainerNaturalId: z.number().int(),
-    newContainerNaturalId: z.number().int(),
+    oldContainerNaturalId: z.number().int().min(0),
+    newContainerNaturalId: z.number().int().min(0),
   }),
-) {}
+) {
+  @Allow()
+  oldContainerNaturalId!: number;
+
+  @Allow()
+  newContainerNaturalId!: number;
+}
 
 export class CreateVcpmCkvRequestDto extends createZodDto(
   z.object({

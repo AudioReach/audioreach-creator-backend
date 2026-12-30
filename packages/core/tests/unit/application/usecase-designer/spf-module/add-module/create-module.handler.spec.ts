@@ -218,6 +218,7 @@ function makeNaturalIdGen(): NaturalIdGenerationPort {
   const counters: Record<string, number> = {};
   return {
     registerBatch: jest.fn(),
+    register: jest.fn(),
     getNextId: jest.fn().mockImplementation((_fileId: number, type: string) => {
       counters[type] = (counters[type] ?? 0) + 1;
       return counters[type];

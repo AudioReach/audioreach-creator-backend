@@ -23,6 +23,7 @@ import type {ContainerPropertyDataFetcher} from './container-property-data-fetch
  */
 export type ContainerFilters = {
   systemId?: number | number[];
+  naturalId?: number | number[];
   $or?: ContainerFilters[];
 };
 

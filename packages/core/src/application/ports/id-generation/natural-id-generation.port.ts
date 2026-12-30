@@ -18,6 +18,8 @@ export interface NaturalIdEntriesLoader {
 export interface NaturalIdGenerationPort {
   registerBatch(fileSystemId: number, entries: NaturalIdEntry[]): void;
 
+  register(fileSystemId: number, entry: NaturalIdEntry): boolean;
+
   initialize(fileSystemId: number): Promise<void>;
 
   clear(fileSystemId: number): void;

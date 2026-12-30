@@ -69,6 +69,31 @@ describe('executeReducedEditActionsInFixedOrder', () => {
     expect(calls).toEqual([8, 2]);
   });
 
+  it('creates a destination container before applying module reassignments', async () => {
+    const calls: string[] = [];
+    const manager = {
+      getRepository: (table: string) => ({
+        insert: jest.fn(async () => calls.push(`${table}:CREATE`)),
+        update: jest.fn(async () => calls.push(`${table}:UPDATE`)),
+      }),
+    } as unknown as EntityManager;
+
+    await executeReducedEditActionsInFixedOrder(manager, [
+      {
+        ...action(ENTITY_NAMES.SpfModule, CHANGE_OPERATION.Update, 1),
+        values: {containerSystemId: 2},
+      },
+      action(ENTITY_NAMES.ContainerPropertyData, CHANGE_OPERATION.Create, 3),
+      action(ENTITY_NAMES.Container, CHANGE_OPERATION.Create, 2),
+    ]);
+
+    expect(calls).toEqual([
+      'Container:CREATE',
+      'SpfModule:UPDATE',
+      'ContainerPropertyData:CREATE',
+    ]);
+  });
+
   it('supports updates for synthetic-ID relationship tables', async () => {
     const updates: string[] = [];
     const manager = {

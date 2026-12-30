@@ -34,6 +34,17 @@ describe('NaturalIdRegistry', () => {
     expect(registry.getNextId(2, NaturalIdType.SUBGRAPH)).toBe(0xb0000002);
   });
 
+  it('claims an exact ID for one file and allows allocation after release', () => {
+    const type = NaturalIdType.CONTAINER;
+    const id = 0xe0000001;
+    expect(registry.register(1, {type, naturalId: id})).toBe(true);
+    expect(registry.register(1, {type, naturalId: id})).toBe(false);
+    expect(registry.register(2, {type, naturalId: id})).toBe(true);
+    expect(registry.getNextId(1, type)).toBe(id + 1);
+    expect(registry.release(1, type, id)).toBe(true);
+    expect(registry.getNextId(1, type)).toBe(id);
+  });
+
   it('load-01: ensureLoaded invokes loader exactly once for concurrent calls', async () => {
     const loader = jest
       .fn()

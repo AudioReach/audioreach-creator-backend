@@ -11,9 +11,8 @@ import {encodeStackSize} from '../shared/utils/container-stack-size-codec.js';
 
 /**
  * Creates a new container by copying all properties from the source container.
- * Stack size is always initialized to 0 rather than copied — it must be
- * recalculated by the caller based on the modules that will be placed in
- * the new container.
+ * By default stack size starts at zero for the single-module move.
+ * A subgraph container ID change preserves every source payload.
  *
  * Used by:
  *   - PatchSpfModuleHandler — PATCH auto-create case (containerId targeting a
@@ -25,22 +24,24 @@ export function buildContainerCopy(
   newSystemId: number,
   newContainerId: number,
   fileSystemId: number,
+  preserveStackSize = false,
 ): ContainerClass {
   const copy = new ContainerClass(newSystemId, newContainerId, fileSystemId);
   for (const [propId, propVal] of source.properties) {
-    if (propId === CONTAINER_PROP_ID_STACK_SIZE) continue;
+    if (!preserveStackSize && propId === CONTAINER_PROP_ID_STACK_SIZE) continue;
     copy.properties.set(
       propId,
       new ContainerPropertyValue(propId, propVal.getPayloadCopy()),
     );
   }
-  // Stack size is always initialized to 0 — must be recalculated after module placement.
-  copy.properties.set(
-    CONTAINER_PROP_ID_STACK_SIZE,
-    new ContainerPropertyValue(
+  if (!preserveStackSize) {
+    copy.properties.set(
       CONTAINER_PROP_ID_STACK_SIZE,
-      encodeStackSize(0),
-    ),
-  );
+      new ContainerPropertyValue(
+        CONTAINER_PROP_ID_STACK_SIZE,
+        encodeStackSize(0),
+      ),
+    );
+  }
   return copy;
 }

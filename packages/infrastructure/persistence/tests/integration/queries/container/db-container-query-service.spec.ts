@@ -477,4 +477,74 @@ describe('DbContainerQueryService.findPropertyPayloads Integration Tests', () =>
       });
     });
   });
+
+  describe('findContainerByNaturalId', () => {
+    it('returns the effective staged container with its properties', async () => {
+      const {fileSystemId} = await createFileDependency();
+      const session = await createSession(fileSystemId);
+      await containerRepository.save({
+        systemId: 1,
+        naturalId: 10,
+        containerTypeSystemId: 0,
+        fileSystemId,
+      });
+      await editActionRepository.save([
+        {
+          sessionId: session.sessionId,
+          targetTable: ENTITY_NAMES.Container,
+          targetSystemId: 1,
+          aggregateId: 1,
+          operation: CHANGE_OPERATION.Delete,
+          changeStatus: CHANGE_STATUS.Staged,
+          source: SOURCE.Manual,
+          fieldPath: null,
+          newValue: {},
+          linkedEntityGroupId: null,
+        },
+        {
+          sessionId: session.sessionId,
+          targetTable: ENTITY_NAMES.Container,
+          targetSystemId: 2,
+          aggregateId: 2,
+          operation: CHANGE_OPERATION.Create,
+          changeStatus: CHANGE_STATUS.Staged,
+          source: SOURCE.Manual,
+          fieldPath: null,
+          newValue: {
+            systemId: 2,
+            naturalId: 20,
+            containerTypeSystemId: 0,
+            fileSystemId,
+          },
+          linkedEntityGroupId: null,
+        },
+        {
+          sessionId: session.sessionId,
+          targetTable: ENTITY_NAMES.ContainerPropertyData,
+          targetSystemId: 200,
+          aggregateId: 2,
+          operation: CHANGE_OPERATION.Create,
+          changeStatus: CHANGE_STATUS.Staged,
+          source: SOURCE.Manual,
+          fieldPath: null,
+          newValue: {
+            systemId: 200,
+            containerSystemId: 2,
+            propertySystemId: 75,
+            payload: Buffer.from([0xcc]),
+          },
+          linkedEntityGroupId: null,
+        },
+      ]);
+
+      expect(
+        await service.findContainerByNaturalId(10, fileSystemId),
+      ).toBeNull();
+      const staged = await service.findContainerByNaturalId(20, fileSystemId);
+      expect(staged?.systemId).toBe(2);
+      expect(staged?.properties.get(75)?.getPayloadCopy()).toEqual(
+        Uint8Array.of(0xcc),
+      );
+    });
+  });
 });
