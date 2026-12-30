@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import {ApiProperty} from '@nestjs/swagger';
+import {ApiProperty, ApiPropertyOptional} from '@nestjs/swagger';
 import {createZodDto} from 'nestjs-zod';
 import {DeleteSpfModuleResultSchema} from '@arc/core';
 import {CkvResponseDto} from '../shared/ckv-response.dto.js';
@@ -51,41 +51,38 @@ export class TkvParametersResponseDto {
 }
 
 /**
- * Response DTO for POST /ckv-parameters.
- * Returns the CKV system IDs that had parameters added.
+ * Response DTO for PUT /ckv-parameters.
  */
-export class AddCkvParametersResponseDto {
+export class PutCkvParametersResponseDto {
   @ApiProperty({
-    description: 'CKV system IDs that had parameters added',
+    description: 'Parameter system IDs added to the module CKV policy',
     type: [String],
   })
-  affectedCkvSystemIds!: string[];
-}
+  addedParameterSystemIds!: string[];
 
-/**
- * Response DTO for CKV parameter removal operations.
- * Returns information about which parameters were removed and which CKVs were affected.
- */
-export class CkvParameterRemovalResponseDto {
   @ApiProperty({
-    description: 'Array of parameter system IDs that were removed',
+    description: 'Parameter system IDs removed from the module CKV policy',
     type: [String],
   })
   removedParameterSystemIds!: string[];
 
   @ApiProperty({
-    description:
-      'Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.',
+    description: 'CKV system IDs deleted after the policy became empty',
     type: [String],
   })
   removedCkvSystemIds!: string[];
 
   @ApiProperty({
-    description:
-      'Array of CKV system IDs that still exist but had the parameter stripped from them.',
+    description: 'CKV system IDs whose policy or parameter payloads changed',
     type: [String],
   })
   affectedCkvSystemIds!: string[];
+
+  @ApiPropertyOptional({
+    description: 'System ID of the zero CKV created for this module, if any',
+    type: String,
+  })
+  addedZeroCkvSystemId?: string;
 }
 
 /**

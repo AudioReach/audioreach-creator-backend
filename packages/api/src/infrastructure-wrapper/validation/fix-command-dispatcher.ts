@@ -5,7 +5,6 @@
 
 import {Injectable} from '@nestjs/common';
 import {
-  AddCkvParametersCommand,
   DeleteStaleManualUsecaseEditCommand,
   FIX_COMMAND_TYPE,
   InvalidInputException,
@@ -55,9 +54,6 @@ export class FixCommandDispatcher {
     );
     this.registry.set(FIX_COMMAND_TYPE.RemoveCkvs, payload =>
       RemoveCkvsCommand.fromPayload(payload),
-    );
-    this.registry.set(FIX_COMMAND_TYPE.AddCkvParameters, payload =>
-      AddCkvParametersCommand.fromPayload(payload),
     );
   }
 

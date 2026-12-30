@@ -12,7 +12,6 @@ import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
 import type {EntityRef} from '../../../identity/entity-identity.js';
 import type {IssueFact} from '../../../issues/issue-fact.js';
 import {findCkvPolicyMismatches} from '../../../entities/usecase-data/module/ckv-policy.js';
-import {FIX_COMMAND_TYPE} from '../../fix-command-types.js';
 import type {ValidationRule} from '../../validation-rule.js';
 import {VALIDATION_RULE_GROUP} from '../../validation-rule.js';
 import type {ModuleValidationContext} from '../../validation-context.js';
@@ -25,7 +24,7 @@ type CkvParamsNotCommonFact = IssueFact<
 export interface CkvParamsNotCommonInput {
   readonly module: EntityRef<'SpfModule'>;
   readonly ckv: EntityRef<'Ckv'>;
-  /** Policy parameters the CKV lacks. The fix option adds these. */
+  /** Policy parameters the CKV lacks. */
   readonly missingParameters: readonly EntityRef<'SpfModuleParameterDefinition'>[];
   /** Parameters the CKV carries outside the policy (drift); no fix. */
   readonly extraParameters?: readonly EntityRef<'SpfModuleParameterDefinition'>[];
@@ -53,24 +52,7 @@ export function buildCkvParamsNotCommonFact(
         ? {extraParameters}
         : {}),
     },
-    fixOptions:
-      missingParameters.length > 0
-        ? [
-            {
-              id: 'add-missing-parameters',
-              kind: 'ADD_MISSING_PARAMETERS',
-              commandType: FIX_COMMAND_TYPE.AddCkvParameters,
-              commandPayload: {
-                spfModuleSystemId: String(module.systemId),
-                parameterSystemIds: missingParameters.map(p =>
-                  String(p.systemId),
-                ),
-              },
-              requiredClientInputs: [],
-              relatedEntities: {module},
-            },
-          ]
-        : [],
+    fixOptions: [],
   };
 }
 
@@ -88,8 +70,7 @@ function paramRefs(
  *
  * Every CKV of a module instance (zero CKV included) must carry exactly the
  * module's CKV policy parameters (REQ-POL-VAL-02). One warning per CKV that
- * lacks policy parameters or carries parameters outside the policy. The fix
- * option adds the missing ones (REQ-POL-VAL-03); extra parameters have no fix.
+ * lacks policy parameters or carries parameters outside the policy.
  *
  * A module whose policy is empty is skipped: it has no parameter list to
  * compare against (for example a module uploaded with no CKVs).

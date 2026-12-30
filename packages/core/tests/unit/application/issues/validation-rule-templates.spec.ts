@@ -112,22 +112,7 @@ describe('validation rule templates', () => {
         missingParameters: missing.map(param),
         ...(extra ? {extraParameters: extra.map(param)} : {}),
       },
-      fixOptions:
-        missing.length > 0
-          ? [
-              {
-                id: 'add-missing-parameters',
-                kind: 'ADD_MISSING_PARAMETERS',
-                commandType: FIX_COMMAND_TYPE.AddCkvParameters,
-                commandPayload: {
-                  spfModuleSystemId: '80',
-                  parameterSystemIds: missing.map(String),
-                },
-                requiredClientInputs: [],
-                relatedEntities: {module: MODULE},
-              },
-            ]
-          : [],
+      fixOptions: [],
     });
 
     it('names the CKV by key:value pairs and counts the missing parameters', () => {

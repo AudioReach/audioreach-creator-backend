@@ -247,33 +247,16 @@ export class DeleteTkvsRequestDto {
 }
 
 /**
- * Request DTO for adding parameters to all CKVs in an SPF module.
+ * Request DTO for PUT of an SPF module's CKV parameter policy.
  */
-export class CreateCkvParametersRequestDto {
+export class PutCkvParametersRequestDto {
   @ApiProperty({
     description:
-      'Array of parameter system IDs to add to all CKVs in the module',
+      'Complete list of parameter system IDs. Omitted parameters are removed. An empty array removes all CKVs.',
     type: [String],
     required: true,
   })
   @IsArray()
-  @ArrayMinSize(1)
-  @IsString({each: true})
-  parameterSystemIds!: string[];
-}
-
-/**
- * Request DTO for removing parameters from all CKVs in an SPF module.
- */
-export class DeleteCkvParametersRequestDto {
-  @ApiProperty({
-    description:
-      'Array of parameter system IDs to remove from all CKVs in the module',
-    type: [String],
-    required: true,
-  })
-  @IsArray()
-  @ArrayMinSize(1)
   @IsString({each: true})
   parameterSystemIds!: string[];
 }

@@ -11,6 +11,7 @@ describe('FixCommandDispatcher', () => {
     const dispatcher = new FixCommandDispatcher();
 
     expect(dispatcher.resolve('DeleteDataLinkCommand')).toBeUndefined();
+    expect(dispatcher.resolve('AddCkvParametersCommand')).toBeUndefined();
   });
 
   it('create throws InvalidInputException for an unregistered command type', () => {
@@ -30,16 +31,5 @@ describe('FixCommandDispatcher', () => {
     });
 
     expect(command.constructor.name).toBe('RemoveCkvsCommand');
-  });
-
-  it('create builds AddCkvParametersCommand for the ARC-MOD-006 fix', () => {
-    const dispatcher = new FixCommandDispatcher();
-
-    const command = dispatcher.create('AddCkvParametersCommand', {
-      spfModuleSystemId: '1',
-      parameterSystemIds: ['101'],
-    });
-
-    expect(command.constructor.name).toBe('AddCkvParametersCommand');
   });
 });

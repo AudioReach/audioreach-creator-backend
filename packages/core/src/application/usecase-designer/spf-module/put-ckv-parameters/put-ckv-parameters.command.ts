@@ -7,7 +7,7 @@ import {SESSION_MODE} from '../../../shared/change-vocabulary.js';
 import type {SessionMode} from '../../../shared/change-vocabulary.js';
 import {parseId} from '../../shared/parse-id.js';
 
-export class RemoveCkvParametersCommand extends BaseCommand {
+export class PutCkvParametersCommand extends BaseCommand {
   static override readonly requiresSession = true;
   static override readonly allowedModes: readonly SessionMode[] = [
     SESSION_MODE.Designer,

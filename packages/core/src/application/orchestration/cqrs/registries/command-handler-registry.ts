@@ -156,10 +156,8 @@ import {AddTkvsCommand} from '../../../usecase-designer/spf-module/add-tkvs/add-
 import {AddTkvsHandler} from '../../../usecase-designer/spf-module/add-tkvs/add-tkvs.handler.js';
 import {RemoveTkvsCommand} from '../../../usecase-designer/spf-module/remove-tkvs/remove-tkvs.command.js';
 import {RemoveTkvsHandler} from '../../../usecase-designer/spf-module/remove-tkvs/remove-tkvs.handler.js';
-import {AddCkvParametersCommand} from '../../../usecase-designer/spf-module/add-ckv-parameters/add-ckv-parameters.command.js';
-import {AddCkvParametersHandler} from '../../../usecase-designer/spf-module/add-ckv-parameters/add-ckv-parameters.handler.js';
-import {RemoveCkvParametersCommand} from '../../../usecase-designer/spf-module/remove-ckv-parameters/remove-ckv-parameters.command.js';
-import {RemoveCkvParametersHandler} from '../../../usecase-designer/spf-module/remove-ckv-parameters/remove-ckv-parameters.handler.js';
+import {PutCkvParametersCommand} from '../../../usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.command.js';
+import {PutCkvParametersHandler} from '../../../usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.handler.js';
 import {AddTkvParametersCommand} from '../../../usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.command.js';
 import {AddTkvParametersHandler} from '../../../usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.handler.js';
 import {RemoveTkvParametersCommand} from '../../../usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.command.js';
@@ -433,17 +431,9 @@ export class CommandHandlerRegistry {
     this.commandHandlerFactories.set(RemoveTkvsCommand, {
       create: deps => new RemoveTkvsHandler(deps.uow),
     });
-    this.commandHandlerFactories.set(AddCkvParametersCommand, {
+    this.commandHandlerFactories.set(PutCkvParametersCommand, {
       create: deps =>
-        new AddCkvParametersHandler(deps.uow, deps.idGeneration, deps.logger),
-    });
-    this.commandHandlerFactories.set(RemoveCkvParametersCommand, {
-      create: deps =>
-        new RemoveCkvParametersHandler(
-          deps.uow,
-          deps.idGeneration,
-          deps.logger,
-        ),
+        new PutCkvParametersHandler(deps.uow, deps.idGeneration, deps.logger),
     });
     this.commandHandlerFactories.set(AddTkvParametersCommand, {
       create: deps => new AddTkvParametersHandler(deps.uow, deps.logger),

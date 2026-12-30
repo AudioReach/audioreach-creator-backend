@@ -333,8 +333,4 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
     REMOVE_ZERO_CKV: ({relatedEntities: {module}}) =>
       `Remove the zero-key CKV entry from ${name(module)}.`,
   },
-  [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: {
-    ADD_MISSING_PARAMETERS: ({relatedEntities: {module}}) =>
-      `Add the missing parameters to the CKVs of ${name(module)}.`,
-  },
 };

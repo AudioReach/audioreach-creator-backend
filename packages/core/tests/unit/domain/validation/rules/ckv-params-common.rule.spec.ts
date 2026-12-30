@@ -11,7 +11,6 @@ import {
 import {IssueSeverity} from '../../../../../src/shared/issues/index.js';
 import {ISSUE_CODE} from '../../../../../src/shared/issues/operational-codes.js';
 import {ENTITY_TYPE} from '../../../../../src/shared/entity-type.js';
-import {FIX_COMMAND_TYPE} from '../../../../../src/domain/validation/fix-command-types.js';
 import {VALIDATION_RULE_GROUP} from '../../../../../src/domain/validation/validation-rule.js';
 import {EMPTY_PREFERENCES} from '../../../../../src/domain/validation/validation-preferences.js';
 import type {ModuleValidationContext} from '../../../../../src/domain/validation/validation-context.js';
@@ -71,7 +70,7 @@ describe('CkvParamsCommonRule (REQ-POL-VAL-02)', () => {
     expect(rule.validate(context)).toEqual([]);
   });
 
-  it('reports a CKV missing policy parameters, with the add fix (REQ-POL-VAL-03)', () => {
+  it('reports a CKV missing policy parameters without a fix option', () => {
     const context = makeContext(
       [makeModule([1, 2, 3], [10, 11])],
       [
@@ -91,19 +90,7 @@ describe('CkvParamsCommonRule (REQ-POL-VAL-02)', () => {
           ckv: {entityType: ENTITY_TYPE.Ckv, systemId: 11},
           missingParameters: [paramRef(1), paramRef(3)],
         },
-        fixOptions: [
-          {
-            id: 'add-missing-parameters',
-            kind: 'ADD_MISSING_PARAMETERS',
-            commandType: FIX_COMMAND_TYPE.AddCkvParameters,
-            commandPayload: {
-              spfModuleSystemId: String(MODULE_ID),
-              parameterSystemIds: ['1', '3'],
-            },
-            requiredClientInputs: [],
-            relatedEntities: {module: moduleRef},
-          },
-        ],
+        fixOptions: [],
       },
     ]);
   });

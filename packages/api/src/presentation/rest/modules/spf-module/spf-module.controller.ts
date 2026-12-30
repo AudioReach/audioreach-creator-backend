@@ -37,8 +37,7 @@ import {
   DeleteTagsRequestDto,
   CreateTkvsRequestDto,
   DeleteTkvsRequestDto,
-  CreateCkvParametersRequestDto,
-  DeleteCkvParametersRequestDto,
+  PutCkvParametersRequestDto,
   CreateTkvParametersRequestDto,
   RemoveTkvParametersRequestDto,
 } from './dto/request/spf-module-request.dto.js';
@@ -84,10 +83,8 @@ import {
   type AddTkvsResult,
   RemoveTkvsCommand,
   type RemoveTkvsResult,
-  AddCkvParametersCommand,
-  type AddCkvParametersResult,
-  RemoveCkvParametersCommand,
-  type RemoveCkvParametersResult,
+  PutCkvParametersCommand,
+  type PutCkvParametersResult,
   AddTkvParametersCommand,
   type AddTkvParametersResult,
   RemoveTkvParametersCommand,
@@ -110,8 +107,7 @@ import {TkvResponseDto} from './dto/shared/tkv-response.dto.js';
 import {TagInfoResponseDto} from './dto/shared/tag-info-response.dto.js';
 import {
   AddCkvsResponseDto,
-  AddCkvParametersResponseDto,
-  CkvParameterRemovalResponseDto,
+  PutCkvParametersResponseDto,
   CkvParametersResponseDto,
   RemoveCkvsResponseDto,
   RemoveSpfModuleResponseDto,
@@ -148,16 +144,14 @@ import {
   DeleteTagsRequestDto,
   CreateTkvsRequestDto,
   DeleteTkvsRequestDto,
-  CreateCkvParametersRequestDto,
-  DeleteCkvParametersRequestDto,
+  PutCkvParametersRequestDto,
   CreateTkvParametersRequestDto,
   RemoveTkvParametersRequestDto,
   PatchSpfModuleRequestDto,
   CkvResponseDto,
   TagInfoResponseDto,
   TkvResponseDto,
-  AddCkvParametersResponseDto,
-  CkvParameterRemovalResponseDto,
+  PutCkvParametersResponseDto,
   CkvParametersResponseDto,
   TkvParametersResponseDto,
   TkvParameterRemovalResponseDto,
@@ -1430,8 +1424,8 @@ export class SpfModuleController extends BaseController {
     return toApiResult(result);
   }
 
-  /** Add parameter(s) to all CKVs in the module. */
-  @Post('/:spfModuleSystemId/ckv-parameters')
+  /** Replace the parameter policy across all CKVs in the module. */
+  @Put('/:spfModuleSystemId/ckv-parameters')
   @HttpCode(HttpStatus.OK)
   @ApiParam({
     name: 'spfModuleSystemId',
@@ -1441,18 +1435,23 @@ export class SpfModuleController extends BaseController {
     example: '12345',
   })
   @ApiDocumentationWithExample({
-    summary: 'Add parameters to all CKVs in an SPF module',
-    requestDto: CreateCkvParametersRequestDto,
+    summary: 'Set parameters for all CKVs in an SPF module',
+    description:
+      'Sets the module CKV parameter policy to the supplied list. ' +
+      'Parameters omitted from the list are removed from every CKV. ' +
+      'An empty list removes all CKVs.',
+    requestDto: PutCkvParametersRequestDto,
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'CKV parameters added successfully',
-        dto: AddCkvParametersResponseDto,
+        description: 'CKV parameter policy updated successfully',
+        dto: PutCkvParametersResponseDto,
       },
       {
         status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some CKV parameters were not added',
-        dto: AddCkvParametersResponseDto,
+        description:
+          'The requested list contains missing or non-calibratable parameters',
+        dto: PutCkvParametersResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
@@ -1460,75 +1459,32 @@ export class SpfModuleController extends BaseController {
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to add CKV parameters',
+        description: 'Failed to update CKV parameters',
       },
     ],
   })
   @UseGuards(SessionGuard)
-  async addCkvParameters(
+  async putCkvParameters(
     @Param('projectId') _projectId: string,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: CreateCkvParametersRequestDto,
+    @Body() request: PutCkvParametersRequestDto,
     @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<AddCkvParametersResponseDto>> {
-    const command = new AddCkvParametersCommand(
+  ): Promise<ApiResult<PutCkvParametersResponseDto>> {
+    const command = new PutCkvParametersCommand(
       spfModuleSystemId,
       request.parameterSystemIds,
     );
     const result = await this.commandBus.execute<
-      Result<AddCkvParametersResult>
+      Result<PutCkvParametersResult>
     >(command, session);
     return toApiResult(result, data => ({
-      affectedCkvSystemIds: data.affectedCkvSystemIds.map(String),
-    }));
-  }
-
-  /** Remove parameter(s) from all CKVs in the module. */
-  @Delete('/:spfModuleSystemId/ckv-parameters')
-  @ApiParam({
-    name: 'spfModuleSystemId',
-    required: true,
-    type: String,
-    description: 'System id of an SPF module',
-    example: '12345',
-  })
-  @ApiDocumentationWithExample({
-    summary: 'Remove parameters from all CKVs in an SPF module',
-    requestDto: DeleteCkvParametersRequestDto,
-    responses: [
-      {
-        status: HttpStatus.OK,
-        description: 'CKV parameters removed successfully',
-        dto: CkvParameterRemovalResponseDto,
-      },
-      {
-        status: HttpStatus.NOT_FOUND,
-        description: 'Project or SPF module not found',
-      },
-      {
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to remove CKV parameters',
-      },
-    ],
-  })
-  @UseGuards(SessionGuard)
-  async removeCkvParameters(
-    @Param('projectId') _projectId: string,
-    @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: DeleteCkvParametersRequestDto,
-    @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<CkvParameterRemovalResponseDto>> {
-    const command = new RemoveCkvParametersCommand(
-      spfModuleSystemId,
-      request.parameterSystemIds,
-    );
-    const result = await this.commandBus.execute<
-      Result<RemoveCkvParametersResult>
-    >(command, session);
-    return toApiResult(result, data => ({
+      addedParameterSystemIds: data.addedParameterSystemIds.map(String),
       removedParameterSystemIds: data.removedParameterSystemIds.map(String),
       removedCkvSystemIds: data.removedCkvSystemIds.map(String),
       affectedCkvSystemIds: data.affectedCkvSystemIds.map(String),
+      ...(data.addedZeroCkvSystemId !== undefined
+        ? {addedZeroCkvSystemId: String(data.addedZeroCkvSystemId)}
+        : {}),
     }));
   }
 

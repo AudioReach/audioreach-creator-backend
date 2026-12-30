@@ -14,7 +14,6 @@ import type {KeyDefinition} from '../../../../../../src/domain/entities/definiti
 import {asSystemId} from '../../../../../../src/shared/types/branded-ids.js';
 import {ISSUE_CODE} from '../../../../../../src/shared/issues/operational-codes.js';
 import {IssueSeverity} from '../../../../../../src/shared/issues/index.js';
-import {FIX_COMMAND_TYPE} from '../../../../../../src/domain/validation/fix-command-types.js';
 import {ENTITY_TYPE} from '../../../../../../src/shared/entity-type.js';
 
 const DEF_ID = 1;
@@ -135,16 +134,7 @@ describe('buildCkvPolicyUploadIssues (REQ-POL-VAL-01)', () => {
       displayName: "Module 'mic-proc' (0x00004001)",
     });
     expect(issue.impactedUsecases).toEqual([]);
-    expect(issue.fixOptions).toEqual([
-      expect.objectContaining({
-        systemId: 'add-missing-parameters',
-        commandType: FIX_COMMAND_TYPE.AddCkvParameters,
-        commandPayload: {
-          spfModuleSystemId: String(0x50),
-          parameterSystemIds: [String(P_MUTE)],
-        },
-      }),
-    ]);
+    expect(issue.fixOptions).toEqual([]);
   });
 
   it('names a zero CKV with empty brackets', () => {
