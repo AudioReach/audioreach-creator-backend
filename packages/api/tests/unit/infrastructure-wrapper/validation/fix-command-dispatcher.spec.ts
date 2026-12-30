@@ -27,7 +27,7 @@ describe('FixCommandDispatcher', () => {
 
     const command = dispatcher.create('RemoveCkvsCommand', {
       spfModuleSystemId: '1',
-      ckvSystemIds: ['10'],
+      ckvSystemId: '10',
     });
 
     expect(command.constructor.name).toBe('RemoveCkvsCommand');

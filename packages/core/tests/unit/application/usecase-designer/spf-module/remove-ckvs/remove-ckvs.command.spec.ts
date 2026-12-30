@@ -10,13 +10,13 @@ describe('RemoveCkvsCommand.fromPayload', () => {
   it('constructs command with correct ids', () => {
     const cmd = RemoveCkvsCommand.fromPayload({
       spfModuleSystemId: '5',
-      ckvSystemIds: ['10', '20'],
+      ckvSystemId: '10',
     });
     expect(cmd.spfModuleSystemId).toBe(5);
-    expect(cmd.ckvSystemIds).toEqual([10, 20]);
+    expect(cmd.ckvSystemId).toBe(10);
   });
 
-  it('throws InvalidInputException when ckvSystemIds is missing', () => {
+  it('throws InvalidInputException when ckvSystemId is missing', () => {
     expect(() =>
       RemoveCkvsCommand.fromPayload({spfModuleSystemId: '5'}),
     ).toThrow(InvalidInputException);
@@ -26,7 +26,16 @@ describe('RemoveCkvsCommand.fromPayload', () => {
     expect(() =>
       RemoveCkvsCommand.fromPayload({
         spfModuleSystemId: 'abc',
-        ckvSystemIds: [],
+        ckvSystemId: '10',
+      }),
+    ).toThrow(InvalidInputException);
+  });
+
+  it('throws InvalidInputException when ckvSystemId is not a string', () => {
+    expect(() =>
+      RemoveCkvsCommand.fromPayload({
+        spfModuleSystemId: '5',
+        ckvSystemId: ['10'],
       }),
     ).toThrow(InvalidInputException);
   });

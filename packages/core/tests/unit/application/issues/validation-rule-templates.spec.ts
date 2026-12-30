@@ -49,7 +49,7 @@ describe('validation rule templates', () => {
           id: 'remove-zero-ckv',
           kind: 'REMOVE_ZERO_CKV',
           commandType: FIX_COMMAND_TYPE.RemoveCkvs,
-          commandPayload: {spfModuleSystemId: '80', ckvSystemIds: ['16']},
+          commandPayload: {spfModuleSystemId: '80', ckvSystemId: '16'},
           requiredClientInputs: [],
           relatedEntities: {module: MODULE},
         },

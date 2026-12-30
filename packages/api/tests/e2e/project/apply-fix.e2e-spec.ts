@@ -143,7 +143,7 @@ describe('POST /arc-api/v1/projects/:projectId/apply-fix — ARC-MOD-005 fix end
     expect(issues[0].fixOptions[0].commandType).toBe('RemoveCkvsCommand');
     expect(issues[0].fixOptions[0].commandPayload).toEqual({
       spfModuleSystemId: String(targetModuleSystemId),
-      ckvSystemIds: [String(zeroCkvSystemId)],
+      ckvSystemId: String(zeroCkvSystemId),
     });
   });
 
@@ -161,7 +161,7 @@ describe('POST /arc-api/v1/projects/:projectId/apply-fix — ARC-MOD-005 fix end
         commandType: 'RemoveCkvsCommand',
         commandPayload: {
           spfModuleSystemId: String(targetModuleSystemId),
-          ckvSystemIds: [String(zeroCkvSystemId)],
+          ckvSystemId: String(zeroCkvSystemId),
         },
       });
 

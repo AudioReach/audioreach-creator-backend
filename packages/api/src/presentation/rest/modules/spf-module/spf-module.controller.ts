@@ -32,7 +32,6 @@ import {
   CreateSpfModuleRequestDto,
   CloneSpfModuleRequestDto,
   CreateCkvsRequestDto,
-  DeleteCkvsRequestDto,
   CreateTagsRequestDto,
   DeleteTagsRequestDto,
   CreateTkvsRequestDto,
@@ -139,7 +138,6 @@ import {
   CreateSpfModuleRequestDto,
   CloneSpfModuleRequestDto,
   CreateCkvsRequestDto,
-  DeleteCkvsRequestDto,
   CreateTagsRequestDto,
   DeleteTagsRequestDto,
   CreateTkvsRequestDto,
@@ -1058,10 +1056,10 @@ export class SpfModuleController extends BaseController {
   }
 
   /**
-   * Remove one or more CKVs from an SPF module.
-   * Returns the removed CKVs for undo/redo support.
+   * Remove one CKV from an SPF module.
+   * Returns the removed CKV system ID for undo/redo support.
    */
-  @Delete('/:spfModuleSystemId/ckvs')
+  @Delete('/:spfModuleSystemId/ckvs/:ckvSystemId')
   @ApiParam({
     name: 'spfModuleSystemId',
     required: true,
@@ -1069,27 +1067,28 @@ export class SpfModuleController extends BaseController {
     description: 'System id of an SPF module',
     example: '12345',
   })
+  @ApiParam({
+    name: 'ckvSystemId',
+    required: true,
+    type: String,
+    description: 'System ID of the CKV to remove',
+    example: '67890',
+  })
   @ApiDocumentationWithExample({
-    summary: 'Remove CKVs from an SPF module',
-    requestDto: DeleteCkvsRequestDto,
+    summary: 'Remove one CKV from an SPF module',
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'CKVs removed successfully',
-        dto: RemoveCkvsResponseDto,
-      },
-      {
-        status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some CKVs were not removed',
+        description: 'CKV removed successfully',
         dto: RemoveCkvsResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
-        description: 'Project or SPF module not found',
+        description: 'Project, SPF module, or CKV not found',
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to remove CKVs',
+        description: 'Failed to remove the CKV',
       },
     ],
   })
@@ -1097,13 +1096,10 @@ export class SpfModuleController extends BaseController {
   async removeCkvs(
     @Param('projectId', ParseIntPipe) _projectId: number,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: DeleteCkvsRequestDto,
+    @Param('ckvSystemId') ckvSystemId: string,
     @ArcSession() session: ActiveSession,
   ): Promise<ApiResult<RemoveCkvsResponseDto>> {
-    const command = new RemoveCkvsCommand(
-      spfModuleSystemId,
-      request.ckvSystemIds,
-    );
+    const command = new RemoveCkvsCommand(spfModuleSystemId, ckvSystemId);
     const cmdResult = await this.commandBus.execute<Result<RemoveCkvsResult>>(
       command,
       session,
@@ -1111,7 +1107,7 @@ export class SpfModuleController extends BaseController {
     if (cmdResult.kind === RESULT_KIND.Fail) return toApiResult(cmdResult);
 
     return toApiResult(cmdResult, data => ({
-      removedCkvSystemIds: data.removedCkvSystemIds.map(String),
+      removedCkvSystemId: String(data.removedCkvSystemId),
     }));
   }
 
