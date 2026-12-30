@@ -62,8 +62,8 @@ export function buildCkvParamsNotCommonFact(
               commandType: FIX_COMMAND_TYPE.AddCkvParameters,
               commandPayload: {
                 spfModuleSystemId: String(module.systemId),
-                parameterSystemIds: missingParameters.map(p =>
-                  String(p.systemId),
+                parameterSystemIds: missingParameters.map(parameter =>
+                  String(parameter.systemId),
                 ),
               },
               requiredClientInputs: [],
@@ -89,7 +89,8 @@ function paramRefs(
  * Every CKV of a module instance (zero CKV included) must carry exactly the
  * module's CKV policy parameters (REQ-POL-VAL-02). One warning per CKV that
  * lacks policy parameters or carries parameters outside the policy. The fix
- * option adds the missing ones (REQ-POL-VAL-03); extra parameters have no fix.
+ * option adds missing parameters to the module's CKV policy; extra parameters
+ * have no fix.
  *
  * A module whose policy is empty is skipped: it has no parameter list to
  * compare against (for example a module uploaded with no CKVs).

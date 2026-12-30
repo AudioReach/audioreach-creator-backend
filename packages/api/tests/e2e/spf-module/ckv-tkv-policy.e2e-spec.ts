@@ -181,12 +181,13 @@ describe('CKV / TKV parameter policy E2E (REQ-POL-GET-*, REQ-POL-CKV-*)', () => 
     const [target] = policy;
 
     const removed = await request(httpServer)
-      .delete(`${base()}/${moduleId}/ckv-parameters`)
+      .put(`${base()}/${moduleId}/ckv-parameters`)
       .set(auth())
-      .send({parameterSystemIds: [target]})
+      .send({parameterSystemIds: policy.filter(id => id !== target)})
       .timeout(30_000)
       .expect(200);
     expect(removed.body.data.removedParameterSystemIds).toEqual([target]);
+    expect(removed.body.data.addedParameterSystemIds).toEqual([]);
     expect(removed.body.data.removedCkvSystemIds).toEqual([]);
 
     expect(await getCkvPolicy(moduleId)).toEqual(
@@ -198,12 +199,13 @@ describe('CKV / TKV parameter policy E2E (REQ-POL-GET-*, REQ-POL-CKV-*)', () => 
       expect(paramIds(ckv.supportedParameters)).not.toContain(target);
     }
 
-    await request(httpServer)
-      .post(`${base()}/${moduleId}/ckv-parameters`)
+    const reAdded = await request(httpServer)
+      .put(`${base()}/${moduleId}/ckv-parameters`)
       .set(auth())
-      .send({parameterSystemIds: [target]})
+      .send({parameterSystemIds: policy})
       .timeout(30_000)
       .expect(200);
+    expect(reAdded.body.data.addedParameterSystemIds).toEqual([target]);
     expect(await getCkvPolicy(moduleId)).toEqual(policy);
 
     await request(httpServer)
@@ -228,11 +230,14 @@ describe('CKV / TKV parameter policy E2E (REQ-POL-GET-*, REQ-POL-CKV-*)', () => 
     const policy = await getCkvPolicy(moduleId);
 
     const removed = await request(httpServer)
-      .delete(`${base()}/${moduleId}/ckv-parameters`)
+      .put(`${base()}/${moduleId}/ckv-parameters`)
       .set(auth())
-      .send({parameterSystemIds: policy})
+      .send({parameterSystemIds: []})
       .timeout(30_000)
       .expect(200);
+    expect(
+      [...(removed.body.data.removedParameterSystemIds as string[])].sort(),
+    ).toEqual([...policy].sort());
     expect(removed.body.data.removedCkvSystemIds).toHaveLength(
       module!.ckvs.length,
     );
@@ -240,14 +245,18 @@ describe('CKV / TKV parameter policy E2E (REQ-POL-GET-*, REQ-POL-CKV-*)', () => 
     const [afterRemove] = await getModules([moduleId]);
     expect(afterRemove.ckvs).toHaveLength(0);
 
-    await request(httpServer)
-      .post(`${base()}/${moduleId}/ckv-parameters`)
+    const added = await request(httpServer)
+      .put(`${base()}/${moduleId}/ckv-parameters`)
       .set(auth())
       .send({parameterSystemIds: [policy[0]]})
       .timeout(30_000)
       .expect(200);
+    expect(added.body.data.addedZeroCkvSystemId).toEqual(expect.any(String));
     const [afterAdd] = await getModules([moduleId]);
     expect(afterAdd.ckvs).toHaveLength(1);
+    expect(afterAdd.ckvs[0].systemId).toBe(
+      added.body.data.addedZeroCkvSystemId,
+    );
     expect(paramIds(afterAdd.ckvs[0].supportedParameters)).toEqual([policy[0]]);
     expect(afterAdd.ckvs[0].keyValuePairs).toEqual([]);
   }, 120_000);

@@ -5820,8 +5820,9 @@
           "spf-modules"
         ]
       },
-      "post": {
-        "operationId": "SpfModuleController_addCkvParameters",
+      "put": {
+        "description": "Sets the module CKV parameter policy to the supplied list. Parameters omitted from the list are removed from every CKV. An empty list removes all CKVs.",
+        "operationId": "SpfModuleController_putCkvParameters",
         "parameters": [
           {
             "name": "projectId",
@@ -5846,18 +5847,18 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Request body parameter type: CreateCkvParametersRequestDto",
+          "description": "Request body parameter type: PutCkvParametersRequestDto",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCkvParametersRequestDto"
+                "$ref": "#/components/schemas/PutCkvParametersRequestDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "CKV parameters added successfully",
+            "description": "CKV parameter policy updated successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -5868,7 +5869,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AddCkvParametersResponseDto"
+                          "$ref": "#/components/schemas/PutCkvParametersResponseDto"
                         }
                       }
                     }
@@ -5878,7 +5879,7 @@
             }
           },
           "207": {
-            "description": "Partial success - some CKV parameters were not added",
+            "description": "The requested list contains missing or non-calibratable parameters",
             "content": {
               "application/json": {
                 "schema": {
@@ -5889,7 +5890,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AddCkvParametersResponseDto"
+                          "$ref": "#/components/schemas/PutCkvParametersResponseDto"
                         }
                       }
                     }
@@ -5902,79 +5903,10 @@
             "description": "Project or SPF module not found"
           },
           "422": {
-            "description": "Failed to add CKV parameters"
+            "description": "Failed to update CKV parameters"
           }
         },
-        "summary": "Add parameters to all CKVs in an SPF module",
-        "tags": [
-          "spf-modules"
-        ]
-      },
-      "delete": {
-        "operationId": "SpfModuleController_removeCkvParameters",
-        "parameters": [
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
-            "name": "spfModuleSystemId",
-            "required": true,
-            "in": "path",
-            "description": "System id of an SPF module",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "Request body parameter type: DeleteCkvParametersRequestDto",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeleteCkvParametersRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "CKV parameters removed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/CkvParameterRemovalResponseDto"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Project or SPF module not found"
-          },
-          "422": {
-            "description": "Failed to remove CKV parameters"
-          }
-        },
-        "summary": "Remove parameters from all CKVs in an SPF module",
+        "summary": "Set parameters for all CKVs in an SPF module",
         "tags": [
           "spf-modules"
         ]
@@ -9280,7 +9212,7 @@
           },
           "relatedEntities": {
             "type": "object",
-            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ENTITY_UNRESOLVED_REFERENCE: missingEntity?: any entity\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-UC-SUBGRAPH-MISSING: subgraphs: Subgraph[]\n- ARC-COMMIT-UC-PAIR-UNSUPPORTED: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-ROUTING-REQUIRED: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-COMMIT-ORPHAN-SUBGRAPH: -\n- ARC-COMMIT-ORPHAN-SUBSYSTEM: -\n- ARC-COMMIT-ORPHAN-DATA-LINK: -\n- ARC-COMMIT-ORPHAN-CONTROL-LINK: -\n- ARC-COMMIT-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-UC-IMPORTED-SUBGRAPH-REMOVAL-UNCONFIRMED: -\n- ARC-MOD-005: zeroKeyCkv: Ckv; params: nonZeroCount (number); fix options: REMOVE_ZERO_CKV (module: SpfModule)\n- ARC-MOD-006: ckv: Ckv, missingParameters: SpfModuleParameterDefinition[], extraParameters?: SpfModuleParameterDefinition[]; fix options: ADD_MISSING_PARAMETERS (module: SpfModule)\n- ARC-CON-001: property: ContainerPropertyDefinition\n- ARC-CON-002: property: ContainerPropertyDefinition",
+            "description": "Entities the issue concerns, by role; omitted when there are none. A role holds one entity, a list of entities, or a list of groups (objects whose values are entities or lists of entities). The message names single entities; lists are given here only.\n\nRoles, params, and fix-option kinds by code (\"-\": none; codes not listed carry none):\n- ENTITY_NOT_FOUND: -\n- ENTITY_UNRESOLVED_REFERENCE: missingEntity?: any entity\n- ARC-ROUTING-PREVAL-DUPLICATE-ACTIVE-SUBGRAPH-SELECTION: subgraphs: Subgraph[]\n- ARC-ROUTING-PREVAL-ADDITION-SCOPE-CONFLICT: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-PREVAL-DATALINK-INTEGRITY: source: Subgraph, destination: Subgraph\n- ARC-ROUTING-PHASE0-INCOMPLETE-DATA-CHAIN: startModule: SpfModule, lastReachableNode: SpfModule | Subsystem\n- ARC-ROUTING-PHASE0-INCOMPLETE-CONTROL-CHAIN: reachableNodes: (SpfModule | Subsystem)[]\n- ARC-ROUTING-MDF-01: -\n- ARC-ROUTING-ISLAND-DETECTED: -\n- ARC-ROUTING-DEL-02: unselectedUsecases: UseCase[]\n- ARC-ROUTING-DELETION-SCOPE-INCOMPLETE: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-ROUTING-INTER-USECASE-ENDPOINT-UNCOVERED: subgraph: Subgraph\n- ARC-ROUTING-UC-AUTO-ISLAND: lostConnections: {source: Subgraph, destination: Subgraph, deletedDataLink: DataLink}[]\n- ARC-ROUTING-SGKV-MALFORMED: values: ValueDefinition[]\n- ARC-ROUTING-SGKV-VALUE-NOT-FOUND: values: ValueDefinition[]\n- ARC-ROUTING-CYCLE-DETECTED: -\n- ARC-ROUTING-MANUAL-CYCLE: cycle: Subgraph[], dataLinks: DataLink[]\n- ARC-ROUTING-MANUAL-GKV-CONFLICT: gkvValues: ValueDefinition[], subgraphs: Subgraph[]\n- ARC-ROUTING-DFS-08: path: Subgraph[], conflicts: {key: KeyDefinition, subgraphs: Subgraph[]}[]\n- ARC-ROUTING-EC-MULTIPLE-LINKS: ecDataLinks: DataLink[]; params: pairCount (number)\n- ARC-ROUTING-EC-05: path: Subgraph[], firstEcDataLink: DataLink, secondEcDataLink: DataLink\n- ARC-ROUTING-EC-BRIDGE-INCOMPATIBLE: path: Subgraph[], ecDataLinks: DataLink[], keys: KeyDefinition[]\n- ARC-ROUTING-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-ROUTING-MULTIPLE-MANUAL-GKV-OVERRIDES: gkvValues: ValueDefinition[]\n- ARC-ROUTING-SAME-GKV-CHOICE-REQUIRED: gkvValues: ValueDefinition[]; params: collisionId (string); fix options: SELECT_CANDIDATE (usecase?: UseCase, subgraphs: Subgraph[]; params: candidateNumber (number)), KEEP_EXISTING (usecase: UseCase, subgraphs: Subgraph[]), MERGE_ALL (usecase?: UseCase, subgraphs: Subgraph[])\n- ARC-ROUTING-SAME-GKV-CHOICE-STALE: params: collisionId (string)\n- ARC-ROUTING-ORPHAN-SUBGRAPH: -\n- ARC-ROUTING-ORPHAN-SG-HAS-KVS: -\n- ARC-ROUTING-ORPHAN-SUBSYSTEM: -\n- ARC-ROUTING-ORPHAN-DATA-LINK: -\n- ARC-ROUTING-ORPHAN-CONTROL-LINK: -\n- ARC-ROUTING-STAGING-PAIR-ENDPOINT-MISSING: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-UC-SUBGRAPH-MISSING: subgraphs: Subgraph[]\n- ARC-COMMIT-UC-PAIR-UNSUPPORTED: source: Subgraph, destination: Subgraph\n- ARC-COMMIT-ROUTING-REQUIRED: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]\n- ARC-COMMIT-ORPHAN-SUBGRAPH: -\n- ARC-COMMIT-ORPHAN-SUBSYSTEM: -\n- ARC-COMMIT-ORPHAN-DATA-LINK: -\n- ARC-COMMIT-ORPHAN-CONTROL-LINK: -\n- ARC-COMMIT-MANUAL-UC-BROKEN-DEPS: subgraphs: Subgraph[], dataLinks: DataLink[], controlLinks: ControlLink[]; fix options: DELETE_STALE_EDIT\n- ARC-UC-IMPORTED-SUBGRAPH-REMOVAL-UNCONFIRMED: -\n- ARC-MOD-005: zeroKeyCkv: Ckv; params: nonZeroCount (number); fix options: REMOVE_ZERO_CKV (module: SpfModule)\n- ARC-MOD-006: ckv: Ckv, missingParameters: SpfModuleParameterDefinition[], extraParameters?: SpfModuleParameterDefinition[]\n- ARC-CON-001: property: ContainerPropertyDefinition\n- ARC-CON-002: property: ContainerPropertyDefinition",
             "additionalProperties": true
           },
           "params": {
@@ -16766,26 +16698,11 @@
           "tkvSystemIds"
         ]
       },
-      "CreateCkvParametersRequestDto": {
+      "PutCkvParametersRequestDto": {
         "type": "object",
         "properties": {
           "parameterSystemIds": {
-            "description": "Array of parameter system IDs to add to all CKVs in the module",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "parameterSystemIds"
-        ]
-      },
-      "DeleteCkvParametersRequestDto": {
-        "type": "object",
-        "properties": {
-          "parameterSystemIds": {
-            "description": "Array of parameter system IDs to remove from all CKVs in the module",
+            "description": "Complete list of parameter system IDs. Omitted parameters are removed. An empty array removes all CKVs.",
             "type": "array",
             "items": {
               "type": "string"
@@ -17055,47 +16972,44 @@
           "supportedParameters"
         ]
       },
-      "AddCkvParametersResponseDto": {
+      "PutCkvParametersResponseDto": {
         "type": "object",
         "properties": {
-          "affectedCkvSystemIds": {
-            "description": "CKV system IDs that had parameters added",
+          "addedParameterSystemIds": {
+            "description": "Parameter IDs in the submitted list that were not in the previous module CKV policy. Empty when no policy parameters were added.",
             "type": "array",
             "items": {
               "type": "string"
             }
-          }
-        },
-        "required": [
-          "affectedCkvSystemIds"
-        ]
-      },
-      "CkvParameterRemovalResponseDto": {
-        "type": "object",
-        "properties": {
+          },
           "removedParameterSystemIds": {
-            "description": "Array of parameter system IDs that were removed",
+            "description": "Parameter IDs from the previous policy omitted from the submitted list. Their payloads are removed from CKVs. Empty when none were omitted.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "removedCkvSystemIds": {
-            "description": "Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.",
+            "description": "CKV IDs deleted when the submitted parameter list is empty. Empty when the list is nonempty or no CKVs needed deletion.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "affectedCkvSystemIds": {
-            "description": "Array of CKV system IDs that still exist but had the parameter stripped from them.",
+            "description": "CKV IDs whose parameter payloads changed, plus all remaining CKVs when the module policy changed. Empty when no CKV was affected.",
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "addedZeroCkvSystemId": {
+            "type": "string",
+            "description": "Present only when a nonempty valid parameter list is applied to a module with no CKVs and causes a ZeroCKV to be created."
           }
         },
         "required": [
+          "addedParameterSystemIds",
           "removedParameterSystemIds",
           "removedCkvSystemIds",
           "affectedCkvSystemIds"

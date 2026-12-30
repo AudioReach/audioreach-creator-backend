@@ -335,6 +335,6 @@ export const FIX_OPTION_TEMPLATES: FixOptionTemplates = {
   },
   [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: {
     ADD_MISSING_PARAMETERS: ({relatedEntities: {module}}) =>
-      `Add the missing parameters to the CKVs of ${name(module)}.`,
+      `Add the missing parameters to every CKV of ${name(module)}.`,
   },
 };

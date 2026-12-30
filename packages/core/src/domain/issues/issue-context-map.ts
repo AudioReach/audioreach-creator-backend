@@ -315,8 +315,7 @@ export interface IssueContextMap {
    * `impactedEntity`: the module. `ckv`: the CKV whose parameter set differs
    * from the module's CKV policy. `missingParameters`: policy parameters the
    * CKV has no payload for. `extraParameters`: parameters the CKV carries that
-   * are not in the policy (SaveFile rule only; drift). The fix option adds the
-   * missing parameters and names the module again in `module`.
+   * are not in the policy (SaveFile rule only; drift).
    */
   [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]: CodeContext<
     {
