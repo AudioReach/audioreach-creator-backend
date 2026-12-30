@@ -120,7 +120,7 @@ describe('validation rule templates', () => {
                 kind: 'ADD_MISSING_PARAMETERS',
                 commandType: FIX_COMMAND_TYPE.AddCkvParameters,
                 commandPayload: {
-                  spfModuleSystemId: '80',
+                  spfModuleSystemId: String(MODULE.systemId),
                   parameterSystemIds: missing.map(String),
                 },
                 requiredClientInputs: [],
@@ -171,7 +171,7 @@ describe('validation rule templates', () => {
     it('names the module in the add fix option', () => {
       const [issue] = IssueRenderer.renderWithoutReads([fact(CKV, [1])]);
       expect(issue.fixOptions?.map(option => option.description)).toEqual([
-        "Add the missing parameters to the CKVs of Module 'mic-proc' (0x00004001).",
+        "Add the missing parameters to every CKV of Module 'mic-proc' (0x00004001).",
       ]);
     });
   });

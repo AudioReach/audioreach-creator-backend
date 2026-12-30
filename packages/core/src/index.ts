@@ -150,10 +150,8 @@ export {AddTkvsCommand} from './application/usecase-designer/spf-module/add-tkvs
 export type {AddTkvsResult} from './application/usecase-designer/spf-module/add-tkvs/add-tkvs.handler.js';
 export {RemoveTkvsCommand} from './application/usecase-designer/spf-module/remove-tkvs/remove-tkvs.command.js';
 export type {RemoveTkvsResult} from './application/usecase-designer/spf-module/remove-tkvs/remove-tkvs.handler.js';
-export {AddCkvParametersCommand} from './application/usecase-designer/spf-module/add-ckv-parameters/add-ckv-parameters.command.js';
-export type {AddCkvParametersResult} from './application/usecase-designer/spf-module/add-ckv-parameters/add-ckv-parameters.handler.js';
-export {RemoveCkvParametersCommand} from './application/usecase-designer/spf-module/remove-ckv-parameters/remove-ckv-parameters.command.js';
-export type {RemoveCkvParametersResult} from './application/usecase-designer/spf-module/remove-ckv-parameters/remove-ckv-parameters.handler.js';
+export {PutCkvParametersCommand} from './application/usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.command.js';
+export type {PutCkvParametersResult} from './application/usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.handler.js';
 export {AddTkvParametersCommand} from './application/usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.command.js';
 export type {AddTkvParametersResult} from './application/usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.handler.js';
 export {RemoveTkvParametersCommand} from './application/usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.command.js';

@@ -85,8 +85,7 @@ const ISSUE_CONTEXT_DOCS: Readonly<Record<IssueFactCode, string>> = {
     'fix options: REMOVE_ZERO_CKV (module: SpfModule)',
   [ISSUE_CODE.MODULE_CKV_PARAMS_NOT_COMMON]:
     'ckv: Ckv, missingParameters: SpfModuleParameterDefinition[], ' +
-    'extraParameters?: SpfModuleParameterDefinition[]; ' +
-    'fix options: ADD_MISSING_PARAMETERS (module: SpfModule)',
+    'extraParameters?: SpfModuleParameterDefinition[]',
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]:
     'property: ContainerPropertyDefinition',
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]:

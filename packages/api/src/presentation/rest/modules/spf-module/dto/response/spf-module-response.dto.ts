@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-import {ApiProperty} from '@nestjs/swagger';
+import {ApiProperty, ApiPropertyOptional} from '@nestjs/swagger';
 import {createZodDto} from 'nestjs-zod';
 import {DeleteSpfModuleResultSchema} from '@arc/core';
 import {CkvResponseDto} from '../shared/ckv-response.dto.js';
@@ -51,41 +51,51 @@ export class TkvParametersResponseDto {
 }
 
 /**
- * Response DTO for POST /ckv-parameters.
- * Returns the CKV system IDs that had parameters added.
+ * Response DTO for PUT /ckv-parameters. The ID arrays are empty when the
+ * request makes no corresponding changes. `addedZeroCkvSystemId` is returned
+ * only when a nonempty parameter list causes a ZeroCKV to be created.
  */
-export class AddCkvParametersResponseDto {
+export class PutCkvParametersResponseDto {
   @ApiProperty({
-    description: 'CKV system IDs that had parameters added',
+    description:
+      'Parameter IDs in the submitted list that were not in the previous ' +
+      'module CKV policy. Empty when no policy parameters were added.',
     type: [String],
   })
-  affectedCkvSystemIds!: string[];
-}
+  addedParameterSystemIds!: string[];
 
-/**
- * Response DTO for CKV parameter removal operations.
- * Returns information about which parameters were removed and which CKVs were affected.
- */
-export class CkvParameterRemovalResponseDto {
   @ApiProperty({
-    description: 'Array of parameter system IDs that were removed',
+    description:
+      'Parameter IDs from the previous policy omitted from the submitted ' +
+      'list. Their payloads are removed from CKVs. Empty when none were ' +
+      'omitted.',
     type: [String],
   })
   removedParameterSystemIds!: string[];
 
   @ApiProperty({
     description:
-      'Array of CKV system IDs that were deleted because their last parameter was removed. Empty array if no CKVs were deleted.',
+      'CKV IDs deleted when the submitted parameter list is empty. Empty ' +
+      'when the list is nonempty or no CKVs needed deletion.',
     type: [String],
   })
   removedCkvSystemIds!: string[];
 
   @ApiProperty({
     description:
-      'Array of CKV system IDs that still exist but had the parameter stripped from them.',
+      'CKV IDs whose parameter payloads changed, plus all remaining CKVs ' +
+      'when the module policy changed. Empty when no CKV was affected.',
     type: [String],
   })
   affectedCkvSystemIds!: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Present only when a nonempty valid parameter list is applied to a ' +
+      'module with no CKVs and causes a ZeroCKV to be created.',
+    type: String,
+  })
+  addedZeroCkvSystemId?: string;
 }
 
 /**
