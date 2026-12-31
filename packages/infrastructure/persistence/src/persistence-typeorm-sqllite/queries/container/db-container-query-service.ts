@@ -14,6 +14,8 @@ import {
   ENTITY_TYPE,
   ERROR_CODES,
   IssueSeverity,
+  Container,
+  ContainerPropertyValue,
 } from '@arc/core';
 import type {EditActionsQueryService} from '../edit-session/edit-actions-query-service.js';
 import {ContainerOverlayFetcher} from '../../fetchers/container-overlay-fetcher.js';
@@ -36,6 +38,39 @@ export class DbContainerQueryService implements ContainerQueryService {
       editActionsSvc,
       new ContainerPropertyDataFetcher(manager, editActionsSvc),
     );
+  }
+
+  async findContainerByNaturalId(
+    naturalId: number,
+    fileSystemId: number,
+  ): Promise<Container | null> {
+    const sessionId = await resolveActiveSessionId(this.manager, fileSystemId);
+    const [match] = await this.containerFetcher.fetchMany(
+      fileSystemId,
+      sessionId,
+      {naturalId},
+    );
+    if (!match) return null;
+
+    const overlaid = await this.containerFetcher.fetchOne(
+      match.systemId,
+      fileSystemId,
+      sessionId,
+    );
+    if (!overlaid) return null;
+
+    const container = new Container(
+      overlaid.systemId,
+      overlaid.naturalId,
+      overlaid.fileSystemId,
+    );
+    for (const prop of overlaid.properties) {
+      container.properties.set(
+        prop.propertySystemId,
+        new ContainerPropertyValue(prop.propertySystemId, prop.payload),
+      );
+    }
+    return container;
   }
 
   /**

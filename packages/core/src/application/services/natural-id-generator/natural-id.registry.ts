@@ -34,6 +34,10 @@ export class NaturalIdRegistry implements NaturalIdGenerationPort {
     );
   }
 
+  register(fileSystemId: number, entry: NaturalIdEntry): boolean {
+    return this.getOrCreate(fileSystemId).register(entry.type, entry.naturalId);
+  }
+
   clear(fileSystemId: number): void {
     this.generators.delete(fileSystemId);
     this.pendingInit.delete(fileSystemId);

@@ -9,8 +9,18 @@ import type {Result} from '../../../../shared/result/result.js';
 import type {BatchRead} from '../../batch-read.js';
 import type {IdentifiedEntityRef} from '../../../../../domain/identity/entity-identity.js';
 import type {ENTITY_TYPE} from '../../../../../shared/entity-type.js';
+import type {Container} from '../../../../../domain/entities/usecase-data/container/container.js';
 
 export interface ContainerQueryService {
+  /**
+   * Returns the full effective Container for a natural ID, including property
+   * payloads and the active session overlay.
+   */
+  findContainerByNaturalId(
+    naturalId: number,
+    fileSystemId: number,
+  ): Promise<Container | null>;
+
   /**
    * Returns every or selected ContainerReadModel for the given fileSystemId.
    * Overlay is always applied internally — no applyOverlay flag.

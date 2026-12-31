@@ -282,7 +282,8 @@ export class CommandHandlerRegistry {
     });
 
     this.commandHandlerFactories.set(DiscardChangesCommand, {
-      create: deps => new DiscardChangesHandler(deps.uow),
+      create: deps =>
+        new DiscardChangesHandler(deps.uow, deps.naturalIdGeneration),
     });
 
     this.commandHandlerFactories.set(StageUsecasesCommand, {
@@ -329,7 +330,12 @@ export class CommandHandlerRegistry {
     });
 
     this.commandHandlerFactories.set(UpdateSubgraphContainerIdCommand, {
-      create: deps => new UpdateSubgraphContainerIdHandler(deps.uow),
+      create: deps =>
+        new UpdateSubgraphContainerIdHandler(
+          deps.uow,
+          deps.idGeneration,
+          deps.naturalIdGeneration,
+        ),
     });
 
     this.commandHandlerFactories.set(CreateVcpmCkvCommand, {

@@ -582,6 +582,14 @@ async function executeRuntimeAndDataUpdatesAndCreates(
   actions: readonly ReducedEditAction[],
   records: ExecutionRecord[],
 ): Promise<void> {
+  // Module updates can point to a container created in the same edit session.
+  await executeTableActions(
+    manager,
+    actions,
+    ENTITY_NAMES.Container,
+    CHANGE_OPERATION.Create,
+    records,
+  );
   for (const table of SPF_RUNTIME_TABLES) {
     await executeTableActions(
       manager,
@@ -633,13 +641,6 @@ async function executeRuntimeAndDataUpdatesAndCreates(
       records,
     );
   }
-  await executeTableActions(
-    manager,
-    actions,
-    ENTITY_NAMES.Container,
-    CHANGE_OPERATION.Create,
-    records,
-  );
   await executeTableActions(
     manager,
     actions,

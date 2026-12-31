@@ -6622,7 +6622,7 @@
     },
     "/arc-api/v1/projects/{projectId}/subgraphs/{subgraphSystemId}/container-id": {
       "patch": {
-        "description": "Updates all modules within the subgraph to the specified container. Creates a new container if it does not exist.",
+        "description": "Moves only modules assigned to the old container in the selected subgraph. Copies the source properties if the destination ID is unused.",
         "operationId": "SubgraphController_updateSubgraphContainerId",
         "parameters": [
           {
@@ -6660,14 +6660,26 @@
           "204": {
             "description": "Container ID updated"
           },
+          "400": {
+            "description": "Invalid ID or destination outside the allowed range"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An active Designer or Diff Merge session is required"
+          },
           "404": {
-            "description": "Subgraph not found"
+            "description": "Subgraph or source container assignment not found"
+          },
+          "409": {
+            "description": "Destination container ID is already reserved"
           },
           "422": {
             "description": "Capability or domain mismatch"
           }
         },
-        "summary": "Update container ID for all modules in a subgraph",
+        "summary": "Update the container ID for its modules in a subgraph",
         "tags": [
           "subgraphs"
         ]
@@ -18041,12 +18053,12 @@
         "properties": {
           "oldContainerNaturalId": {
             "type": "integer",
-            "minimum": -9007199254740991,
+            "minimum": 0,
             "maximum": 9007199254740991
           },
           "newContainerNaturalId": {
             "type": "integer",
-            "minimum": -9007199254740991,
+            "minimum": 0,
             "maximum": 9007199254740991
           }
         },
