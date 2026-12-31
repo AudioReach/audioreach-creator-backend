@@ -8,13 +8,12 @@ import {ResourceNotFoundException} from '../../../shared/exceptions/index.js';
 import {Result} from '../../../shared/result/result.js';
 import {IssueFactory} from '../../../../shared/issues/factories.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {RemoveTkvsCommand} from './remove-tkvs.command.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 
 export interface RemoveTkvsResult {
   groupId: string;
-  removedTkvSystemIds: number[];
+  removedTkvSystemId: number;
 }
 
 export class RemoveTkvsHandler implements CommandHandler<
@@ -29,37 +28,28 @@ export class RemoveTkvsHandler implements CommandHandler<
       command.spfModuleSystemId,
     );
 
-    const tag = await moduleRepo.getTagBySystemId(
-      command.tagSystemId,
-      command.spfModuleSystemId,
-    );
-    if (!tag) throw new ResourceNotFoundException('Tag not found on module');
-
-    const existingTkvs = await moduleRepo.getAllTkvsForTag(
-      command.tagSystemId,
-      command.spfModuleSystemId,
-    );
-    const existingTkvMap = new Map(existingTkvs.map(t => [t.systemId, t]));
-
-    const issues: LegacyIssue[] = [];
-    const toRemove: Array<(typeof existingTkvs)[number]> = [];
-    for (const tkvSystemId of new Set(command.tkvSystemIds)) {
-      if (!existingTkvMap.has(tkvSystemId)) {
-        issues.push(IssueFactory.notFound(ENTITY_TYPE.Tkv, tkvSystemId));
-      } else {
-        toRemove.push(existingTkvMap.get(tkvSystemId)!);
-      }
-    }
+    const {spfModuleSystemId, tagSystemId, tkvSystemId} = command;
 
     return transact(async () => {
-      const removedTkvSystemIds: number[] = [];
-      for (const tkv of toRemove) {
-        await moduleRepo.deleteTkv(tkv.systemId, command.tagSystemId);
-        removedTkvSystemIds.push(tkv.systemId);
+      const tag = await moduleRepo.getTagBySystemId(
+        tagSystemId,
+        spfModuleSystemId,
+      );
+      if (!tag) throw new ResourceNotFoundException('Tag not found on module');
+
+      const tkv = await moduleRepo.getTkvBySystemId(
+        tkvSystemId,
+        spfModuleSystemId,
+      );
+      if (tkv?.moduleTagIdMapSystemId !== tagSystemId) {
+        throw new ResourceNotFoundException(
+          'Requested TKV was not found on the tag.',
+          [IssueFactory.notFound(ENTITY_TYPE.Tkv, tkvSystemId)],
+        );
       }
 
-      const data: RemoveTkvsResult = {groupId, removedTkvSystemIds};
-      return issues.length > 0 ? Result.partial(data, issues) : Result.ok(data);
+      await moduleRepo.deleteTkv(tkvSystemId, tagSystemId);
+      return Result.ok({groupId, removedTkvSystemId: tkvSystemId});
     });
   }
 }

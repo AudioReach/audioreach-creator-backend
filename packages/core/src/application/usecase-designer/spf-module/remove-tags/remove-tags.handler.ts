@@ -4,16 +4,16 @@
  */
 import type {CommandHandler} from '../../../orchestration/cqrs/commands/command-handler.js';
 import type {UnitOfWork} from '../../../ports/persistence/unit-of-work.js';
+import {ResourceNotFoundException} from '../../../shared/exceptions/index.js';
 import {Result} from '../../../shared/result/result.js';
 import {IssueFactory} from '../../../../shared/issues/factories.js';
 import {ENTITY_TYPE} from '../../../../shared/entity-type.js';
-import type {LegacyIssue} from '../../../../shared/issues/issue.js';
 import type {RemoveTagsCommand} from './remove-tags.command.js';
 import {getModuleWriteContext} from '../shared/module-handler-helpers.js';
 
 export interface RemoveTagsResult {
   groupId: string;
-  removedTagSystemIds: number[];
+  removedTagSystemId: number;
 }
 
 export class RemoveTagsHandler implements CommandHandler<
@@ -28,36 +28,29 @@ export class RemoveTagsHandler implements CommandHandler<
       command.spfModuleSystemId,
     );
 
-    const issues: LegacyIssue[] = [];
-    const toRemove: number[] = [];
-    for (const tagSystemId of new Set(command.tagSystemIds)) {
-      const tag = await moduleRepo.getTagBySystemId(
-        tagSystemId,
-        command.spfModuleSystemId,
-      );
-      if (!tag) {
-        issues.push(IssueFactory.notFound(ENTITY_TYPE.Tag, tagSystemId));
-      } else {
-        toRemove.push(tagSystemId);
-      }
-    }
+    const {spfModuleSystemId, tagSystemId} = command;
 
     return transact(async () => {
-      const removedTagSystemIds: number[] = [];
-      for (const tagSystemId of toRemove) {
-        const tkvs = await moduleRepo.getAllTkvsForTag(
-          tagSystemId,
-          command.spfModuleSystemId,
-        );
-        for (const tkv of tkvs) {
-          await moduleRepo.deleteTkv(tkv.systemId, tagSystemId);
-        }
-        await moduleRepo.deleteTag(tagSystemId, command.spfModuleSystemId);
-        removedTagSystemIds.push(tagSystemId);
+      const tag = await moduleRepo.getTagBySystemId(
+        tagSystemId,
+        spfModuleSystemId,
+      );
+      if (!tag) {
+        throw new ResourceNotFoundException('Tag not found on module', [
+          IssueFactory.notFound(ENTITY_TYPE.Tag, tagSystemId),
+        ]);
       }
 
-      const data: RemoveTagsResult = {groupId, removedTagSystemIds};
-      return issues.length > 0 ? Result.partial(data, issues) : Result.ok(data);
+      const tkvs = await moduleRepo.getAllTkvsForTag(
+        tagSystemId,
+        spfModuleSystemId,
+      );
+      for (const tkv of tkvs) {
+        await moduleRepo.deleteTkv(tkv.systemId, tagSystemId);
+      }
+
+      await moduleRepo.deleteTag(tagSystemId, spfModuleSystemId);
+      return Result.ok({groupId, removedTagSystemId: tagSystemId});
     });
   }
 }

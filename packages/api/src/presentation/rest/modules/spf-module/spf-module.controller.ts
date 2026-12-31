@@ -33,12 +33,9 @@ import {
   CloneSpfModuleRequestDto,
   CreateCkvsRequestDto,
   CreateTagsRequestDto,
-  DeleteTagsRequestDto,
   CreateTkvsRequestDto,
-  DeleteTkvsRequestDto,
   PutCkvParametersRequestDto,
-  CreateTkvParametersRequestDto,
-  RemoveTkvParametersRequestDto,
+  PutTkvParametersRequestDto,
 } from './dto/request/spf-module-request.dto.js';
 import {PatchSpfModuleRequestDto} from './dto/request/patch-spf-module-request.dto.js';
 import {UpdateSpfModuleCalDataRequestDto} from './dto/request/update-spf-module-cal-data-request.dto.js';
@@ -84,10 +81,8 @@ import {
   type RemoveTkvsResult,
   PutCkvParametersCommand,
   type PutCkvParametersResult,
-  AddTkvParametersCommand,
-  type AddTkvParametersResult,
-  RemoveTkvParametersCommand,
-  type RemoveTkvParametersResult,
+  PutTkvParametersCommand,
+  type PutTkvParametersResult,
 } from '@arc/core';
 import {PartialSuccessInterceptor} from '../../common/interceptors/partial-success.interceptor.js';
 import {DataLinkWithUsecasesResponseDto} from '../usecase/dto/data-link-with-usecases.dto.js';
@@ -103,15 +98,17 @@ import {AuthGuard} from '@nestjs/passport';
 import {ClientId} from '../../../../decorators/client-id.decorator.js';
 import {CkvResponseDto} from './dto/shared/ckv-response.dto.js';
 import {TkvResponseDto} from './dto/shared/tkv-response.dto.js';
-import {TagInfoResponseDto} from './dto/shared/tag-info-response.dto.js';
 import {
+  AddTagResponseDto,
   AddCkvsResponseDto,
   PutCkvParametersResponseDto,
   CkvParametersResponseDto,
   RemoveCkvsResponseDto,
+  RemoveTagsResponseDto,
+  RemoveTkvsResponseDto,
   RemoveSpfModuleResponseDto,
   TkvParameterItem,
-  TkvParameterRemovalResponseDto,
+  PutTkvParametersResponseDto,
   TkvParametersResponseDto,
 } from './dto/response/spf-module-response.dto.js';
 
@@ -139,20 +136,16 @@ import {
   CloneSpfModuleRequestDto,
   CreateCkvsRequestDto,
   CreateTagsRequestDto,
-  DeleteTagsRequestDto,
   CreateTkvsRequestDto,
-  DeleteTkvsRequestDto,
   PutCkvParametersRequestDto,
-  CreateTkvParametersRequestDto,
-  RemoveTkvParametersRequestDto,
+  PutTkvParametersRequestDto,
   PatchSpfModuleRequestDto,
   CkvResponseDto,
-  TagInfoResponseDto,
   TkvResponseDto,
   PutCkvParametersResponseDto,
   CkvParametersResponseDto,
   TkvParametersResponseDto,
-  TkvParameterRemovalResponseDto,
+  PutTkvParametersResponseDto,
   TkvParameterItem,
   AddCkvsResponseDto,
   RemoveCkvsResponseDto,
@@ -1131,12 +1124,12 @@ export class SpfModuleController extends BaseController {
       {
         status: HttpStatus.OK,
         description: 'Tags added successfully',
-        dto: [TagInfoResponseDto],
+        dto: [AddTagResponseDto],
       },
       {
         status: HttpStatus.MULTI_STATUS,
         description: 'Partial success - some tags were not added',
-        dto: [TagInfoResponseDto],
+        dto: [AddTagResponseDto],
       },
       {
         status: HttpStatus.NOT_FOUND,
@@ -1155,7 +1148,7 @@ export class SpfModuleController extends BaseController {
     @Body() request: CreateTagsRequestDto,
     @ArcSession() session: ActiveSession,
     @ClientId() clientId: string,
-  ): Promise<ApiResult<TagInfoResponseDto[]>> {
+  ): Promise<ApiResult<AddTagResponseDto[]>> {
     const command = new AddTagsCommand(
       spfModuleSystemId,
       request.tagDefinitionSystemIds,
@@ -1176,15 +1169,20 @@ export class SpfModuleController extends BaseController {
     const readResult =
       await this.queryBus.execute<Result<SpfModuleDto[]>>(query);
     return toApiResult(readResult, data =>
-      (data[0]?.tags ?? []).filter(t => addedSet.has(t.systemId)),
+      (data[0]?.tags ?? [])
+        .filter(tag => addedSet.has(tag.systemId))
+        .map(({systemId, naturalId, tagName}) => ({
+          systemId,
+          naturalId,
+          tagName,
+        })),
     );
   }
 
   /**
-   * Remove (disassociate) one or more tags from an SPF module.
-   * Returns the removed tags for undo/redo support.
+   * Remove one tag and its TKVs from an SPF module.
    */
-  @Delete('/:spfModuleSystemId/tags')
+  @Delete('/:spfModuleSystemId/tags/:tagSystemId')
   @ApiParam({
     name: 'spfModuleSystemId',
     required: true,
@@ -1192,27 +1190,28 @@ export class SpfModuleController extends BaseController {
     description: 'System id of an SPF module',
     example: '12345',
   })
+  @ApiParam({
+    name: 'tagSystemId',
+    required: true,
+    type: String,
+    description: 'Tag system ID (module_tag_id_map system ID)',
+    example: '201',
+  })
   @ApiDocumentationWithExample({
-    summary: 'Remove tags from an SPF module',
-    requestDto: DeleteTagsRequestDto,
+    summary: 'Remove one tag from an SPF module',
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'Tags removed successfully',
-        dto: [TagInfoResponseDto],
-      },
-      {
-        status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some tags were not removed',
-        dto: [TagInfoResponseDto],
+        description: 'Tag removed successfully',
+        dto: RemoveTagsResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
-        description: 'Project or SPF module not found',
+        description: 'Project, SPF module, or tag not found',
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to remove tags',
+        description: 'Failed to remove the tag',
       },
     ],
   })
@@ -1220,18 +1219,17 @@ export class SpfModuleController extends BaseController {
   async removeTags(
     @Param('projectId') _projectId: string,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: DeleteTagsRequestDto,
+    @Param('tagSystemId') tagSystemId: string,
     @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<string[]>> {
-    const command = new RemoveTagsCommand(
-      spfModuleSystemId,
-      request.tagSystemIds,
-    );
+  ): Promise<ApiResult<RemoveTagsResponseDto>> {
+    const command = new RemoveTagsCommand(spfModuleSystemId, tagSystemId);
     const result = await this.commandBus.execute<Result<RemoveTagsResult>>(
       command,
       session,
     );
-    return toApiResult(result, data => data.removedTagSystemIds.map(String));
+    return toApiResult(result, data => ({
+      removedTagSystemId: String(data.removedTagSystemId),
+    }));
   }
 
   /**
@@ -1314,10 +1312,9 @@ export class SpfModuleController extends BaseController {
   }
 
   /**
-   * Remove one or more TKVs from a tag.
-   * Returns the removed TKVs for undo/redo support.
+   * Remove one TKV from a tag and return its system ID.
    */
-  @Delete('/:spfModuleSystemId/tags/:tagSystemId/tkvs')
+  @Delete('/:spfModuleSystemId/tags/:tagSystemId/tkvs/:tkvSystemId')
   @ApiParam({
     name: 'spfModuleSystemId',
     required: true,
@@ -1332,27 +1329,28 @@ export class SpfModuleController extends BaseController {
     description: 'Tag system ID (module_tag_id_map system ID)',
     example: '201',
   })
+  @ApiParam({
+    name: 'tkvSystemId',
+    required: true,
+    type: String,
+    description: 'System ID of the TKV to remove',
+    example: '67890',
+  })
   @ApiDocumentationWithExample({
-    summary: 'Remove TKVs from a tag on an SPF module',
-    requestDto: DeleteTkvsRequestDto,
+    summary: 'Remove one TKV from a tag on an SPF module',
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'TKVs removed successfully',
-        dto: [TkvResponseDto],
-      },
-      {
-        status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some TKVs were not removed',
-        dto: [TkvResponseDto],
+        description: 'TKV removed successfully',
+        dto: RemoveTkvsResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
-        description: 'Project, SPF module, or tag not found',
+        description: 'Project, SPF module, tag, or TKV not found',
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to remove TKVs',
+        description: 'Failed to remove the TKV',
       },
     ],
   })
@@ -1361,19 +1359,21 @@ export class SpfModuleController extends BaseController {
     @Param('projectId') _projectId: string,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
     @Param('tagSystemId') tagSystemId: string,
-    @Body() request: DeleteTkvsRequestDto,
+    @Param('tkvSystemId') tkvSystemId: string,
     @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<string[]>> {
+  ): Promise<ApiResult<RemoveTkvsResponseDto>> {
     const command = new RemoveTkvsCommand(
       spfModuleSystemId,
       tagSystemId,
-      request.tkvSystemIds,
+      tkvSystemId,
     );
     const result = await this.commandBus.execute<Result<RemoveTkvsResult>>(
       command,
       session,
     );
-    return toApiResult(result, data => data.removedTkvSystemIds.map(String));
+    return toApiResult(result, data => ({
+      removedTkvSystemId: String(data.removedTkvSystemId),
+    }));
   }
 
   /**
@@ -1529,11 +1529,8 @@ export class SpfModuleController extends BaseController {
     return toApiResult(result);
   }
 
-  /**
-   * Add parameter(s) to specific TKV(s).
-   * Creates parameter payloads for the specified TKVs.
-   */
-  @Post('/:spfModuleSystemId/tkv-parameters')
+  /** Replace parameters for the specified TKVs. */
+  @Put('/:spfModuleSystemId/tkv-parameters')
   @HttpCode(HttpStatus.OK)
   @ApiParam({
     name: 'spfModuleSystemId',
@@ -1543,18 +1540,24 @@ export class SpfModuleController extends BaseController {
     example: '12345',
   })
   @ApiDocumentationWithExample({
-    summary: 'Add parameters to specific TKVs in an SPF module',
-    requestDto: CreateTkvParametersRequestDto,
+    summary: 'Replace parameters for specific TKVs in an SPF module',
+    description:
+      'For each listed TKV, the parameter IDs are the complete desired list. ' +
+      'Missing parameters are added with default data, omitted parameters ' +
+      'are removed, and a TKV with an empty desired list is deleted. TKVs ' +
+      'omitted from updates are unchanged.',
+    requestDto: PutTkvParametersRequestDto,
     responses: [
       {
         status: HttpStatus.OK,
-        description: 'TKV parameters added successfully',
-        dto: TkvParametersResponseDto,
+        description: 'TKV parameters replaced successfully',
+        dto: PutTkvParametersResponseDto,
       },
       {
         status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some TKV parameters were not added',
-        dto: TkvParametersResponseDto,
+        description:
+          'Some TKV updates could not be applied; issue details are returned',
+        dto: PutTkvParametersResponseDto,
       },
       {
         status: HttpStatus.NOT_FOUND,
@@ -1562,100 +1565,28 @@ export class SpfModuleController extends BaseController {
       },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to add TKV parameters',
+        description: 'Failed to replace TKV parameters',
       },
     ],
   })
   @UseGuards(SessionGuard)
-  async addTkvParameters(
-    @Param('projectId', ParseIntPipe) projectId: number,
-    @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: CreateTkvParametersRequestDto,
-    @ArcSession() session: ActiveSession,
-    @ClientId() clientId: string,
-  ): Promise<ApiResult<TkvParametersResponseDto>> {
-    const command = new AddTkvParametersCommand(
-      spfModuleSystemId,
-      request.updates,
-    );
-    const cmdResult = await this.commandBus.execute<
-      Result<AddTkvParametersResult>
-    >(command, session);
-    if (cmdResult.kind === RESULT_KIND.Fail) return toApiResult(cmdResult);
-    const affectedSet = new Set(cmdResult.data.tkvSystemIds.map(String));
-    const query = new SpfModuleQuery(
-      [Number(spfModuleSystemId)],
-      projectId,
-      false,
-      true,
-      clientId,
-    );
-    const readResult =
-      await this.queryBus.execute<Result<SpfModuleDto[]>>(query);
-    return toApiResult(readResult, data => ({
-      tkvParameters: (data[0]?.tags ?? [])
-        .flatMap(t => t.tkvs ?? [])
-        .filter(t => affectedSet.has(t.systemId))
-        .map(t => ({
-          tkvSystemId: t.systemId,
-          parameters: t.supportedParameters,
-        })),
-    }));
-  }
-
-  /**
-   * Remove parameter(s) from specific TKV(s).
-   * Returns information about removed parameters per TKV for undo/redo support.
-   */
-  @Delete('/:spfModuleSystemId/tkv-parameters')
-  @ApiParam({
-    name: 'spfModuleSystemId',
-    required: true,
-    type: String,
-    description: 'System id of an SPF module',
-    example: '12345',
-  })
-  @ApiDocumentationWithExample({
-    summary: 'Remove parameters from specific TKVs in an SPF module',
-    requestDto: RemoveTkvParametersRequestDto,
-    responses: [
-      {
-        status: HttpStatus.OK,
-        description: 'TKV parameters removed successfully',
-        dto: TkvParameterRemovalResponseDto,
-      },
-      {
-        status: HttpStatus.MULTI_STATUS,
-        description: 'Partial success - some TKV parameters were not removed',
-        dto: TkvParameterRemovalResponseDto,
-      },
-      {
-        status: HttpStatus.NOT_FOUND,
-        description: 'Project or SPF module not found',
-      },
-      {
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        description: 'Failed to remove TKV parameters',
-      },
-    ],
-  })
-  @UseGuards(SessionGuard)
-  async removeTkvParameters(
+  async putTkvParameters(
     @Param('projectId') _projectId: string,
     @Param('spfModuleSystemId') spfModuleSystemId: string,
-    @Body() request: RemoveTkvParametersRequestDto,
+    @Body() request: PutTkvParametersRequestDto,
     @ArcSession() session: ActiveSession,
-  ): Promise<ApiResult<TkvParameterRemovalResponseDto>> {
-    const command = new RemoveTkvParametersCommand(
+  ): Promise<ApiResult<PutTkvParametersResponseDto>> {
+    const command = new PutTkvParametersCommand(
       spfModuleSystemId,
       request.updates,
     );
     const result = await this.commandBus.execute<
-      Result<RemoveTkvParametersResult>
+      Result<PutTkvParametersResult>
     >(command, session);
     return toApiResult(result, data => ({
       updates: data.updates.map(update => ({
         tkvSystemId: String(update.tkvSystemId),
+        addedParameterSystemIds: update.addedParameterSystemIds.map(String),
         removedParameterSystemIds: update.removedParameterSystemIds.map(String),
       })),
       removedTkvSystemIds: data.removedTkvSystemIds.map(String),

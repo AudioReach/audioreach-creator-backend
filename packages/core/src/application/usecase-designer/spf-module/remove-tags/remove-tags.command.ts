@@ -15,13 +15,11 @@ export class RemoveTagsCommand extends BaseCommand {
   ];
 
   readonly spfModuleSystemId: number;
-  readonly tagSystemIds: number[];
+  readonly tagSystemId: number;
 
-  constructor(spfModuleSystemId: string, tagSystemIds: string[]) {
+  constructor(spfModuleSystemId: string, tagSystemId: string) {
     super();
     this.spfModuleSystemId = parseId(spfModuleSystemId, 'spfModuleSystemId');
-    this.tagSystemIds = tagSystemIds.map(value =>
-      parseId(value, 'tagSystemId'),
-    );
+    this.tagSystemId = parseId(tagSystemId, 'tagSystemId');
   }
 }

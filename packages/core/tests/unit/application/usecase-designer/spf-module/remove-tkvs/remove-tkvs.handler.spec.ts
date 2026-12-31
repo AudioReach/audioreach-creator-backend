@@ -32,13 +32,11 @@ function makeModuleRepo(
       spfModuleSystemId: MODULE_ID,
       tagDefinitionSystemId: 70,
     }),
-    getAllTkvsForTag: jest.fn().mockResolvedValue([
-      {
-        systemId: TKV_ID,
-        moduleTagIdMapSystemId: TAG_ID,
-        valueDefinitionSystemIds: [],
-      },
-    ]),
+    getTkvBySystemId: jest.fn().mockResolvedValue({
+      systemId: TKV_ID,
+      moduleTagIdMapSystemId: TAG_ID,
+      valueDefinitionSystemIds: [],
+    }),
     getTkvPayloadEntries: jest.fn().mockResolvedValue([]),
     deleteTkv: jest.fn().mockResolvedValue(undefined),
     findModuleForPatch: jest.fn(),
@@ -81,9 +79,11 @@ describe('RemoveTkvsHandler', () => {
     });
     await expect(
       new RemoveTkvsHandler(makeUow(moduleRepo)).handle(
-        new RemoveTkvsCommand(String(MODULE_ID), String(TAG_ID), [
+        new RemoveTkvsCommand(
+          String(MODULE_ID),
+          String(TAG_ID),
           String(TKV_ID),
-        ]),
+        ),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
   });
@@ -94,33 +94,40 @@ describe('RemoveTkvsHandler', () => {
     });
     await expect(
       new RemoveTkvsHandler(makeUow(moduleRepo)).handle(
-        new RemoveTkvsCommand(String(MODULE_ID), String(TAG_ID), [
+        new RemoveTkvsCommand(
+          String(MODULE_ID),
+          String(TAG_ID),
           String(TKV_ID),
-        ]),
+        ),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
   });
 
-  it('calls removeTkv for each valid tkvSystemId', async () => {
+  it('deletes the requested TKV from its tag', async () => {
     const moduleRepo = makeModuleRepo();
     await new RemoveTkvsHandler(makeUow(moduleRepo)).handle(
-      new RemoveTkvsCommand(String(MODULE_ID), String(TAG_ID), [
-        String(TKV_ID),
-      ]),
+      new RemoveTkvsCommand(String(MODULE_ID), String(TAG_ID), String(TKV_ID)),
     );
     expect(moduleRepo.deleteTkv).toHaveBeenCalledWith(TKV_ID, TAG_ID);
   });
 
-  it('collects per-item error for TKV not found in tag', async () => {
+  it('throws ResourceNotFoundException when the TKV belongs to another tag', async () => {
     const moduleRepo = makeModuleRepo({
-      getAllTkvsForTag: jest.fn().mockResolvedValue([]),
+      getTkvBySystemId: jest.fn().mockResolvedValue({
+        systemId: TKV_ID,
+        moduleTagIdMapSystemId: TAG_ID + 1,
+        valueDefinitionSystemIds: [],
+      }),
     });
-    const result = await new RemoveTkvsHandler(makeUow(moduleRepo)).handle(
-      new RemoveTkvsCommand(String(MODULE_ID), String(TAG_ID), [
-        String(TKV_ID),
-      ]),
-    );
+    await expect(
+      new RemoveTkvsHandler(makeUow(moduleRepo)).handle(
+        new RemoveTkvsCommand(
+          String(MODULE_ID),
+          String(TAG_ID),
+          String(TKV_ID),
+        ),
+      ),
+    ).rejects.toThrow(ResourceNotFoundException);
     expect(moduleRepo.deleteTkv).not.toHaveBeenCalled();
-    expect(result.issues).toHaveLength(1);
   });
 });

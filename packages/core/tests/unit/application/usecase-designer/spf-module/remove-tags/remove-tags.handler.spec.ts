@@ -78,7 +78,7 @@ describe('RemoveTagsHandler', () => {
     });
     await expect(
       new RemoveTagsHandler(makeUow(moduleRepo)).handle(
-        new RemoveTagsCommand(String(MODULE_ID), [String(TAG_ID)]),
+        new RemoveTagsCommand(String(MODULE_ID), String(TAG_ID)),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
   });
@@ -86,22 +86,22 @@ describe('RemoveTagsHandler', () => {
   it('cascades removeTkv before removeTag', async () => {
     const moduleRepo = makeModuleRepo();
     const result = await new RemoveTagsHandler(makeUow(moduleRepo)).handle(
-      new RemoveTagsCommand(String(MODULE_ID), [String(TAG_ID)]),
+      new RemoveTagsCommand(String(MODULE_ID), String(TAG_ID)),
     );
     expect(moduleRepo.deleteTkv).toHaveBeenCalledWith(TKV_ID, TAG_ID);
     expect(moduleRepo.deleteTag).toHaveBeenCalledWith(TAG_ID, MODULE_ID);
-    expect(result.data.removedTagSystemIds).toHaveLength(1);
-    expect(result.data.removedTagSystemIds[0]).toBe(TAG_ID);
+    expect(result.data.removedTagSystemId).toBe(TAG_ID);
   });
 
-  it('collects per-item error for tag not found on module', async () => {
+  it('throws ResourceNotFoundException when the tag is not on the module', async () => {
     const moduleRepo = makeModuleRepo({
       getTagBySystemId: jest.fn().mockResolvedValue(null),
     });
-    const result = await new RemoveTagsHandler(makeUow(moduleRepo)).handle(
-      new RemoveTagsCommand(String(MODULE_ID), [String(TAG_ID)]),
-    );
+    await expect(
+      new RemoveTagsHandler(makeUow(moduleRepo)).handle(
+        new RemoveTagsCommand(String(MODULE_ID), String(TAG_ID)),
+      ),
+    ).rejects.toThrow(ResourceNotFoundException);
     expect(moduleRepo.deleteTag).not.toHaveBeenCalled();
-    expect(result.issues).toHaveLength(1);
   });
 });

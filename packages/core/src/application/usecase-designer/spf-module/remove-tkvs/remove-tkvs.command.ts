@@ -16,18 +16,16 @@ export class RemoveTkvsCommand extends BaseCommand {
 
   readonly spfModuleSystemId: number;
   readonly tagSystemId: number;
-  readonly tkvSystemIds: number[];
+  readonly tkvSystemId: number;
 
   constructor(
     spfModuleSystemId: string,
     tagSystemId: string,
-    tkvSystemIds: string[],
+    tkvSystemId: string,
   ) {
     super();
     this.spfModuleSystemId = parseId(spfModuleSystemId, 'spfModuleSystemId');
     this.tagSystemId = parseId(tagSystemId, 'tagSystemId');
-    this.tkvSystemIds = tkvSystemIds.map(value =>
-      parseId(value, 'tkvSystemId'),
-    );
+    this.tkvSystemId = parseId(tkvSystemId, 'tkvSystemId');
   }
 }

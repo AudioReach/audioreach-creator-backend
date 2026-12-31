@@ -5384,7 +5384,7 @@
                         "data": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/TagInfoResponseDto"
+                            "$ref": "#/components/schemas/AddTagResponseDto"
                           }
                         }
                       }
@@ -5408,7 +5408,7 @@
                         "data": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/TagInfoResponseDto"
+                            "$ref": "#/components/schemas/AddTagResponseDto"
                           }
                         }
                       }
@@ -5429,7 +5429,9 @@
         "tags": [
           "spf-modules"
         ]
-      },
+      }
+    },
+    "/arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/tags/{tagSystemId}": {
       "delete": {
         "operationId": "SpfModuleController_removeTags",
         "parameters": [
@@ -5452,22 +5454,21 @@
               "example": "12345",
               "type": "string"
             }
+          },
+          {
+            "name": "tagSystemId",
+            "required": true,
+            "in": "path",
+            "description": "Tag system ID (module_tag_id_map system ID)",
+            "schema": {
+              "example": "201",
+              "type": "string"
+            }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "description": "Request body parameter type: DeleteTagsRequestDto",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeleteTagsRequestDto"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "Tags removed successfully",
+            "description": "Tag removed successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -5478,34 +5479,7 @@
                     {
                       "properties": {
                         "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/TagInfoResponseDto"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "207": {
-            "description": "Partial success - some tags were not removed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/TagInfoResponseDto"
-                          }
+                          "$ref": "#/components/schemas/RemoveTagsResponseDto"
                         }
                       }
                     }
@@ -5515,13 +5489,13 @@
             }
           },
           "404": {
-            "description": "Project or SPF module not found"
+            "description": "Project, SPF module, or tag not found"
           },
           "422": {
-            "description": "Failed to remove tags"
+            "description": "Failed to remove the tag"
           }
         },
-        "summary": "Remove tags from an SPF module",
+        "summary": "Remove one tag from an SPF module",
         "tags": [
           "spf-modules"
         ]
@@ -5633,7 +5607,9 @@
         "tags": [
           "spf-modules"
         ]
-      },
+      }
+    },
+    "/arc-api/v1/projects/{projectId}/spf-modules/{spfModuleSystemId}/tags/{tagSystemId}/tkvs/{tkvSystemId}": {
       "delete": {
         "operationId": "SpfModuleController_removeTkvs",
         "parameters": [
@@ -5666,22 +5642,21 @@
               "example": "201",
               "type": "string"
             }
+          },
+          {
+            "name": "tkvSystemId",
+            "required": true,
+            "in": "path",
+            "description": "System ID of the TKV to remove",
+            "schema": {
+              "example": "67890",
+              "type": "string"
+            }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "description": "Request body parameter type: DeleteTkvsRequestDto",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeleteTkvsRequestDto"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "TKVs removed successfully",
+            "description": "TKV removed successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -5692,34 +5667,7 @@
                     {
                       "properties": {
                         "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/TkvResponseDto"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "207": {
-            "description": "Partial success - some TKVs were not removed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/TkvResponseDto"
-                          }
+                          "$ref": "#/components/schemas/RemoveTkvsResponseDto"
                         }
                       }
                     }
@@ -5729,13 +5677,13 @@
             }
           },
           "404": {
-            "description": "Project, SPF module, or tag not found"
+            "description": "Project, SPF module, tag, or TKV not found"
           },
           "422": {
-            "description": "Failed to remove TKVs"
+            "description": "Failed to remove the TKV"
           }
         },
-        "summary": "Remove TKVs from a tag on an SPF module",
+        "summary": "Remove one TKV from a tag on an SPF module",
         "tags": [
           "spf-modules"
         ]
@@ -5951,8 +5899,9 @@
           "spf-modules"
         ]
       },
-      "post": {
-        "operationId": "SpfModuleController_addTkvParameters",
+      "put": {
+        "description": "For each listed TKV, the parameter IDs are the complete desired list. Missing parameters are added with default data, omitted parameters are removed, and a TKV with an empty desired list is deleted. TKVs omitted from updates are unchanged.",
+        "operationId": "SpfModuleController_putTkvParameters",
         "parameters": [
           {
             "name": "projectId",
@@ -5977,18 +5926,18 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Request body parameter type: CreateTkvParametersRequestDto",
+          "description": "Request body parameter type: PutTkvParametersRequestDto",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateTkvParametersRequestDto"
+                "$ref": "#/components/schemas/PutTkvParametersRequestDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "TKV parameters added successfully",
+            "description": "TKV parameters replaced successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -5999,7 +5948,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/TkvParametersResponseDto"
+                          "$ref": "#/components/schemas/PutTkvParametersResponseDto"
                         }
                       }
                     }
@@ -6009,7 +5958,7 @@
             }
           },
           "207": {
-            "description": "Partial success - some TKV parameters were not added",
+            "description": "Some TKV updates could not be applied; issue details are returned",
             "content": {
               "application/json": {
                 "schema": {
@@ -6020,7 +5969,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/TkvParametersResponseDto"
+                          "$ref": "#/components/schemas/PutTkvParametersResponseDto"
                         }
                       }
                     }
@@ -6033,100 +5982,10 @@
             "description": "Project or SPF module not found"
           },
           "422": {
-            "description": "Failed to add TKV parameters"
+            "description": "Failed to replace TKV parameters"
           }
         },
-        "summary": "Add parameters to specific TKVs in an SPF module",
-        "tags": [
-          "spf-modules"
-        ]
-      },
-      "delete": {
-        "operationId": "SpfModuleController_removeTkvParameters",
-        "parameters": [
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "description": "The unique identifier of the project",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          },
-          {
-            "name": "spfModuleSystemId",
-            "required": true,
-            "in": "path",
-            "description": "System id of an SPF module",
-            "schema": {
-              "example": "12345",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "Request body parameter type: RemoveTkvParametersRequestDto",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RemoveTkvParametersRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "TKV parameters removed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/TkvParameterRemovalResponseDto"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "207": {
-            "description": "Partial success - some TKV parameters were not removed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiResult"
-                    },
-                    {
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/TkvParameterRemovalResponseDto"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Project or SPF module not found"
-          },
-          "422": {
-            "description": "Failed to remove TKV parameters"
-          }
-        },
-        "summary": "Remove parameters from specific TKVs in an SPF module",
+        "summary": "Replace parameters for specific TKVs in an SPF module",
         "tags": [
           "spf-modules"
         ]
@@ -16595,21 +16454,6 @@
           "tagDefinitionSystemIds"
         ]
       },
-      "DeleteTagsRequestDto": {
-        "type": "object",
-        "properties": {
-          "tagSystemIds": {
-            "description": "Array of tag system IDs (module_tag_id_map system IDs) to remove",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "tagSystemIds"
-        ]
-      },
       "CreateTkvRequestItem": {
         "type": "object",
         "properties": {
@@ -16648,21 +16492,6 @@
           "tkvs"
         ]
       },
-      "DeleteTkvsRequestDto": {
-        "type": "object",
-        "properties": {
-          "tkvSystemIds": {
-            "description": "Array of TKV system IDs to remove",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "tkvSystemIds"
-        ]
-      },
       "PutCkvParametersRequestDto": {
         "type": "object",
         "properties": {
@@ -16686,7 +16515,7 @@
             "description": "TKV system ID to update"
           },
           "parameterSystemIds": {
-            "description": "Array of parameter system IDs to add/remove for this TKV",
+            "description": "Complete desired parameter system ID list for this TKV. Omitted IDs are removed; an empty list removes all parameters and deletes the TKV.",
             "type": "array",
             "items": {
               "type": "string"
@@ -16698,26 +16527,11 @@
           "parameterSystemIds"
         ]
       },
-      "CreateTkvParametersRequestDto": {
+      "PutTkvParametersRequestDto": {
         "type": "object",
         "properties": {
           "updates": {
-            "description": "Array of TKV parameter updates",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TkvParameterUpdateItem"
-            }
-          }
-        },
-        "required": [
-          "updates"
-        ]
-      },
-      "RemoveTkvParametersRequestDto": {
-        "type": "object",
-        "properties": {
-          "updates": {
-            "description": "Array of TKV parameter updates",
+            "description": "Desired parameter lists for TKVs to update. TKVs omitted from this array are unchanged.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TkvParameterUpdateItem"
@@ -16804,85 +16618,6 @@
           "keyValuePairs",
           "systemId",
           "supportedParameters"
-        ]
-      },
-      "TagInfoResponseDto": {
-        "type": "object",
-        "properties": {
-          "systemId": {
-            "type": "string",
-            "description": "Tag system ID"
-          },
-          "naturalId": {
-            "type": "number",
-            "description": "Tag ID"
-          },
-          "tagName": {
-            "type": "string",
-            "description": "Tag name"
-          },
-          "tkvs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "keyValuePairs": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/KeyValueInfoDto"
-                  },
-                  "description": "Collection of key-value pairs"
-                },
-                "systemId": {
-                  "type": "string",
-                  "description": "TKV system ID"
-                },
-                "supportedParameters": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "naturalId": {
-                        "type": "number",
-                        "description": "Parameter ID"
-                      },
-                      "systemId": {
-                        "type": "string",
-                        "description": "Parameter system ID"
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "Parameter name"
-                      },
-                      "description": {
-                        "type": "string",
-                        "description": "Parameter description"
-                      }
-                    },
-                    "required": [
-                      "naturalId",
-                      "systemId",
-                      "name",
-                      "description"
-                    ]
-                  },
-                  "description": "Supported parameters for this TKV"
-                }
-              },
-              "required": [
-                "keyValuePairs",
-                "systemId",
-                "supportedParameters"
-              ]
-            },
-            "description": "Tag key-values configuration"
-          }
-        },
-        "required": [
-          "systemId",
-          "naturalId",
-          "tagName",
-          "tkvs"
         ]
       },
       "TkvResponseDto": {
@@ -17057,15 +16792,22 @@
           "tkvParameters"
         ]
       },
-      "TkvParameterRemovalItem": {
+      "PutTkvParametersUpdateItem": {
         "type": "object",
         "properties": {
           "tkvSystemId": {
             "type": "string",
             "description": "TKV system ID that was updated"
           },
+          "addedParameterSystemIds": {
+            "description": "Parameter system IDs added to this TKV with default data",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "removedParameterSystemIds": {
-            "description": "Array of parameter system IDs that were removed from this TKV",
+            "description": "Parameter system IDs removed from this TKV",
             "type": "array",
             "items": {
               "type": "string"
@@ -17074,21 +16816,22 @@
         },
         "required": [
           "tkvSystemId",
+          "addedParameterSystemIds",
           "removedParameterSystemIds"
         ]
       },
-      "TkvParameterRemovalResponseDto": {
+      "PutTkvParametersResponseDto": {
         "type": "object",
         "properties": {
           "updates": {
-            "description": "Array of TKV parameter removal results",
+            "description": "Changes for each TKV updated by the request. Both ID arrays are empty when that TKV already matched the requested parameter list.",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TkvParameterRemovalItem"
+              "$ref": "#/components/schemas/PutTkvParametersUpdateItem"
             }
           },
           "removedTkvSystemIds": {
-            "description": "TKV system IDs deleted because no parameter was left on them",
+            "description": "TKV system IDs deleted because their requested parameter list was empty",
             "type": "array",
             "items": {
               "type": "string"
@@ -17643,6 +17386,52 @@
           "usecases"
         ],
         "description": "Control link with usecases"
+      },
+      "AddTagResponseDto": {
+        "type": "object",
+        "properties": {
+          "systemId": {
+            "type": "string",
+            "description": "Tag system ID"
+          },
+          "naturalId": {
+            "type": "number",
+            "description": "Tag ID"
+          },
+          "tagName": {
+            "type": "string",
+            "description": "Tag name"
+          }
+        },
+        "required": [
+          "systemId",
+          "naturalId",
+          "tagName"
+        ]
+      },
+      "RemoveTagsResponseDto": {
+        "type": "object",
+        "properties": {
+          "removedTagSystemId": {
+            "type": "string",
+            "description": "System ID of the removed tag"
+          }
+        },
+        "required": [
+          "removedTagSystemId"
+        ]
+      },
+      "RemoveTkvsResponseDto": {
+        "type": "object",
+        "properties": {
+          "removedTkvSystemId": {
+            "type": "string",
+            "description": "System ID of the removed TKV"
+          }
+        },
+        "required": [
+          "removedTkvSystemId"
+        ]
       },
       "ConfigElementSummaryDto": {
         "type": "object",

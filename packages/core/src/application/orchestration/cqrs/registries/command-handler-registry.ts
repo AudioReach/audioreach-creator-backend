@@ -158,10 +158,8 @@ import {RemoveTkvsCommand} from '../../../usecase-designer/spf-module/remove-tkv
 import {RemoveTkvsHandler} from '../../../usecase-designer/spf-module/remove-tkvs/remove-tkvs.handler.js';
 import {PutCkvParametersCommand} from '../../../usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.command.js';
 import {PutCkvParametersHandler} from '../../../usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.handler.js';
-import {AddTkvParametersCommand} from '../../../usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.command.js';
-import {AddTkvParametersHandler} from '../../../usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.handler.js';
-import {RemoveTkvParametersCommand} from '../../../usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.command.js';
-import {RemoveTkvParametersHandler} from '../../../usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.handler.js';
+import {PutTkvParametersCommand} from '../../../usecase-designer/spf-module/put-tkv-parameters/put-tkv-parameters.command.js';
+import {PutTkvParametersHandler} from '../../../usecase-designer/spf-module/put-tkv-parameters/put-tkv-parameters.handler.js';
 
 export interface CommandHandlerDependencies {
   uow: UnitOfWork;
@@ -435,11 +433,8 @@ export class CommandHandlerRegistry {
       create: deps =>
         new PutCkvParametersHandler(deps.uow, deps.idGeneration, deps.logger),
     });
-    this.commandHandlerFactories.set(AddTkvParametersCommand, {
-      create: deps => new AddTkvParametersHandler(deps.uow, deps.logger),
-    });
-    this.commandHandlerFactories.set(RemoveTkvParametersCommand, {
-      create: deps => new RemoveTkvParametersHandler(deps.uow),
+    this.commandHandlerFactories.set(PutTkvParametersCommand, {
+      create: deps => new PutTkvParametersHandler(deps.uow, deps.logger),
     });
   }
 }

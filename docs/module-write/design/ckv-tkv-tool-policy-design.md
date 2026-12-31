@@ -28,7 +28,7 @@ The **TKV policy** is per TKV and is derived from that TKV's payload rows. It ha
 | D6 | Policy maintained by POST/DELETE ckv-parameters, the AddCkvParametersCommand validation fix, create-module, and delete-module | CKV-05, CKV-06, CKV-07, CKV-08, CKV-09 |
 | D7 | No export change; re-derived on upload | DB-05, UP-05 |
 | D8 | POST adds parameters and defaults to all CKVs; DELETE removes selected parameters from the policy and all CKVs. An empty policy deletes every CKV without creating a zero CKV | CKV-05, CKV-06, CKV-07 |
-| D9 | DELETE tkv-parameters deletes TKVs left with no params | TKV-03, TKV-04 |
+| D9 | PUT tkv-parameters deletes TKVs whose desired parameter list is empty | TKV-03, TKV-04 |
 | D10 | Only calibratable params are accepted into the CKV policy | CKV-04, XC-02 |
 
 ---
@@ -199,14 +199,13 @@ removeCkvPolicyParams(moduleSystemId: number, parameterSystemIds: readonly numbe
 | `remove-ckv-parameters` | Removes parameters from the policy and every CKV | DELETE removes selected parameters. If the policy becomes empty, all CKVs are deleted without creating a zero CKV; with a non-empty policy, empty keyed CKVs are removed and a zero CKV is restored if needed | CKV-06, CKV-07 |
 | `create-module` (`create-module.handler.ts:160`) | `createZeroCkv` with all CALIBRATION | `addCkvPolicyParams(calibratable)` then `createZeroCkv(policyDefs)` | CKV-08 |
 | `delete` (delete module) | Deletes CKVs/payloads | Also deletes policy rows (in `ModuleRepository.deleteModule`) | CKV-09 |
-| `remove-tkv-parameters` | Deletes payloads per TKV | Then counts overlaid payloads per affected TKV; `deleteTkv` when 0; response adds `removedTkvSystemIds` | TKV-03, TKV-04 |
-| `add-tkv-parameters` | Response re-queries module; `supportedParameters` is `[]` | No logic change. The response is now populated through §6 | TKV-02 |
+| `put-tkv-parameters` | Separate add/remove commands for each TKV | Reconciles each listed TKV to its requested parameter IDs; empty lists delete the TKV and response reports added/removed IDs | TKV-02, TKV-03, TKV-04 |
 | `add-tkvs`, `remove-tkvs`, `remove-tags`, `put-cal-data`, `update-tag-data` | — | No change | TKV-01, CKV-10 |
 
 All policy writes use the handler's existing `EditOptions` (groupId), so they land in the same edit-action group as the CKV changes (REQ-POL-XC-01).
 
 **Response DTO changes** in `api/.../spf-module/dto/response/spf-module-response.dto.ts`:
-- `TkvParameterRemovalResponseDto` gets `removedTkvSystemIds: string[]`.
+- `PutTkvParametersResponseDto` reports parameter IDs added and removed for each TKV, plus `removedTkvSystemIds`.
 - POST returns affected CKV system IDs. DELETE returns removed parameter IDs, removed CKV IDs, and affected CKV IDs.
 
 ---
@@ -278,10 +277,9 @@ POST apply-changes             → fixed-order executor inserts CkvSupportedPara
 | GET `/ckv-parameters`, GET `/tkv-parameters` | Implemented (§6.4) |
 | POST/DELETE `/ckvs` | Seed / restore from policy (§5.3) |
 | PUT `/ckv-parameters` | Replaces policy and every CKV payload set |
-| POST `/tkv-parameters` | Response now populated |
-| DELETE `/tkv-parameters` | Empty-TKV deletion + `removedTkvSystemIds` |
+| PUT `/tkv-parameters` | Replaces parameters for listed TKVs; empty lists delete TKVs and report `removedTkvSystemIds` |
 | POST `/spf-modules`, DELETE `/:id` | Seed / delete policy |
-| POST/DELETE `/tkvs`, POST/DELETE `/tags` | No change (derived TKV policy) |
+| POST `/tkvs`, DELETE `/tkvs/:tkvSystemId`, POST `/tags`, DELETE `/tags/:tagSystemId` | TKV policy is derived from payloads |
 | GET/PUT `/cal-data`, `/tag-data` | No change (payload updates only) |
 | Subsystem `filtered-keys`, key/tag definitions | No change |
 | VCPM CKV APIs | Out of scope (separate tables) |
@@ -307,13 +305,13 @@ The handlers keep the existing best-effort batch contract from [ckv-tkv-write-ap
 | Core unit | `domain/entities/usecase-data/module/ckv-policy.spec.ts`: union, mismatches, empty | UP-01, UP-03 |
 | Core unit | `upload-file/services/ckv-policy-upload-issues.spec.ts`: `applyDerivedCkvPolicy`, ARC-MOD-006 text/refs/fix, zero CKV, systemId fallback, empty policy | UP-01…03, VAL-01, VAL-03 |
 | Core unit | `domain/validation/rules/ckv-params-common.rule.spec.ts`, `validation-rule-templates.spec.ts`, `validate-file.handler.spec.ts` | VAL-02…04 |
-| Core unit | Handler specs: add-ckvs, remove-ckvs, add-ckv-parameters (+ `add-ckv-parameters.command.spec.ts`), remove-ckv-parameters, create-module, remove-tkv-parameters | CKV-01…08, TKV-03/04, XC-02 |
+| Core unit | Handler specs: add-ckvs, remove-ckvs, add-ckv-parameters (+ `add-ckv-parameters.command.spec.ts`), remove-ckv-parameters, create-module | CKV-01…08, XC-02 |
 | API unit | `fix-command-dispatcher.spec.ts`: `AddCkvParametersCommand` built from the fix payload | VAL-03 |
 | Persistence integration | `bulk-import/spf-module-ckv.spec.ts`: policy rows inserted, skip on failed module | UP-04 |
 | Persistence integration | `fetchers/ckv-supported-parameter-fetcher.spec.ts`: base + CREATE + DELETE + collapse | DB-03, GET-05 |
 | Persistence integration | `module-ckv-cal-data.repository.spec.ts` (CKV policy block); `find-modules-by-file.spec.ts` | DB-03, CKV-09, VAL-02 |
 | Persistence unit + integration | `fixed-order-executor.spec.ts` (ordering); `typeorm-apply-discard-changes.service.spec.ts` (commit) | DB-03 |
-| API e2e | `spf-module/ckv-tkv-policy.e2e-spec.ts`: policy on every CKV = GET ckv-parameters; 404s; tkv-parameters shape; POST/DELETE updates / empty policy / commit → re-GET | GET-01, GET-03, GET-04, CKV-05…07, XC-01 |
+| API e2e | `spf-module/ckv-tkv-policy.e2e-spec.ts`: policy on every CKV = GET ckv-parameters; 404s; tkv-parameters shape; PUT updates / empty TKV / commit → re-GET | GET-01, GET-03, GET-04, CKV-05…07, XC-01 |
 | API e2e | `spf-module/query-spf-modules.e2e-spec.ts`: `supportedParameters` entries use `systemId` | GET-01 |
 
 **Not covered by e2e:** there is no fixture with mismatched CKVs, so the upload warning and validate-file → apply-fix flow are covered only by the unit tests above. The HRF lane (UP-05) is deferred.
