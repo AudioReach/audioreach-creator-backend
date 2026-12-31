@@ -81,13 +81,23 @@ class CkvParameterRemovalResponse {
   removedCkvSystemIds: string[];
   affectedCkvSystemIds: string[];
 }
+
+// PUT /tkv-parameters
+class PutTkvParametersResponse {
+  updates: Array<{
+    tkvSystemId: string;
+    addedParameterSystemIds: string[];
+    removedParameterSystemIds: string[];
+  }>;
+  removedTkvSystemIds: string[];
+}
 ```
 
 **Pros:**
 - Fully type-safe — no string-keyed maps, no `any`
 - Each field is self-documenting in Swagger
 - Follows the existing DTO pattern already used in `CkvParameterRemovalResponse` and
-  `TkvParameterRemovalResponse`
+  `PutTkvParametersResponse`
 
 **Cons:**
 - No shared base type; consistency depends on the naming convention being followed
@@ -157,7 +167,7 @@ changes. The AudioReach Creator client does, so this precedent does not apply.
 **Rationale:**
 
 - Per-endpoint DTOs are the established pattern (`CkvParameterRemovalResponse`,
-  `TkvParameterRemovalResponse`). Option A extends that pattern; Option B introduces a new one.
+  `PutTkvParametersResponse`). Option A extends that pattern; Option B introduces a new one.
 - Type safety and Swagger readability outweigh the theoretical benefit of a single shared type,
   because the client processes each operation differently regardless.
 - Always-present empty arrays (rather than optional fields) make the client contract predictable:

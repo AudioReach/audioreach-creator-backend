@@ -152,10 +152,8 @@ export {RemoveTkvsCommand} from './application/usecase-designer/spf-module/remov
 export type {RemoveTkvsResult} from './application/usecase-designer/spf-module/remove-tkvs/remove-tkvs.handler.js';
 export {PutCkvParametersCommand} from './application/usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.command.js';
 export type {PutCkvParametersResult} from './application/usecase-designer/spf-module/put-ckv-parameters/put-ckv-parameters.handler.js';
-export {AddTkvParametersCommand} from './application/usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.command.js';
-export type {AddTkvParametersResult} from './application/usecase-designer/spf-module/add-tkv-parameters/add-tkv-parameters.handler.js';
-export {RemoveTkvParametersCommand} from './application/usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.command.js';
-export type {RemoveTkvParametersResult} from './application/usecase-designer/spf-module/remove-tkv-parameters/remove-tkv-parameters.handler.js';
+export {PutTkvParametersCommand} from './application/usecase-designer/spf-module/put-tkv-parameters/put-tkv-parameters.command.js';
+export type {PutTkvParametersResult} from './application/usecase-designer/spf-module/put-tkv-parameters/put-tkv-parameters.handler.js';
 export {DeleteDataLinkResultSchema} from './application/usecase-designer/data-links/dto/delete-data-link.dto.js';
 export type {DeleteDataLinkResult} from './application/usecase-designer/data-links/dto/delete-data-link.dto.js';
 export {DeleteControlLinkResultSchema} from './application/usecase-designer/control-links/dto/delete-control-link.dto.js';

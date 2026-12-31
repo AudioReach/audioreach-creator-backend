@@ -4,18 +4,17 @@
 
 ## Scope
 
-These requirements cover the 10 CKV, TKV, tag, and module write endpoints in `SpfModuleController`:
+These requirements cover the CKV, TKV, tag, and module write endpoints in `SpfModuleController`:
 
 1. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckvs`
 2. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckvs`
 3. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags`
-4. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags`
+4. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags/:tagSystemId`
 5. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags/:tagSystemId/tkvs`
-6. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags/:tagSystemId/tkvs`
+6. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tags/:tagSystemId/tkvs/:tkvSystemId`
 7. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckv-parameters`
 8. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/ckv-parameters`
-9. `POST  /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tkv-parameters`
-10. `DELETE /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tkv-parameters`
+9. `PUT   /arc-api/v1/projects/:projectId/spf-modules/:spfModuleSystemId/tkv-parameters`
 
 **Reference source:** `docs/module-write/requirements/requirements-module-ckv-tkv.md` (C# QACT extraction).
 
@@ -26,13 +25,12 @@ These requirements cover the 10 CKV, TKV, tag, and module write endpoints in `Sp
 | POST /ckvs | AddCkvForModule (batch) |
 | DELETE /ckvs | RemoveCkvForModule (batch by ckvSystemId) |
 | POST /tags | AddTagForModule (batch) |
-| DELETE /tags | RemoveTagForModule (batch by tagSystemId) |
+| DELETE /tags/:tagSystemId | RemoveTagForModule (one tag) |
 | POST /tags/:tagSystemId/tkvs | AddTkvForModule (batch under one tag) |
-| DELETE /tags/:tagSystemId/tkvs | RemoveTkvForModule (batch by tkvSystemId under one tag) |
+| DELETE /tags/:tagSystemId/tkvs/:tkvSystemId | RemoveTkvForModule (one TKV under the specified tag) |
 | POST /ckv-parameters | Add parameters to every CKV in the module |
 | DELETE /ckv-parameters | Remove selected parameters from every CKV in the module |
-| POST /tkv-parameters | UpdatePidTkvPolicy(supportTkv=true) per TKV, over a list of parameterSystemIds |
-| DELETE /tkv-parameters | UpdatePidTkvPolicy(supportTkv=false) per TKV, over a list of parameterSystemIds |
+| PUT /tkv-parameters | Reconcile each listed TKV to its requested parameterSystemIds |
 
 ---
 
@@ -154,23 +152,23 @@ Stage CREATE rows for `ModuleTagIdMap` (spfModuleSystemId + tagDefinitionSystemI
 This endpoint creates a bare tag association only — no TKVs, no parameter payloads.
 
 ### REQ-ATG-06: Response
-Return `TagInfoResponseDto[]` for all successfully added tags (systemId, tagId, tagName, tkvs=[]).
+Return `AddTagResponseDto[]` with `systemId`, `naturalId`, and `tagName` for each successfully added tag.
 
 ---
 
-## 4. DELETE /tags — Remove tags from a module
+## 4. DELETE /tags/:tagSystemId — Remove one tag from a module
 
 ### REQ-RTG-01: Module validation
 Validate SpfModule exists. Throw 404 if not found.
 
 ### REQ-RTG-02: Tag existence check
-Each `tagSystemId` must be a valid `ModuleTagIdMap.systemId` for this module. Return per-item error if not found.
+Pass one `tagSystemId` in the path. It must be a valid `ModuleTagIdMap.systemId` for this module. Return 404 if the tag is missing or belongs to another module.
 
 ### REQ-RTG-03: Cascade to TKVs
 When removing a tag, also remove all TKVs (and their `TkvParameterPayload` rows) associated with that tag. The DB has `ON DELETE CASCADE` on `ModuleTagIdMap → Tkv`, but the handler must explicitly stage these deletions in `edit_actions` so within-session reads see the changes immediately.
 
 ### REQ-RTG-04: Response
-Return `TagInfoResponseDto[]` for all successfully removed tags, including the TKVs that were removed with each tag.
+Return the removed tag system ID as `data.removedTagSystemId`.
 
 ---
 
@@ -197,13 +195,13 @@ Return `TkvDto[]` for all successfully created TKVs (systemId, keyValuePairs, su
 
 ---
 
-## 6. DELETE /tags/:tagSystemId/tkvs — Remove TKVs from a tag
+## 6. DELETE /tags/:tagSystemId/tkvs/:tkvSystemId — Remove one TKV from a tag
 
 ### REQ-RTV-01: Module + tag validation
 Validate SpfModule and `tagSystemId`. Throw 404 if either is not found.
 
 ### REQ-RTV-02: TKV existence check
-Each `tkvSystemId` must belong to the given tag. Return per-item error if not found.
+Pass one `tkvSystemId` in the path. The TKV must belong to the given tag. Return 404 if it is missing or belongs to another tag.
 
 ### REQ-RTV-03: TKV removal
 Stage DELETE rows for the TKV and all its `TkvParameterPayload` children.
@@ -212,7 +210,7 @@ Stage DELETE rows for the TKV and all its `TkvParameterPayload` children.
 Removing TKVs does NOT remove the bare tag association from `ModuleTagIdMap`.
 
 ### REQ-RTV-05: Response
-Return `TkvDto[]` for all successfully removed TKVs.
+Return the removed TKV system ID as `data.removedTkvSystemId`.
 
 ---
 
@@ -261,45 +259,23 @@ Return `CkvParameterRemovalResponseDto` with removed parameter IDs, removed CKV 
 
 ---
 
-## 9. POST /tkv-parameters — Add parameters to specific TKVs
+## 9. PUT /tkv-parameters: Replace parameters on specific TKVs
 
-Maps to `UpdatePidTkvPolicy(supportTkv=true)` per TKV, for a list of parameterSystemIds.
+Each update supplies the complete desired parameter ID list for one TKV. The request reconciles only TKVs listed in `updates`; all other TKVs remain unchanged.
 
-### REQ-ATP-01: Module validation
-Validate SpfModule exists. Throw 404 if not found.
+### REQ-PTP-01: Module and TKV validation
+Validate the SPF module and each requested TKV. Missing module errors return 404; missing TKVs or parameter definitions are returned as per-item issues.
 
-### REQ-ATP-02: TKV + parameter validation
-For each `TkvParameterUpdateItem`, validate the `tkvSystemId` exists on the module. For each `parameterSystemId`, validate it exists in the module definition.
+### REQ-PTP-02: Add and preserve parameters
+For each listed TKV, preserve payloads for parameter IDs already present. Add missing desired parameters with default data seeded from the module definition.
 
-### REQ-ATP-03: Add to specified TKVs
-For each (tkv, param) pair where the TKV does not already have a payload for that parameter, stage CREATE of `TkvParameterPayload` seeded with `serializeDefaultParameterData(param)`.
+### REQ-PTP-03: Remove omitted parameters
+Delete existing parameter payloads whose IDs are omitted from that TKV's desired list. An empty desired list removes all parameter payloads, then deletes the TKV and its key values while keeping the tag association.
 
-### REQ-ATP-04: Idempotency
-If a TKV already has a payload for the given parameter, skip it.
-
-### REQ-ATP-05: Response
-Return `TkvParametersResponseDto` listing each TKV with its updated supported parameters.
+### REQ-PTP-04: Response
+Return per-TKV added and removed parameter IDs, plus `removedTkvSystemIds` for TKVs deleted by the request.
 
 ---
-
-## 10. DELETE /tkv-parameters — Remove parameters from specific TKVs
-
-Maps to `UpdatePidTkvPolicy(supportTkv=false)` per TKV, for a list of parameterSystemIds.
-
-### REQ-DTP-01: Module validation
-Validate SpfModule exists. Throw 404 if not found.
-
-### REQ-DTP-02: TKV existence check
-For each `TkvParameterUpdateItem`, validate the `tkvSystemId` exists on the module.
-
-### REQ-DTP-03: Remove from specified TKVs
-For each (tkv, param) pair, stage DELETE for the `TkvParameterPayload` row if it exists.
-
-### REQ-DTP-04: Response
-Return `TkvParameterRemovalResponseDto` listing per-TKV which parameters were removed.
-
----
-
 ## Cross-Cutting Requirements
 
 ### REQ-XC-01: Session context

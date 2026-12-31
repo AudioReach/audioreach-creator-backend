@@ -5,9 +5,13 @@
 
 import {ApiProperty, ApiPropertyOptional} from '@nestjs/swagger';
 import {createZodDto} from 'nestjs-zod';
-import {DeleteSpfModuleResultSchema} from '@arc/core';
+import {DeleteSpfModuleResultSchema, TagInfoDtoSchema} from '@arc/core';
 import {CkvResponseDto} from '../shared/ckv-response.dto.js';
 import {ParamInfoDto} from '../shared/param-info.dto.js';
+
+export class AddTagResponseDto extends createZodDto(
+  TagInfoDtoSchema.omit({tkvs: true}),
+) {}
 
 /**
  * Response DTO for CKV parameter operations.
@@ -99,9 +103,9 @@ export class PutCkvParametersResponseDto {
 }
 
 /**
- * Single TKV parameter removal result item.
+ * TKV parameter changes made by PUT /tkv-parameters.
  */
-export class TkvParameterRemovalItem {
+export class PutTkvParametersUpdateItem {
   @ApiProperty({
     description: 'TKV system ID that was updated',
     type: String,
@@ -109,26 +113,33 @@ export class TkvParameterRemovalItem {
   tkvSystemId!: string;
 
   @ApiProperty({
-    description:
-      'Array of parameter system IDs that were removed from this TKV',
+    description: 'Parameter system IDs added to this TKV with default data',
+    type: [String],
+  })
+  addedParameterSystemIds!: string[];
+
+  @ApiProperty({
+    description: 'Parameter system IDs removed from this TKV',
     type: [String],
   })
   removedParameterSystemIds!: string[];
 }
 
 /**
- * Response DTO for TKV parameter removal operations.
- * Returns information about which parameters were removed from which TKVs.
+ * Response DTO for PUT /tkv-parameters.
  */
-export class TkvParameterRemovalResponseDto {
+export class PutTkvParametersResponseDto {
   @ApiProperty({
-    description: 'Array of TKV parameter removal results',
-    type: [TkvParameterRemovalItem],
+    description:
+      'Changes for each TKV updated by the request. Both ID arrays are empty ' +
+      'when that TKV already matched the requested parameter list.',
+    type: [PutTkvParametersUpdateItem],
   })
-  updates!: TkvParameterRemovalItem[];
+  updates!: PutTkvParametersUpdateItem[];
 
   @ApiProperty({
-    description: 'TKV system IDs deleted because no parameter was left on them',
+    description:
+      'TKV system IDs deleted because their requested parameter list was empty',
     type: [String],
   })
   removedTkvSystemIds!: string[];
@@ -154,6 +165,16 @@ export class AddCkvsResponseDto {
     required: false,
   })
   removedZeroCkvSystemId?: string;
+}
+
+export class RemoveTagsResponseDto {
+  @ApiProperty({description: 'System ID of the removed tag', type: String})
+  removedTagSystemId!: string;
+}
+
+export class RemoveTkvsResponseDto {
+  @ApiProperty({description: 'System ID of the removed TKV', type: String})
+  removedTkvSystemId!: string;
 }
 
 /**

@@ -23,9 +23,10 @@ Today that set is implicit. It is just the `ckv_parameter_payload` / `tkv_parame
 | `POST /:id/ckvs`, `DELETE /:id/ckvs` | Seed from / preserve CKV policy |
 | `POST /:id/ckv-parameters` | Add parameters to all CKVs |
 | `DELETE /:id/ckv-parameters` | Remove selected parameters from all CKVs |
-| `POST /:id/tags/:tagId/tkvs`, `DELETE …/tkvs` | Response reflects derived TKV policy |
-| `POST /:id/tkv-parameters` | Response reflects derived TKV policy |
-| `DELETE /:id/tkv-parameters` | Deletes TKVs left with no parameters |
+| `POST /:id/tags/:tagId/tkvs` | Response reflects derived TKV policy |
+| `DELETE …/tkvs/:tkvSystemId` | Removes one TKV and returns its system ID |
+| `DELETE /:id/tags/:tagSystemId` | Removes one tag and its TKVs, and returns the tag system ID |
+| `PUT /:id/tkv-parameters` | Replaces parameter lists for specified TKVs and deletes empty TKVs |
 | `POST /` (create module), `DELETE /:id` | Seed / delete CKV policy |
 | `POST /projects/offline/upload-files` | Derives CKV policy, raises mismatch warnings |
 | Validate file (SaveFile rule group) | New CKV-parameter consistency rule |
@@ -180,16 +181,16 @@ Deleting a module instance stages deletion of its CKV policy rows together with 
 ## 6. TKV write APIs
 
 ### REQ-POL-TKV-01: Derived policy
-The TKV policy is the TKV's parameter payload set. The existing TKV writes (POST/DELETE tkvs, POST tkv-parameters, DELETE tags) need no policy bookkeeping beyond their payload edits.
+The TKV policy is the TKV's parameter payload set. The existing TKV writes (POST/DELETE tkvs, PUT tkv-parameters, DELETE tags) need no policy bookkeeping beyond their payload edits.
 
-### REQ-POL-TKV-02: Responses reflect derived policy
-`POST /tkv-parameters` (and any TKV response that carries `supportedParameters`) returns the derived TKV policy after the change. It no longer returns `[]`.
+### REQ-POL-TKV-02: PUT /tkv-parameters replaces selected TKV parameter lists
+Each update contains the complete desired parameter list for one TKV. Existing payloads for listed parameters are preserved, missing parameters are added with default data, and omitted parameters are removed. TKVs omitted from `updates` are unchanged. Any TKV response that carries `supportedParameters` reflects the derived policy.
 
-### REQ-POL-TKV-03: DELETE /tkv-parameters: empty TKV deletion
-If removing parameters leaves a TKV with no parameter payloads, the TKV and its key values are deleted. Its tag association stays as a bare tag (REQ-RTV-04).
+### REQ-POL-TKV-03: PUT /tkv-parameters: empty TKV deletion
+If an update has an empty desired parameter list, the TKV and its key values are deleted. Its tag association stays as a bare tag (REQ-RTV-04).
 
-### REQ-POL-TKV-04: DELETE /tkv-parameters: response
-The response adds `removedTkvSystemIds`: the TKVs deleted under REQ-POL-TKV-03 (an empty array if none).
+### REQ-POL-TKV-04: PUT /tkv-parameters: response
+The response reports added and removed parameter IDs per updated TKV, plus `removedTkvSystemIds` for TKVs deleted under REQ-POL-TKV-03 (an empty array if none).
 
 ---
 
@@ -213,7 +214,7 @@ A parameter is calibratable when its definition's `toolPolicies` contain `CALIBR
 | REQ-ACP-02 (parameter validation) | REQ-POL-CKV-04 | Adds the calibratable check. |
 | REQ-DCP-02 (remove from non-zero CKVs only) | REQ-POL-CKV-06 | The zero CKV is included. |
 | REQ-DCP-03 (empty CKV collapse + zero-CKV restore with CALIBRATION params) | REQ-POL-CKV-07 | Collapse is driven by an empty policy; no CKV remains, the zero CKV included. |
-| REQ-DTP-03 (remove from specified TKVs) | REQ-POL-TKV-03 | Empty TKVs are deleted. |
+| REQ-PTP-01..04 (replace parameters for specified TKVs) | REQ-POL-TKV-02..04 | One PUT reconciles each listed TKV to its desired parameter list. |
 
 ## C# discrepancies resolved
 

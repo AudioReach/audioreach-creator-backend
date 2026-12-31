@@ -2,13 +2,13 @@
 
 Requirements: [../requirements/requirements-ckv-tkv-write-apis.md](../requirements/requirements-ckv-tkv-write-apis.md)
 
-> **Updated by:** [ckv-tkv-tool-policy-design.md](ckv-tkv-tool-policy-design.md). CKV parameter seeding (§4.1, §4.2), §4.7, §4.8 and §4.10 now go through the persisted CKV policy, and empty TKVs are deleted.
+> **Updated by:** [ckv-tkv-tool-policy-design.md](ckv-tkv-tool-policy-design.md). CKV parameter seeding (§4.1, §4.2), §4.7 and §4.8 now go through the persisted CKV policy. TKV parameter updates use one PUT endpoint, and empty TKVs are deleted.
 
 ---
 
 ## 1. Overview
 
-This document describes the implementation design for 10 write endpoints on `SpfModuleController` and the infrastructure required to support them. The implementation follows the established CQRS + DDD + hexagonal architecture pattern exemplified by `PutCkvCalDataHandler`.
+This document describes the implementation design for 9 write endpoints on `SpfModuleController` and the infrastructure required to support them. The implementation follows the established CQRS + DDD + hexagonal architecture pattern exemplified by `PutCkvCalDataHandler`.
 
 **Endpoints implemented:**
 
@@ -17,19 +17,18 @@ This document describes the implementation design for 10 write endpoints on `Spf
 | POST /ckvs | `AddCkvsCommand` |
 | DELETE /ckvs | `RemoveCkvsCommand` |
 | POST /tags | `AddTagsCommand` |
-| DELETE /tags | `RemoveTagsCommand` |
+| DELETE /tags/:tagSystemId | `RemoveTagsCommand` |
 | POST /tags/:tagSystemId/tkvs | `AddTkvsCommand` |
-| DELETE /tags/:tagSystemId/tkvs | `RemoveTkvsCommand` |
+| DELETE /tags/:tagSystemId/tkvs/:tkvSystemId | `RemoveTkvsCommand` |
 | POST /ckv-parameters | `AddCkvParametersCommand` |
 | DELETE /ckv-parameters | `RemoveCkvParametersCommand` |
-| POST /tkv-parameters | `AddTkvParametersCommand` |
-| DELETE /tkv-parameters | `RemoveTkvParametersCommand` |
+| PUT /tkv-parameters | `PutTkvParametersCommand` |
 
 ---
 
 ## 2. Shared Infrastructure Changes
 
-These changes are prerequisites for all 10 endpoints.
+These changes are prerequisites for all 9 endpoints.
 
 ### 2.1 `serializeDefaultParameterData()` — new shared function
 
@@ -245,12 +244,9 @@ packages/core/src/application/usecase-designer/spf-module/
   remove-ckv-parameters/
     remove-ckv-parameters.command.ts
     remove-ckv-parameters.handler.ts
-  add-tkv-parameters/
-    add-tkv-parameters.command.ts
-    add-tkv-parameters.handler.ts
-  remove-tkv-parameters/
-    remove-tkv-parameters.command.ts
-    remove-tkv-parameters.handler.ts
+  put-tkv-parameters/
+    put-tkv-parameters.command.ts
+    put-tkv-parameters.handler.ts
 ```
 
 ---
@@ -300,7 +296,7 @@ packages/core/src/application/usecase-designer/spf-module/
    b. Allocate `tagSystemId = idGeneration.getNextId(fileSystemId)`.
    c. `repo.createTag(tagSystemId, moduleSystemId, tagDefinitionSystemId)`.
 4. `uow.commit()`.
-5. Return `TagInfoResponseDto[]` (systemId, tagId, tagName, tkvs=[]).
+5. Return `AddTagResponseDto[]` with `systemId`, `naturalId`, and `tagName`.
 
 **Note:** The existing `TagDefinitionQueryService.getTagDefinition()` supplies `tagId` and `tagName` for validation and response mapping.
 
@@ -308,13 +304,11 @@ packages/core/src/application/usecase-designer/spf-module/
 
 **Flow:**
 1. Validate SpfModule.
-2. For each `tagSystemId`:
-   a. Confirm tag exists on this module → per-item error if not.
-   b. Load all TKVs for this tag via `getAllTkvsForTag()`.
-   c. For each TKV: stage DELETE for `TkvParameterPayload` children, then `removeTkv()`.
-   d. Stage DELETE for the tag itself via `removeTag()`.
-3. `uow.commit()`.
-4. Return removed `TagInfoResponseDto[]`, including the fully populated TKVs removed with each tag.
+2. Confirm the tag identified by the path belongs to this module. Return 404 if it does not.
+3. Load all TKVs for this tag with `getAllTkvsForTag()`.
+4. Call `deleteTkv()` for each TKV and its children, then call `deleteTag()` for the tag itself.
+5. `uow.commit()`.
+6. Return the removed tag system ID as `data.removedTagSystemId`.
 
 **Why explicit cascade:** The DB has `ON DELETE CASCADE` on `ModuleTagIdMap → Tkv`, but this only fires on hard-deletes against the base table. Since changes are staged in `edit_actions` (not written to base tables until `/commit-changes`), the handler must explicitly stage DELETE actions for all TKVs and their payloads. The `/commit-changes` flow will encounter an already-deleted ModuleTagIdMap row and the cascade will not need to fire.
 
@@ -341,11 +335,10 @@ packages/core/src/application/usecase-designer/spf-module/
 
 **Flow:**
 1. Validate SpfModule + `tagSystemId`.
-2. For each `tkvSystemId`:
-   a. Confirm TKV belongs to this tag → per-item error.
-   b. `repo.removeTkv(tkvSystemId, tagSystemId)`.
-3. `uow.commit()`.
-4. Return removed `TkvDto[]`.
+2. Confirm the TKV identified by the path belongs to this tag. Return 404 if it does not.
+3. Call `repo.deleteTkv(tkvSystemId, tagSystemId)` to remove the TKV and its children.
+4. `uow.commit()`.
+5. Return the removed TKV system ID as `data.removedTkvSystemId`.
 
 ### 4.7 AddCkvParametersHandler
 
@@ -370,25 +363,18 @@ This handler serves DELETE `/ckv-parameters` and removes requested parameters fr
 4. If the policy remains non-empty, delete keyed CKVs left without payloads. If no CKV remains, create a zero CKV and seed it from the remaining policy.
 5. Commit and return removed parameter IDs, removed CKV IDs, and affected CKV IDs.
 
-### 4.9 AddTkvParametersHandler
+### 4.9 PutTkvParametersHandler
+
+Each update provides the complete desired parameter ID list for one TKV. TKVs omitted from `updates` remain unchanged.
 
 **Flow:**
-1. Validate SpfModule.
-2. For each `TkvParameterUpdateItem`:
-   a. Validate `tkvSystemId` belongs to module.
-   b. For each `parameterSystemId`: validate param in module definition, check not already present, allocate `payloadSystemId`, call `serializeDefaultParameterData()`, `repo.addParameterToTkv(...)`.
-3. `uow.commit()`.
-4. Return `TkvParametersResponseDto`.
-
-### 4.10 RemoveTkvParametersHandler
-
-**Flow:**
-1. Validate SpfModule.
-2. For each `TkvParameterUpdateItem`:
-   a. Validate `tkvSystemId`.
-   b. For each `parameterSystemId`: find payload row → `repo.removeParameterFromTkv(...)`.
-3. `uow.commit()`.
-4. Return `TkvParameterRemovalResponseDto`.
+1. Validate the SPF module and each TKV's membership in it.
+2. Load the current parameter payload IDs for the TKV.
+3. Validate the requested parameter definitions against the module definition.
+4. Preserve payloads for IDs already present. Add missing IDs with default data from `serializeDefaultParameterData()`.
+5. Remove payloads for IDs omitted from the requested list.
+6. If the requested list is empty, delete the TKV and its key values.
+7. Return added and removed parameter IDs per TKV and `removedTkvSystemIds`.
 
 ---
 

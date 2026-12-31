@@ -159,22 +159,6 @@ export class CreateTagsRequestDto {
   tagDefinitionSystemIds!: string[];
 }
 
-/**
- * Request DTO for removing (disassociating) one or more tags from an SPF module.
- */
-export class DeleteTagsRequestDto {
-  @ApiProperty({
-    description:
-      'Array of tag system IDs (module_tag_id_map system IDs) to remove',
-    type: [String],
-    required: true,
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  @IsString({each: true})
-  tagSystemIds!: string[];
-}
-
 /** Single TKV creation item specifying its key-value definition IDs. */
 export class CreateTkvRequestItem {
   @ApiProperty({
@@ -217,21 +201,6 @@ export class CreateTkvsRequestDto {
 }
 
 /**
- * Request DTO for removing one or more TKVs from a tag.
- */
-export class DeleteTkvsRequestDto {
-  @ApiProperty({
-    description: 'Array of TKV system IDs to remove',
-    type: [String],
-    required: true,
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  @IsString({each: true})
-  tkvSystemIds!: string[];
-}
-
-/**
  * Request DTO for PUT of an SPF module's CKV parameter policy.
  */
 export class PutCkvParametersRequestDto {
@@ -247,7 +216,7 @@ export class PutCkvParametersRequestDto {
 }
 
 /**
- * Single TKV parameter update item for adding parameters to a specific TKV.
+ * Complete desired parameter list for one TKV.
  */
 export class TkvParameterUpdateItem {
   @ApiProperty({
@@ -260,38 +229,25 @@ export class TkvParameterUpdateItem {
   tkvSystemId!: string;
 
   @ApiProperty({
-    description: 'Array of parameter system IDs to add/remove for this TKV',
+    description:
+      'Complete desired parameter system ID list for this TKV. Omitted IDs ' +
+      'are removed; an empty list removes all parameters and deletes the TKV.',
     type: [String],
     required: true,
   })
   @IsArray()
-  @ArrayMinSize(1)
   @IsString({each: true})
   parameterSystemIds!: string[];
 }
 
 /**
- * Request DTO for adding parameters to specific TKVs.
+ * Request DTO for replacing parameters on specific TKVs.
  */
-export class CreateTkvParametersRequestDto {
+export class PutTkvParametersRequestDto {
   @ApiProperty({
-    description: 'Array of TKV parameter updates',
-    type: [TkvParameterUpdateItem],
-    required: true,
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ValidateNested({each: true})
-  @Type(() => TkvParameterUpdateItem)
-  updates!: TkvParameterUpdateItem[];
-}
-
-/**
- * Request DTO for removing parameters from specific TKVs.
- */
-export class RemoveTkvParametersRequestDto {
-  @ApiProperty({
-    description: 'Array of TKV parameter updates',
+    description:
+      'Desired parameter lists for TKVs to update. TKVs omitted from this ' +
+      'array are unchanged.',
     type: [TkvParameterUpdateItem],
     required: true,
   })
