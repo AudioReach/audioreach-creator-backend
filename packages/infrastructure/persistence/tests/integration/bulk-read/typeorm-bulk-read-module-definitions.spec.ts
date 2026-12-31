@@ -442,7 +442,7 @@ describe('TypeOrmBulkReadRepository - readSpfModuleDefinitions', () => {
     expect(result[0].name).toBe('OwnModule');
   });
 
-  it('should order by moduleDefinitionId ascending', async () => {
+  it('should return modules in insertion (source file) order, not by moduleDefinitionId', async () => {
     await spfModuleRepo.save({
       systemId: nextId++,
       fileSystemId,
@@ -470,7 +470,7 @@ describe('TypeOrmBulkReadRepository - readSpfModuleDefinitions', () => {
 
     const result = await repository.readSpfModuleDefinitions(fileSystemId);
 
-    expect(result.map(m => m.naturalId)).toEqual([0x100, 0x200, 0x300]);
+    expect(result.map(m => m.naturalId)).toEqual([0x300, 0x100, 0x200]);
   });
 });
 

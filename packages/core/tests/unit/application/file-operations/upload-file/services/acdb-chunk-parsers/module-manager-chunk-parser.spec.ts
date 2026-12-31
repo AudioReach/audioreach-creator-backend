@@ -246,4 +246,45 @@ describe('ModuleManagerChunkParser', () => {
     expect(registration?.capi.fileName).toBe(fileName);
     expect(registration?.capi.tag).toBe(tag);
   });
+
+  describe('bounds checks', () => {
+    const u32 = (...values: number[]): number[] => [
+      ...new Uint8Array(new Uint32Array(values).buffer),
+    ];
+
+    /** One registration (ModRegDataSize + 20 fixed bytes, no name or tag). */
+    const registration = (regSize = 20): number[] => [
+      ...u32(regSize),
+      ...u32(0, 0, 200), // interface type/version, module type, module id
+      ...u32(0, 0), // name/tag lengths, error code
+    ];
+
+    const parse = (bytes: number[]) =>
+      parser.parse({
+        rawChunks: new Map([
+          [ACDB_RAW_CHUNK_TYPES.MODULE_MANAGER, new Uint8Array(bytes)],
+        ]),
+      });
+
+    it('rejects registrations that overrun the processor payload', () => {
+      // ProcSize covers the header and 4 bytes, but the registration is 24.
+      const bytes = [...u32(1), ...u32(16, 100, 1, 1), ...registration()];
+      expect(() => parse(bytes)).toThrow(/declared payload/);
+    });
+
+    it('rejects a processor payload past the end of the chunk', () => {
+      const bytes = [...u32(1), ...u32(100, 100, 1, 1), ...registration()];
+      expect(() => parse(bytes)).toThrow(/past the end/);
+    });
+
+    it('rejects a truncated processor header', () => {
+      const bytes = [...u32(1), ...u32(12, 100)];
+      expect(() => parse(bytes)).toThrow(/truncated/);
+    });
+
+    it('rejects a registration smaller than its fixed header', () => {
+      const bytes = [...u32(1), ...u32(36, 100, 1, 1), ...registration(16)];
+      expect(() => parse(bytes)).toThrow(/does not fit/);
+    });
+  });
 });

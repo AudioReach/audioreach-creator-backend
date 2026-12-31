@@ -15,6 +15,8 @@ export interface ModuleManagerDataInit {
   interfaceVersion: InterfaceVersionValue;
   fileName: string;
   tag: string;
+  /** CAPI registration error code, carried from the ACDB file. */
+  errorCode: number;
   fileSystemId: number;
 }
 
@@ -26,6 +28,7 @@ export class ModuleManagerData {
   readonly interfaceVersion: InterfaceVersionValue;
   readonly fileName: string;
   readonly tag: string;
+  readonly errorCode: number;
   readonly fileSystemId: number;
 
   constructor(init: ModuleManagerDataInit) {
@@ -36,6 +39,7 @@ export class ModuleManagerData {
     this.interfaceVersion = init.interfaceVersion;
     this.fileName = init.fileName;
     this.tag = init.tag;
+    this.errorCode = init.errorCode;
     this.fileSystemId = init.fileSystemId;
   }
 }

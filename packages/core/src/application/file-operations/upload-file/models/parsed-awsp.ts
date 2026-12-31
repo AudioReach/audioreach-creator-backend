@@ -60,6 +60,20 @@ export class ParsedAwsp {
     return this.header;
   }
 
+  private definitionsMetadata?: Record<string, unknown>;
+
+  /** definitions.json top-level keys that are not definition blocks. */
+  setDefinitionsMetadata(metadata: Record<string, unknown>): void {
+    this.definitionsMetadata = metadata;
+  }
+
+  getDefinitionsMetadata(): Record<string, unknown> {
+    if (!this.definitionsMetadata) {
+      throw new Error('AWSP definitions.json metadata was not parsed.');
+    }
+    return this.definitionsMetadata;
+  }
+
   setUiMetadata(metadata: UiMetadata): void {
     this.uiMetadata = metadata;
   }

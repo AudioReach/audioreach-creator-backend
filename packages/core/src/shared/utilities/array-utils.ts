@@ -12,6 +12,13 @@ export function compareNumberArrays(a: number[], b: number[]): number {
   return a.length - b.length;
 }
 
+/** Shorter arrays sort first; equal-length arrays compare lexicographically. */
+export function compareKeyCountThenIds(a: number[], b: number[]): number {
+  return a.length !== b.length
+    ? a.length - b.length
+    : compareNumberArrays(a, b);
+}
+
 /** The distinct ids, in ascending order. */
 export function sortedUnique(ids: Iterable<number>): number[] {
   return [...new Set(ids)].sort((left, right) => left - right);

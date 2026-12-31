@@ -400,8 +400,8 @@ export class KeyDefinitionBuilder {
         : undefined,
 
       cHeaderAttributes: {
-        enumMember: awsp.enumName,
-        enumName: awsp.enumMember,
+        enumMember: awsp.enumMember,
+        enumName: awsp.enumName,
         calKeyEnumMember: awsp.calKeyEnumMember,
         graphKeyEnumMember: awsp.graphKeyEnumMember,
       },

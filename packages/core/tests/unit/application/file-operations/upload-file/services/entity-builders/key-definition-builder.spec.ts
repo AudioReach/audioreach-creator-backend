@@ -580,8 +580,8 @@ describe('KeyDefinitionBuilder', () => {
 
         const result = KeyDefinitionBuilder.transformKeyDefinition(awspKey);
 
-        expect(result.cHeaderAttributes?.enumMember).toBe('TEST_KEY');
-        expect(result.cHeaderAttributes?.enumName).toBe('100');
+        expect(result.cHeaderAttributes?.enumMember).toBe('100');
+        expect(result.cHeaderAttributes?.enumName).toBe('TEST_KEY');
         expect(result.cHeaderAttributes?.calKeyEnumMember).toBe('CAL_100');
         expect(result.cHeaderAttributes?.graphKeyEnumMember).toBe('GRAPH_100');
       });

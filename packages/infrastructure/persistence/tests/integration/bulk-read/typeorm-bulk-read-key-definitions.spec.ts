@@ -190,7 +190,7 @@ describe('TypeOrmBulkReadRepository - readKeyDefinitions', () => {
     expect(result[0].name).toBe('OwnKey');
   });
 
-  it('should order keys by keyId ascending', async () => {
+  it('should return keys in insertion (source file) order, not by keyId', async () => {
     await keyRepository.save({
       systemId: nextId++,
       fileSystemId: testFileSystemId,
@@ -215,7 +215,7 @@ describe('TypeOrmBulkReadRepository - readKeyDefinitions', () => {
 
     const result = await repository.readKeyDefinitions(testFileSystemId);
 
-    expect(result.map(k => k.keyNaturalId)).toEqual([100, 200, 300]);
+    expect(result.map(k => k.keyNaturalId)).toEqual([300, 100, 200]);
   });
 });
 

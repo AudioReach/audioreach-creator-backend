@@ -30,6 +30,12 @@ import {
   type ModuleManagerChunk,
 } from './acdb-chunk-parsers/module-manager-chunk-parser.js';
 import {GkvAliasChunkParser} from './acdb-chunk-parsers/gkv-alias-chunk-parser.js';
+import {
+  PersistentParamIdsChunkParser,
+  type PersistentParamIdsChunk,
+} from './acdb-chunk-parsers/persistent-param-ids-chunk-parser.js';
+import {HwAccelSubgraphInfoChunkParser} from './acdb-chunk-parsers/hw-accel-subgraph-info-chunk-parser.js';
+import type {HwAccelSubgraphInfoChunk} from '../../shared/acdb-chunks/hw-accel-subgraph-info-chunk.js';
 import type {GkvAliasChunk} from '../../shared/acdb-chunks/gkv-alias-chunk.js';
 import {VoiceCalibrationChunk} from '../../shared/acdb-chunks/voice-calibration-chunk.js';
 import {AudioCalibrationChunk} from '../../shared/acdb-chunks/audio-calibration-chunk.js';
@@ -56,6 +62,10 @@ export class AcdbParser {
   private readonly bootUpLoadingParser: BootUpLoadingChunkParser;
   private readonly moduleManagerParser: ModuleManagerChunkParser;
   private readonly gkvAliasParser = new GkvAliasChunkParser();
+  private readonly persistentParamIdsParser =
+    new PersistentParamIdsChunkParser();
+  private readonly hwAccelSubgraphInfoParser =
+    new HwAccelSubgraphInfoChunkParser();
   private readonly logger?: Logger;
 
   constructor(logger?: Logger) {
@@ -102,6 +112,10 @@ export class AcdbParser {
         return this.parseModuleManagerChunk(context);
       case PARSED_CHUNK_TYPES.GKV_ALIAS_DATA:
         return this.parseGkvAliasChunk(context);
+      case PARSED_CHUNK_TYPES.PERSISTENT_PARAM_IDS:
+        return this.parsePersistentParamIdsChunk(context);
+      case PARSED_CHUNK_TYPES.HW_ACCEL_SUBGRAPH_INFO:
+        return this.parseHwAccelSubgraphInfoChunk(context);
       default:
         // Log warning for unknown parser types but don't crash
         if (this.logger) {
@@ -223,5 +237,23 @@ export class AcdbParser {
    */
   private parseGkvAliasChunk(context: ChunkParseContext): GkvAliasChunk {
     return this.gkvAliasParser.parse(context);
+  }
+
+  /**
+   * Parse PPTC and GPRO using PersistentParamIdsChunkParser
+   */
+  private parsePersistentParamIdsChunk(
+    context: ChunkParseContext,
+  ): PersistentParamIdsChunk {
+    return this.persistentParamIdsParser.parse(context);
+  }
+
+  /**
+   * Parse HASI using HwAccelSubgraphInfoChunkParser
+   */
+  private parseHwAccelSubgraphInfoChunk(
+    context: ChunkParseContext,
+  ): HwAccelSubgraphInfoChunk {
+    return this.hwAccelSubgraphInfoParser.parse(context);
   }
 }

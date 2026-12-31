@@ -23,6 +23,11 @@ export interface CkvBase {
 }
 
 export interface CkvRow extends EntityBaseRow, CkvBase {
+  /**
+   * ui-metadata payloadMap uuid the source used for uiPersistence. Cleared when
+   * the designer rewrites uiPersistence, so save gives the edited data a new uuid.
+   */
+  uiPersistencePayloadId: string | null;
   module?: SpfModuleRow; // many-one
   payloadCollection: CkvParameterPayloadRow[]; // one-many
   values?: CkvValuesRow[]; // one-many — the key-value combination that identifies this calibration bin
@@ -66,6 +71,12 @@ export const CkvSchema = (blobConverter: BlobBytesConverter) =>
         type: 'blob',
         nullable: true,
         transformer: DbTypeToBytesTransformer(blobConverter),
+      },
+      uiPersistencePayloadId: {
+        name: 'ui_persistence_payload_id',
+        type: 'varchar',
+        length: 64,
+        nullable: true,
       },
     },
     relations: {

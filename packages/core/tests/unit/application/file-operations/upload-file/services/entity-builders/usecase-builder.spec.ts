@@ -107,7 +107,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -123,7 +123,7 @@ describe('UsecaseBuilder', () => {
       });
 
       it('should handle empty input arrays', async () => {
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           [],
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -172,7 +172,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -192,7 +192,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -212,7 +212,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -235,7 +235,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -249,7 +249,7 @@ describe('UsecaseBuilder', () => {
 
     describe('Edge Cases', () => {
       it('should return empty array when input is null', async () => {
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           null as any,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -258,7 +258,7 @@ describe('UsecaseBuilder', () => {
       });
 
       it('should return empty array when input is undefined', async () => {
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           undefined as any,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -278,7 +278,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -449,7 +449,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -468,7 +468,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -497,7 +497,7 @@ describe('UsecaseBuilder', () => {
           },
         ];
 
-        const result = await builder.buildUsecases(
+        const {usecases: result} = await builder.buildUsecases(
           usecaseEntries,
           TEST_FILE_SYSTEM_ID,
           NO_DATA_LINKS,
@@ -519,68 +519,135 @@ describe('UsecaseBuilder', () => {
       sgList,
       sgPairList,
     });
-    const uiMetadataWithType = (type: string) => ({
+    const uiMetadataWith = (usecases: object[]) => ({
       version: {major: 1, minor: 0},
       payloadMap: [],
       subsystems: [],
       subgraphs: [],
       modules: [],
       dataLinks: [],
-      usecases: [{type, keyValue: '[0xA2: 0xA3]'}],
+      usecases,
+    });
+    const uiMetadataWithType = (type: string) =>
+      uiMetadataWith([{type, keyValue: '[0xA2: 0xA3]'}]);
+
+    describe('when a ui-metadata usecase matches', () => {
+      it('takes the type from ui-metadata, not from the data links', async () => {
+        const result = await builder.buildUsecases(
+          [entry([1, 2], [new SubgraphPair(1, 2)])],
+          TEST_FILE_SYSTEM_ID,
+          [dataLink(1001, 1002, DATA_LINK_TYPE.Ec)],
+          undefined,
+          uiMetadataWithType('Island') as any,
+        );
+
+        expect(result.usecases[0].type).toBe(USECASE_TYPE.Island);
+        expect(result.usecasesWithDerivedType).toEqual([]);
+      });
+
+      it.each([
+        ['Ec', USECASE_TYPE.Ec],
+        ['Linked', USECASE_TYPE.Linked],
+        ['Island', USECASE_TYPE.Island],
+      ])('maps ui-metadata type %s', async (awspType, expected) => {
+        const {
+          usecases: [usecase],
+        } = await builder.buildUsecases(
+          [entry([1], [])],
+          TEST_FILE_SYSTEM_ID,
+          NO_DATA_LINKS,
+          undefined,
+          uiMetadataWithType(awspType) as any,
+        );
+
+        expect(usecase.type).toBe(expected);
+      });
+
+      it('reads the other ui-metadata fields', async () => {
+        const uiMetadata = uiMetadataWith([
+          {
+            type: 'Ec',
+            keyValue: '[0xA2: 0xA3]',
+            categoryName: 'Voice',
+            orderedKeys: [{id: 0xa2}],
+          },
+        ]);
+
+        const {
+          usecases: [usecase],
+        } = await builder.buildUsecases(
+          [entry([1], [])],
+          TEST_FILE_SYSTEM_ID,
+          NO_DATA_LINKS,
+          undefined,
+          uiMetadata as any,
+        );
+
+        expect(usecase.categories).toEqual(['Voice']);
+        expect(usecase.orderedKeys).toEqual([{naturalId: 0xa2}]);
+        expect(usecase.type).toBe(USECASE_TYPE.Ec);
+      });
     });
 
-    it('derives EC when a pair is backed by an EC data link, over the UI metadata type', async () => {
-      const [usecase] = await builder.buildUsecases(
-        [entry([1, 2], [new SubgraphPair(1, 2)])],
-        TEST_FILE_SYSTEM_ID,
-        [dataLink(1001, 1002, DATA_LINK_TYPE.Ec)],
-        undefined,
-        uiMetadataWithType('Linked') as any,
-      );
-
-      expect(usecase.type).toBe(USECASE_TYPE.Ec);
-    });
-
-    it('derives LINKED when normal data links connect every subgraph, over the UI metadata type', async () => {
-      const [usecase] = await builder.buildUsecases(
-        [entry([1, 2], [new SubgraphPair(1, 2)])],
-        TEST_FILE_SYSTEM_ID,
-        [dataLink(1001, 1002, DATA_LINK_TYPE.Normal)],
-        undefined,
-        uiMetadataWithType('Ec') as any,
-      );
-
-      expect(usecase.type).toBe(USECASE_TYPE.Linked);
-    });
-
-    it('derives ISLAND when a subgraph has no data link to the others', async () => {
-      const [usecase] = await builder.buildUsecases(
-        [entry([1, 2, 3], [new SubgraphPair(1, 2), new SubgraphPair(2, 3)])],
-        TEST_FILE_SYSTEM_ID,
-        [dataLink(1001, 1002, DATA_LINK_TYPE.Normal)],
-      );
-
-      expect(usecase.type).toBe(USECASE_TYPE.Island);
-    });
-
-    it('still reads other UI metadata fields when the use case matches', async () => {
-      const uiMetadata = {
-        ...uiMetadataWithType('Ec'),
-        usecases: [
-          {type: 'Ec', keyValue: '[0xA2: 0xA3]', categoryName: 'Voice'},
+    describe('when no ui-metadata usecase matches', () => {
+      it.each([
+        [
+          'EC when a pair is backed by an EC data link',
+          [dataLink(1001, 1002, DATA_LINK_TYPE.Ec)],
+          USECASE_TYPE.Ec,
         ],
-      };
+        [
+          'LINKED when normal data links connect every subgraph',
+          [dataLink(1001, 1002, DATA_LINK_TYPE.Normal)],
+          USECASE_TYPE.Linked,
+        ],
+      ])('derives %s', async (_label, links, expected) => {
+        const result = await builder.buildUsecases(
+          [entry([1, 2], [new SubgraphPair(1, 2)])],
+          TEST_FILE_SYSTEM_ID,
+          links,
+        );
 
-      const [usecase] = await builder.buildUsecases(
-        [entry([1], [])],
-        TEST_FILE_SYSTEM_ID,
-        NO_DATA_LINKS,
-        undefined,
-        uiMetadata as any,
-      );
+        expect(result.usecases[0].type).toBe(expected);
+        expect(result.usecasesWithDerivedType).toEqual([result.usecases[0]]);
+      });
 
-      expect(usecase.categories).toEqual(['Voice']);
-      expect(usecase.type).toBe(USECASE_TYPE.Linked);
+      it('derives ISLAND when a subgraph has no data link to the others', async () => {
+        const {
+          usecases: [usecase],
+        } = await builder.buildUsecases(
+          [entry([1, 2, 3], [new SubgraphPair(1, 2), new SubgraphPair(2, 3)])],
+          TEST_FILE_SYSTEM_ID,
+          [dataLink(1001, 1002, DATA_LINK_TYPE.Normal)],
+        );
+
+        expect(usecase.type).toBe(USECASE_TYPE.Island);
+      });
+
+      it('derives the type when ui-metadata has only other usecases', async () => {
+        mockForeignKeyMapper.getValueSystemId.mockImplementation(
+          (_key, value) => asSystemId(value as unknown as number),
+        );
+        const uiMetadata = uiMetadataWith([
+          {type: 'Island', keyValue: '[0xA2: 0xFF]', categoryName: 'Voice'},
+        ]);
+
+        const result = await builder.buildUsecases(
+          [entry([1, 2], [new SubgraphPair(1, 2)])],
+          TEST_FILE_SYSTEM_ID,
+          [dataLink(1001, 1002, DATA_LINK_TYPE.Normal)],
+          undefined,
+          uiMetadata as any,
+        );
+
+        const [usecase] = result.usecases;
+        expect(usecase.type).toBe(USECASE_TYPE.Linked);
+        expect(usecase.categories).toBeUndefined();
+        expect(result.usecasesWithDerivedType).toEqual([usecase]);
+        expect(mockLogger.logWarn).toHaveBeenCalledWith(
+          expect.objectContaining({eventName: 'usecase_ui_metadata_missing'}),
+        );
+      });
     });
   });
 });

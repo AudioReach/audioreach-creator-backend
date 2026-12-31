@@ -108,7 +108,7 @@ describe('TagDefinition', () => {
 
       const json = tag.toJSON();
 
-      expect(json.id).toBe('0x1');
+      expect(json.id).toBe('0x00000001');
       expect(json.name).toBe('TestTag');
       expect(json.description).toBe('Test');
     });
@@ -120,7 +120,7 @@ describe('TagDefinition', () => {
 
       const json = tag.toJSON();
 
-      expect(json.id).toBe('0x1');
+      expect(json.id).toBe('0x00000001');
       expect(json.name).toBe('TestTag');
       expect(json.description).toBeUndefined();
     });
@@ -157,7 +157,7 @@ describe('TagDefinition', () => {
 
       expect(serialized).toEqual({
         ...original,
-        id: '0x1',
+        id: '0x00000001',
         isSpfTag: undefined,
         keys: undefined,
       });

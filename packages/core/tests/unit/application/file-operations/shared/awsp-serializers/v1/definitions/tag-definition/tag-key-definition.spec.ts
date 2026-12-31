@@ -30,7 +30,7 @@ describe('AwspTagKeyDefinition serialization', () => {
 
       const json = key.toJSON();
 
-      expect(json.id).toBe('0x1');
+      expect(json.id).toBe('0x00000001');
       expect(json.name).toBe('TestKey');
     });
   });
@@ -47,7 +47,7 @@ describe('AwspTagKeyDefinition serialization', () => {
 
       expect(serialized).toEqual({
         ...original,
-        id: '0x1',
+        id: '0x00000001',
         enumMember: undefined,
       });
     });

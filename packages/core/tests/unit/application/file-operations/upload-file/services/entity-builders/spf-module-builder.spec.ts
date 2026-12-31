@@ -999,46 +999,41 @@ describe('SpfModuleBuilder', () => {
         defaultParsedAcdb,
       );
       const ports = result.entities[0].controlPorts;
-      return (portId: number) =>
-        ports.find(port => port.naturalId === portId)?.intentIds;
+      return (portId: number) => ports.find(port => port.naturalId === portId);
     };
 
-    it('stores only the link intents on a linked dynamic port', async () => {
-      const intentsOf = await buildPorts(
+    // Allocated intents are written once, from the ACDB links, by
+    // ControlLinkBuilder -> insertControlLinkIntents; ports carry none here.
+    it('creates a linked dynamic port with no intents', async () => {
+      const portOf = await buildPorts(
         new Map([[DYNAMIC_PORT, new Set([INTENT_B])]]),
       );
 
-      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_B]);
+      expect(portOf(DYNAMIC_PORT)?.isStatic).toBe(false);
+      expect(portOf(DYNAMIC_PORT)?.intentIds).toEqual([]);
     });
 
-    it('stores only the link intents on a linked static port', async () => {
-      const intentsOf = await buildPorts(
+    it('creates a linked static port once, with no intents', async () => {
+      const portOf = await buildPorts(
         new Map([[STATIC_PORT, new Set([INTENT_B])]]),
       );
 
-      expect(intentsOf(STATIC_PORT)).toEqual([INTENT_B]);
+      expect(portOf(STATIC_PORT)?.isStatic).toBe(true);
+      expect(portOf(STATIC_PORT)?.intentIds).toEqual([]);
     });
 
-    it('keeps the definition intents on an unlinked static port', async () => {
-      const intentsOf = await buildPorts(
+    it('stores no definition intents on an unlinked static port', async () => {
+      const portOf = await buildPorts(
         new Map([[STATIC_PORT, new Set([INTENT_B])]]),
       );
 
-      expect(intentsOf(UNLINKED_STATIC_PORT)).toEqual([INTENT_A, INTENT_B]);
+      expect(portOf(UNLINKED_STATIC_PORT)?.intentIds).toEqual([]);
     });
 
-    it('stores the union of intents when a port has several links', async () => {
-      const intentsOf = await buildPorts(
-        new Map([[DYNAMIC_PORT, new Set([INTENT_B, INTENT_A])]]),
-      );
+    it('creates a dynamic port for a link that names no intents', async () => {
+      const portOf = await buildPorts(new Map([[DYNAMIC_PORT, new Set()]]));
 
-      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_B, INTENT_A]);
-    });
-
-    it('falls back to the definition intents when the links name none', async () => {
-      const intentsOf = await buildPorts(new Map([[DYNAMIC_PORT, new Set()]]));
-
-      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_A, INTENT_B]);
+      expect(portOf(DYNAMIC_PORT)?.intentIds).toEqual([]);
     });
   });
 });

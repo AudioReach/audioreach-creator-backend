@@ -505,7 +505,7 @@ Registrations added or updated:
 | I4 | Allocated intents ⊆ supported intents of every module in chain | `CreateControlLinkHandler` step 8 (intent resolution) |
 | I5 | Intent propagation touches all ports in the connected SCL component atomically | `CreateControlLinkHandler` step 11 — all writes in same `groupId` |
 | I6 | Self-loops forbidden | `ControlLink` constructor (`SameNodeException`) + `CreateControlLinkHandler` step 1 |
-| I7 | On upload, a linked control port (static or dynamic) stores the union of its ACDB control-link intents, not its definition's intents. An unlinked static port keeps its definition intents. A linked port whose links name no intents falls back to the definition intents | `EntityBuilderService.analyzeActiveControlPorts` (`linkIntentsPerPort`) + `SpfModuleBuilder` |
+| I7 | On upload, `SpfModuleBuilder` stores no intents on control ports. A linked port's allocated intents are exactly its ACDB control-link intents, written once, in link order, by `ControlLinkBuilder` → `insertControlLinkIntents`; a link with no intents leaves its ports with none (round-trip). Unlinked ports have no allocated intents; POST /control-links resolves their definition intents | `EntityBuilderService.analyzeActiveControlPorts` (`linkIntentsPerPort`, port creation) + `ControlLinkBuilder` + `UploadFileOrchestrator.insertControlLinks` |
 
 ---
 

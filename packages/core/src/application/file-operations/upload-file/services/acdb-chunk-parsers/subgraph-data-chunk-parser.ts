@@ -18,6 +18,7 @@ import type {SpfDroppedParameter} from '../../../shared/acdb-chunks/spf-properti
 import {DriverProperties} from '../../../shared/acdb-chunks/driver-properties.js';
 import type {ValidationIssue} from '../../../../../domain/validation/issue.js';
 import {newInsertFailureIssue} from '../../../../../domain/validation/insert-failures/insert-failure.factory.js';
+import {duplicateControlLinkPropertyIssues} from '../control-link-duplicate-property-issues.js';
 
 /**
  * DATA_LOSS issues for the SPF parameters of one subgraph that the DB cannot
@@ -272,6 +273,10 @@ export class SubgraphDataChunkParser extends BaseChunkParser<SubgraphDataChunk> 
       ...droppedSpfParameterIssues(
         curSGId,
         parsedSpfProperties.droppedParameters,
+      ),
+      ...duplicateControlLinkPropertyIssues(
+        `Subgraph ${BinaryUtils.toHexString(curSGId)}`,
+        parsedSpfProperties.controlLinks?.duplicateProperties ?? [],
       ),
     );
 

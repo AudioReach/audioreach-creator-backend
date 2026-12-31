@@ -33,4 +33,5 @@ export type {
   PersistedSwitchDataLink,
   PersistedSwitchControlLink,
   PersistedSwitchModuleRef,
+  PersistedSwitchEndpoint,
 } from './ui-switches-persisted.js';

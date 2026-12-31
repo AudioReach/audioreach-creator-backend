@@ -558,10 +558,13 @@ Each group of types lives in one place.
 ### 5.6 Required `UseCase.type`
 
 `UseCase.type` is required (`type: UsecaseType`) in every layer, and the
-`use_cases.type` column is non-null (§11). Import always derives the type
-with `usecase-type-classifier.ts`, the same classifier routing uses
-(`computeUsecaseType` in `usecase-builder.ts`); the derived value wins over
-any type in UI metadata.
+`use_cases.type` column is non-null (§11). Import takes the type from the
+matching ui-metadata.json usecase, as written, so a file round-trips without
+type differences. When no ui-metadata usecase matches, import derives the
+type with `usecase-type-classifier.ts`, the same classifier routing uses
+(`computeUsecaseType` in `usecase-builder.ts`), and reports
+`ARC-UC-001` (`USECASE_TYPE_NOT_IN_UI_METADATA`, Error). The issue does not
+block the upload; the user checks the type in the use-case designer.
 
 Other null-versus-optional changes (for example port names `''` to `null`)
 are not part of this phase.

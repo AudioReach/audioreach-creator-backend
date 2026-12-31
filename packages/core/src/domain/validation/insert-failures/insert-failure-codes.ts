@@ -83,6 +83,11 @@ export const INSERT_FAILURE = {
     name: 'Container Insert Failed',
     entityType: ENTITY_TYPE.Container,
   },
+  ContainerWithoutSubgraphModulesNotKept: {
+    code: 'ARC-INSERT-CTR-002',
+    name: 'Container Without Modules In Subgraph Not Kept',
+    entityType: ENTITY_TYPE.Container,
+  },
   SpfModuleInsertFailed: {
     code: 'ARC-INSERT-MOD-001',
     name: 'SPF Module Insert Failed',
@@ -148,6 +153,21 @@ export const INSERT_FAILURE = {
     code: 'ARC-INSERT-SG-003',
     name: 'SPF Parameter Not Imported',
     entityType: ENTITY_TYPE.Subgraph,
+  },
+  HwAccelSubgraphInfoNotDerived: {
+    code: 'ARC-INSERT-SG-004',
+    name: 'Hardware Acceleration Info Not Derived From Definitions',
+    entityType: ENTITY_TYPE.Subgraph,
+  },
+  VcpmConfigNonVoiceTagNotKept: {
+    code: 'ARC-INSERT-SG-005',
+    name: 'VCPM Config Non-Voice Tag Not Kept',
+    entityType: ENTITY_TYPE.Subgraph,
+  },
+  ControlLinkDuplicatePropertyNotKept: {
+    code: 'ARC-INSERT-CTLLINK-003',
+    name: 'Duplicate Control Link Property Not Kept',
+    entityType: ENTITY_TYPE.ControlLink,
   },
 } as const satisfies Record<
   string,

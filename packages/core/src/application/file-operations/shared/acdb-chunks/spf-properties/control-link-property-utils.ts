@@ -40,14 +40,17 @@ export function extractHeapId(properties: Map<number, Uint8Array>): number {
 /**
  * Extract intents array from control link properties map.
  *
- * A link without the intents property has no intents. A malformed one is an
+ * Every control link must carry the intents property (a link without intents
+ * has a count of 0); save always writes it. A missing or malformed one is an
  * error.
  */
 export function extractIntents(properties: Map<number, Uint8Array>): number[] {
   const intentsData = properties.get(MODULE_PROP_ID_CTRL_LINK_INTENTS);
 
   if (!intentsData) {
-    return [];
+    throw new Error(
+      `Control link has no intents property (0x${MODULE_PROP_ID_CTRL_LINK_INTENTS.toString(16)})`,
+    );
   }
 
   const label = `Control link intents property (0x${MODULE_PROP_ID_CTRL_LINK_INTENTS.toString(16)})`;

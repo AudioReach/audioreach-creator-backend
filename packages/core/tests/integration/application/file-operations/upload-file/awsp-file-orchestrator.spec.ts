@@ -11,6 +11,12 @@ import type {FileSystemPort} from '../../../../../src/application/ports/file-sys
 import type {PathRef} from '../../../../../src/application/file-operations/shared/utils/file-ref.js';
 import type {Logger} from '../../../../../src/shared/types/logger.interface.js';
 
+/** Mandatory non-block keys of definitions.json. */
+const DEFINITIONS_METADATA = {
+  version: {major: 1, minor: 0},
+  platform: {id: 'test-platform', name: 'Test Platform'},
+};
+
 /** Build a minimal valid AWSP binary envelope for testing. */
 function buildTestAwspEnvelope(zipData: Uint8Array): Uint8Array {
   const header = {
@@ -61,6 +67,7 @@ describe('AwspFileOrchestrator', () => {
 
       // Mock definitions.json content
       const definitionsJson = {
+        ...DEFINITIONS_METADATA,
         keyDefinitions: [],
         tagDefinitions: [],
       };
@@ -155,7 +162,11 @@ describe('AwspFileOrchestrator', () => {
         rtc: {processors: []},
         alsaLib: {includeTlvHeader: false, fileType: 'BIN', groups: []},
       };
-      const definitionsJson = {keyDefinitions: [], tagDefinitions: []};
+      const definitionsJson = {
+        ...DEFINITIONS_METADATA,
+        keyDefinitions: [],
+        tagDefinitions: [],
+      };
       const uiMetadataJson = {version: {major: 1, minor: 0}};
 
       const emptyZip = new Uint8Array([
@@ -220,7 +231,11 @@ describe('AwspFileOrchestrator', () => {
         rtc: {processors: []},
         alsaLib: {includeTlvHeader: false, fileType: 'BIN', groups: []},
       };
-      const definitionsJson = {keyDefinitions: [], tagDefinitions: []};
+      const definitionsJson = {
+        ...DEFINITIONS_METADATA,
+        keyDefinitions: [],
+        tagDefinitions: [],
+      };
       const emptyZip = new Uint8Array([
         0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -272,7 +287,11 @@ describe('AwspFileOrchestrator', () => {
         rtc: {processors: []},
         alsaLib: {includeTlvHeader: false, fileType: 'BIN', groups: []},
       };
-      const definitionsJson = {keyDefinitions: [], tagDefinitions: []};
+      const definitionsJson = {
+        ...DEFINITIONS_METADATA,
+        keyDefinitions: [],
+        tagDefinitions: [],
+      };
       const emptyZip = new Uint8Array([
         0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,

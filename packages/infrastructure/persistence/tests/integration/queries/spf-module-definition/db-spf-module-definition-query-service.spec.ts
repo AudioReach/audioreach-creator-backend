@@ -305,6 +305,7 @@ describe('DbSpfModuleDefinitionQueryService Integration Tests', () => {
       interfaceVersion: 3, // InterfaceVersion.CapiV3
       fileName: 'custom_module.so',
       tag: 'custom_module_tag',
+      errorCode: 0,
     });
   }
 

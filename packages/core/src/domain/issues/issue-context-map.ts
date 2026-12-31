@@ -330,6 +330,17 @@ export interface IssueContextMap {
   [ISSUE_CODE.CONTAINER_MISSING_PROPERTY]: ContainerPropertyIssue;
   /** The container's payload for the property does not parse. */
   [ISSUE_CODE.CONTAINER_PROPERTY_PARSE_FAILURE]: ContainerPropertyIssue;
+
+  // File upload.
+  /**
+   * `impactedEntity`: an uploaded use case that no ui-metadata.json usecase
+   * matches. `assignedType`: the type derived from its data links
+   * (`EC`, `LINKED` or `ISLAND`), which the import stored.
+   */
+  [ISSUE_CODE.USECASE_TYPE_NOT_IN_UI_METADATA]: CodeContext<
+    NoContext,
+    {assignedType: string}
+  >;
 }
 
 /** An issue code that is produced as a fact. */
