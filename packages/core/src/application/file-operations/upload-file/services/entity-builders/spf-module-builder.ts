@@ -41,7 +41,13 @@ import type {TagData} from '../../../../../domain/entities/usecase-data/module/e
  * Collected from all control links in the ACDB file
  */
 export interface ActiveControlPortInfo {
-  activePortIdsPerModule: Map<number, Set<number>>;
+  /**
+   * Linked (active) control ports per module instance id, keyed by port id,
+   * with the union of the ACDB control-link intents at each port. A linked
+   * port stores these instead of every intent its definition allows, so a
+   * link's intents (portA ∩ portB) match the uploaded file.
+   */
+  linkIntentsPerPort: Map<number, Map<number, ReadonlySet<number>>>;
 }
 
 /**
@@ -795,14 +801,22 @@ export class SpfModuleBuilder {
     const createdPortIds = new Set<number>();
     const controlPorts: ControlPort[] = [];
 
+    const linkIntents =
+      activeControlPortInfo?.linkIntentsPerPort.get(instanceId) ??
+      new Map<number, ReadonlySet<number>>();
+
     // STEP 1: Create static control ports from definition
-    this.addStaticControlPorts(controlPort, controlPorts, createdPortIds);
+    this.addStaticControlPorts(
+      controlPort,
+      linkIntents,
+      controlPorts,
+      createdPortIds,
+    );
 
     // STEP 2: Add ports from active control links (union operation)
     this.addActiveControlPorts(
-      instanceId,
       controlPort,
-      activeControlPortInfo,
+      linkIntents,
       controlPorts,
       createdPortIds,
     );
@@ -815,6 +829,7 @@ export class SpfModuleBuilder {
    */
   private addStaticControlPorts(
     controlPort: AwspSpfModuleDefinition['controlPort'],
+    linkIntents: ReadonlyMap<number, ReadonlySet<number>>,
     controlPorts: ControlPort[],
     createdPortIds: Set<number>,
   ): void {
@@ -823,8 +838,10 @@ export class SpfModuleBuilder {
     }
 
     for (const staticPort of controlPort.staticPorts) {
-      const intentSystemIds =
-        staticPort.intents?.map(intent => intent.id) ?? [];
+      const intentSystemIds = portIntents(
+        linkIntents.get(staticPort.id),
+        staticPort.intents?.map(intent => intent.id) ?? [],
+      );
 
       controlPorts.push(
         new ControlPort({
@@ -844,20 +861,12 @@ export class SpfModuleBuilder {
    * Add active control ports from control links
    */
   private addActiveControlPorts(
-    instanceId: number,
     controlPort: AwspSpfModuleDefinition['controlPort'],
-    activeControlPortInfo: ActiveControlPortInfo | undefined,
+    linkIntents: ReadonlyMap<number, ReadonlySet<number>>,
     controlPorts: ControlPort[],
     createdPortIds: Set<number>,
   ): void {
-    if (!activeControlPortInfo) {
-      return;
-    }
-
-    const activePortIds =
-      activeControlPortInfo.activePortIdsPerModule.get(instanceId);
-
-    if (!activePortIds || activePortIds.size === 0) {
+    if (linkIntents.size === 0) {
       return;
     }
 
@@ -865,7 +874,7 @@ export class SpfModuleBuilder {
       ? controlPort.dynamicIntents.map(intent => intent.id)
       : [];
 
-    for (const portId of activePortIds) {
+    for (const portId of linkIntents.keys()) {
       // Skip if already created from static ports (union deduplication)
       if (createdPortIds.has(portId)) {
         continue;
@@ -878,12 +887,28 @@ export class SpfModuleBuilder {
           isStatic: false,
           nodeSystemId: 0,
           name: undefined, // ACDB control ports carry no name
-          intentSystemIds: dynamicIntentSystemIds,
+          intentSystemIds: portIntents(
+            linkIntents.get(portId),
+            dynamicIntentSystemIds,
+          ),
         }),
       );
       createdPortIds.add(portId);
     }
   }
+}
+
+/**
+ * Intents stored on an uploaded control port: the intents its ACDB links use,
+ * or the definition's intents when the port has no link that names any.
+ */
+function portIntents(
+  linkIntents: ReadonlySet<number> | undefined,
+  definitionIntents: number[],
+): number[] {
+  return linkIntents && linkIntents.size > 0
+    ? [...linkIntents]
+    : definitionIntents;
 }
 
 /**

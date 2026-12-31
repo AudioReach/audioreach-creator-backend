@@ -337,8 +337,10 @@ describe('CreateControlLinkFlatHandler', () => {
     ).rejects.toThrow('already has an outer connection');
   });
 
-  it('rejects a connection when it would reduce committed intents of a port with existing links to a subset', async () => {
-    const uow = makeUow(makeRepository());
+  function mockLinkedPortA(
+    uow: UnitOfWork,
+    portAIntents: {naturalId: number}[],
+  ): void {
     (uow.getModuleRepository as jest.Mock).mockReturnValue({
       findModuleById: jest.fn().mockImplementation((id: number) =>
         Promise.resolve({
@@ -355,7 +357,7 @@ describe('CreateControlLinkFlatHandler', () => {
                 {
                   systemId: 11,
                   naturalId: 1,
-                  allocatedIntents: [{naturalId: 7}, {naturalId: 8}],
+                  allocatedIntents: portAIntents,
                   totalLinksAtPort: 1,
                 },
               ]
@@ -370,13 +372,50 @@ describe('CreateControlLinkFlatHandler', () => {
         ),
       ),
     });
+  }
+
+  it('narrows a linked port to the intersection instead of rejecting a subset', async () => {
+    const repo = makeRepository();
+    const uow = makeUow(repo);
+    mockLinkedPortA(uow, [{naturalId: 7}, {naturalId: 8}]);
     const handler = new CreateControlLinkFlatHandler(
       uow,
       makeIdGeneration(),
       makeQueryServices(),
     );
 
-    await expect(handler.handle(command())).rejects.toThrow('subset');
+    await handler.handle(command());
+
+    expect(repo.updateIntents).toHaveBeenCalledWith(
+      11,
+      [expect.objectContaining({intentId: 7})],
+      [],
+    );
+    expect(repo.updateIntents).toHaveBeenCalledWith(
+      22,
+      [expect.objectContaining({intentId: 7})],
+      [],
+    );
+    expect(repo.updateIntents).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([expect.objectContaining({intentId: 8})]),
+      expect.anything(),
+    );
+    expect(uow.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a connection when the ports share no intent', async () => {
+    const uow = makeUow(makeRepository());
+    mockLinkedPortA(uow, [{naturalId: 8}]);
+    const handler = new CreateControlLinkFlatHandler(
+      uow,
+      makeIdGeneration(),
+      makeQueryServices(),
+    );
+
+    await expect(handler.handle(command())).rejects.toThrow(
+      'intersection is empty',
+    );
     expect(uow.rollback).toHaveBeenCalledTimes(1);
   });
 
