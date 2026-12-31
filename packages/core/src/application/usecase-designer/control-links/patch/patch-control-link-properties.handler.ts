@@ -151,6 +151,10 @@ export class PatchControlLinkPropertiesHandler implements CommandHandler<
       ...allControlLinks.flatMap(cl => cl.subsystemControlLinks),
     ];
     const portPeers = new Map<number, number[]>();
+    // Owners of every segment port in the file. Only ports the walk reaches
+    // are copied into portOwners, so validation never checks modules on
+    // unrelated paths.
+    const segmentPortOwners = new Map<number, number>();
     const portOwners = new Map<number, number>([
       [controlLink.nodeAPortSystemId, controlLink.peerNodeASystemId],
       [controlLink.nodeBPortSystemId, controlLink.peerNodeBSystemId],
@@ -161,8 +165,14 @@ export class PatchControlLinkPropertiesHandler implements CommandHandler<
     for (const segment of allSegments) {
       add(portPeers, segment.nodeAPortSystemId, segment.nodeBPortSystemId);
       add(portPeers, segment.nodeBPortSystemId, segment.nodeAPortSystemId);
-      portOwners.set(segment.nodeAPortSystemId, segment.peerNodeASystemId);
-      portOwners.set(segment.nodeBPortSystemId, segment.peerNodeBSystemId);
+      segmentPortOwners.set(
+        segment.nodeAPortSystemId,
+        segment.peerNodeASystemId,
+      );
+      segmentPortOwners.set(
+        segment.nodeBPortSystemId,
+        segment.peerNodeBSystemId,
+      );
     }
 
     const ports = new Set<number>([
@@ -177,6 +187,7 @@ export class PatchControlLinkPropertiesHandler implements CommandHandler<
       ports,
       links,
       portOwners,
+      segmentPortOwners,
       portPeers,
       queue,
       fileSystemId,
@@ -208,12 +219,16 @@ export class PatchControlLinkPropertiesHandler implements CommandHandler<
     ports: Set<number>,
     links: Map<number, ControlLink>,
     portOwners: Map<number, number>,
+    segmentPortOwners: ReadonlyMap<number, number>,
     portPeers: Map<number, number[]>,
     queue: number[],
     fileSystemId: number,
   ): Promise<void> {
     while (queue.length > 0) {
       const currentPort = queue.shift()!;
+      const segmentOwner = segmentPortOwners.get(currentPort);
+      if (segmentOwner !== undefined && !portOwners.has(currentPort))
+        portOwners.set(currentPort, segmentOwner);
       await this.processLinksForPort(
         currentPort,
         ports,

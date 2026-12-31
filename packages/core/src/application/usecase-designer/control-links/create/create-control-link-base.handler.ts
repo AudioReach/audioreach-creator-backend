@@ -570,18 +570,10 @@ export abstract class ControlLinkCreationHandler<
           'The control-port intent intersection is empty',
         ),
       ]);
-    if (portA.totalLinksAtPort > 0 && intersection.length < a.length)
-      throw new DomainRuleViolationException([
-        IssueFactory.clTopologyViolation(
-          `Port ${command.nodeAPortSystemId} has existing links; connecting would reduce its committed intents to a subset`,
-        ),
-      ]);
-    if (portB.totalLinksAtPort > 0 && intersection.length < b.length)
-      throw new DomainRuleViolationException([
-        IssueFactory.clTopologyViolation(
-          `Port ${command.nodeBPortSystemId} has existing links; connecting would reduce its committed intents to a subset`,
-        ),
-      ]);
+    // A smaller intersection narrows the intents of the ports' existing links
+    // too (propagateIntents sets it on every connected port).
+    // TODO: log a warning (and later return one to the client) naming the
+    // existing links whose intents this narrows.
     return intersection;
   }
 

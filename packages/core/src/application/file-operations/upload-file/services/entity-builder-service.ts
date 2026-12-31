@@ -398,14 +398,42 @@ export class EntityBuilderService {
     parsedAcdb: ParsedAcdb,
   ): ActiveControlPortInfo {
     const allControlLinks = this.collectAllControlLinks(parsedAcdb);
-    const activePortIdsPerModule = this.collectActivePortIds(allControlLinks);
+    const linkIntentsPerPort = this.collectLinkIntentsPerPort(allControlLinks);
 
     this.logActivePortAnalysisResults(
       allControlLinks.length,
-      activePortIdsPerModule.size,
+      linkIntentsPerPort.size,
     );
 
-    return {activePortIdsPerModule};
+    return {linkIntentsPerPort};
+  }
+
+  /**
+   * Union of the intents of every control link at each port, keyed by module
+   * instance id, then port id. Both ends of a link get the link's intents.
+   */
+  private collectLinkIntentsPerPort(
+    links: ControlLinkProperty[],
+  ): Map<number, Map<number, Set<number>>> {
+    const perModule = new Map<number, Map<number, Set<number>>>();
+    const add = (instanceId: number, portId: number, intents: number[]) => {
+      let ports = perModule.get(instanceId);
+      if (!ports) {
+        ports = new Map();
+        perModule.set(instanceId, ports);
+      }
+      let portIntents = ports.get(portId);
+      if (!portIntents) {
+        portIntents = new Set();
+        ports.set(portId, portIntents);
+      }
+      for (const intent of intents) portIntents.add(intent);
+    };
+    for (const link of links) {
+      add(link.peer1InstanceId, link.peer1PortId, link.intents);
+      add(link.peer2InstanceId, link.peer2PortId, link.intents);
+    }
+    return perModule;
   }
 
   /**
@@ -463,31 +491,6 @@ export class EntityBuilderService {
         links.push(...pair.controlLinks);
       }
     }
-  }
-
-  /**
-   * Collect all active control port IDs from control links
-   * No filtering - collects all port IDs regardless of static/dynamic classification
-   */
-  private collectActivePortIds(
-    links: ControlLinkProperty[],
-  ): Map<number, Set<number>> {
-    const activePortIdsPerModule = new Map<number, Set<number>>();
-
-    for (const link of links) {
-      this.addActivePort(
-        link.peer1InstanceId,
-        link.peer1PortId,
-        activePortIdsPerModule,
-      );
-      this.addActivePort(
-        link.peer2InstanceId,
-        link.peer2PortId,
-        activePortIdsPerModule,
-      );
-    }
-
-    return activePortIdsPerModule;
   }
 
   /**

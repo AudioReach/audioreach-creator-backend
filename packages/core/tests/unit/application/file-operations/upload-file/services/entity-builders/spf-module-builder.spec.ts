@@ -46,7 +46,7 @@ describe('SpfModuleBuilder', () => {
     [3, 10],
   ]);
   const defaultActiveControlPortInfo = {
-    activePortIdsPerModule: new Map<number, Set<number>>(),
+    linkIntentsPerPort: new Map<number, Map<number, ReadonlySet<number>>>(),
   };
   const defaultActiveDataPortInfo = {
     inputPortIdsPerModule: new Map<number, Set<number>>(),
@@ -945,6 +945,100 @@ describe('SpfModuleBuilder', () => {
         const uniqueSystemIds = new Set(systemIds);
         expect(uniqueSystemIds.size).toBe(systemIds.length);
       });
+    });
+  });
+
+  describe('control port intents', () => {
+    const STATIC_PORT = 0xc0000001;
+    const UNLINKED_STATIC_PORT = 0xc0000003;
+    const DYNAMIC_PORT = 0x80000004;
+    const INTENT_A = 0x080011c9;
+    const INTENT_B = 0x08001202;
+
+    const definitionWithControlPorts: any = {
+      id: 1001,
+      name: 'TestModule1',
+      fileSystemId: TEST_FILE_SYSTEM_ID,
+      systemId: 300,
+      controlPort: {
+        staticPorts: [
+          {
+            id: STATIC_PORT,
+            name: 'STATIC',
+            intents: [{id: INTENT_A}, {id: INTENT_B}],
+          },
+          {
+            id: UNLINKED_STATIC_PORT,
+            name: 'UNLINKED',
+            intents: [{id: INTENT_A}, {id: INTENT_B}],
+          },
+        ],
+        dynamicIntents: [{id: INTENT_A}, {id: INTENT_B}],
+      },
+    };
+
+    const buildPorts = async (
+      linkIntents: Map<number, ReadonlySet<number>>,
+    ) => {
+      const result = await builder.buildSpfModules(
+        [
+          {
+            subgraphId: 1,
+            containerId: 2,
+            spfModules: [{instanceId: 101, moduleId: 1001}],
+          },
+        ],
+        TEST_FILE_SYSTEM_ID,
+        TEST_PORT_STRATEGY,
+        [createModulePropertyConfig(101)],
+        [definitionWithControlPorts],
+        defaultAwspTagDefinitions,
+        defaultContainerProcessorMap,
+        {linkIntentsPerPort: new Map([[101, linkIntents]])},
+        defaultActiveDataPortInfo,
+        defaultParsedAcdb,
+      );
+      const ports = result.entities[0].controlPorts;
+      return (portId: number) =>
+        ports.find(port => port.naturalId === portId)?.intentIds;
+    };
+
+    it('stores only the link intents on a linked dynamic port', async () => {
+      const intentsOf = await buildPorts(
+        new Map([[DYNAMIC_PORT, new Set([INTENT_B])]]),
+      );
+
+      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_B]);
+    });
+
+    it('stores only the link intents on a linked static port', async () => {
+      const intentsOf = await buildPorts(
+        new Map([[STATIC_PORT, new Set([INTENT_B])]]),
+      );
+
+      expect(intentsOf(STATIC_PORT)).toEqual([INTENT_B]);
+    });
+
+    it('keeps the definition intents on an unlinked static port', async () => {
+      const intentsOf = await buildPorts(
+        new Map([[STATIC_PORT, new Set([INTENT_B])]]),
+      );
+
+      expect(intentsOf(UNLINKED_STATIC_PORT)).toEqual([INTENT_A, INTENT_B]);
+    });
+
+    it('stores the union of intents when a port has several links', async () => {
+      const intentsOf = await buildPorts(
+        new Map([[DYNAMIC_PORT, new Set([INTENT_B, INTENT_A])]]),
+      );
+
+      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_B, INTENT_A]);
+    });
+
+    it('falls back to the definition intents when the links name none', async () => {
+      const intentsOf = await buildPorts(new Map([[DYNAMIC_PORT, new Set()]]));
+
+      expect(intentsOf(DYNAMIC_PORT)).toEqual([INTENT_A, INTENT_B]);
     });
   });
 });

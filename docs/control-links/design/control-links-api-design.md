@@ -327,6 +327,7 @@ Returns `Map<subgraphId, usecaseSystemId[]>`. Used by `CreateControlLinkHandler`
    - Both ports have existing links → compute intersection of allocated intents → empty intersection → 422.
    - One port has no links → load supported intents from module definition (`staticControlPorts` or `dynamicIntents`).
    - Resolved set is the intersection (or one side's set if the other has no links yet).
+   - The intersection may be smaller than a linked port's current set. That is allowed: the connected group is narrowed in step 11. Only an empty intersection is rejected.
    - No intents resolved at all → 422.
 
    For with-subsystems view, additional cases:
@@ -388,8 +389,10 @@ Returns `Map<subgraphId, usecaseSystemId[]>`. Used by `CreateControlLinkHandler`
 1. `controlLinkRepo.findBySystemId` → 404 if not found.
 2. **Update intents** (FR-PCL-03, when provided):
    - `allocatedIntents.length === 0` → 422.
-   - Delete existing intents on both ports (`nodeAPortSystemId`, `nodeBPortSystemId`).
-   - Create new intent rows for both ports with `idGeneration.getNextId`.
+   - Walk the whole connected graph (canonical links and subsystem segments) from both ports.
+   - Every reached module port's definition must support all requested intents, else 422 and nothing is written. Modules on unrelated paths are not checked.
+   - Replace the intents on every reached port with new rows (`idGeneration.getNextId`).
+   - Return every reached link.
 3. **Update heapId** (FR-PCL-04, when provided):
    - No-op if new `heapId === current heapId`.
    - `controlLinkRepo.updateHeapId(systemId, heapId)`.
@@ -502,6 +505,7 @@ Registrations added or updated:
 | I4 | Allocated intents ⊆ supported intents of every module in chain | `CreateControlLinkHandler` step 8 (intent resolution) |
 | I5 | Intent propagation touches all ports in the connected SCL component atomically | `CreateControlLinkHandler` step 11 — all writes in same `groupId` |
 | I6 | Self-loops forbidden | `ControlLink` constructor (`SameNodeException`) + `CreateControlLinkHandler` step 1 |
+| I7 | On upload, a linked control port (static or dynamic) stores the union of its ACDB control-link intents, not its definition's intents. An unlinked static port keeps its definition intents. A linked port whose links name no intents falls back to the definition intents | `EntityBuilderService.analyzeActiveControlPorts` (`linkIntentsPerPort`) + `SpfModuleBuilder` |
 
 ---
 
